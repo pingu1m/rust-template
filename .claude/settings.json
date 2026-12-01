@@ -20,7 +20,11 @@
       "Bash(cargo update:*)",
       "Bash(cargo install:*)",
       "Bash(git commit:*)",
-      "Bash(git push:*)"
+      "Bash(git push:*)",
+      "Edit(./contracts/**)",
+      "Write(./contracts/**)",
+      "Edit(./specs/**)",
+      "Write(./specs/**)"
     ],
     "deny": [
       "Bash(cargo publish:*)",
@@ -28,10 +32,6 @@
       "Bash(git push -f:*)",
       "Bash(git reset --hard:*)",
       "Bash(git add -A:*)",
-      "Edit(./contracts/**)",
-      "Write(./contracts/**)",
-      "Edit(./specs/**)",
-      "Write(./specs/**)",
       "Edit(./deny.toml)",
       "Edit(./rust-toolchain.toml)",
       "Edit(./xtask/layers.toml)",

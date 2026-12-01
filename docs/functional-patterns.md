@@ -29,6 +29,10 @@ checks that on generated histories.
 **Why it helps:** every change is an auditable fact, and a bug that corrupts state shows up as a
 replay mismatch.
 
+**Optional per domain.** Storing events is worth it where history, audit or replay matter. For a
+domain that doesn't need them, keep `decide`/`evolve` but persist only the current state (a
+"state-stored decider"); techniques 1 and 3–8 work unchanged, and you drop the replay property.
+
 ## 3. Making illegal states unrepresentable, with algebraic data types
 
 - `Account` is an enum: `Unopened`, `Open { balance, last }` or `Closed { last }`. A balance exists
@@ -88,6 +92,23 @@ Storage is the `EventStore` trait with an in-memory implementation. `handle` onl
 appends, and uses an optimistic length check for concurrency. Tests and simulations run the real
 logic against the fake store.
 
+## How each technique is enforced
+
+Guidance (this page, `AGENTS.md`, the `decider-core` skill, the example code) tells agents what to
+do. The gates below make the important parts fail when they're ignored; they run after every edit
+and before an agent stops (`.claude/hooks/`), and in CI.
+
+| Technique | Enforced by |
+|---|---|
+| 1. Pure core | `domain` is `no_std` (compile error on files, network, clocks, env, threads); `cargo xtask layers` forbids runtime, clock, randomness, network and storage crates |
+| 2. Event sourcing | The replay property; the `decider-core` skill requires one for every domain |
+| 3. Illegal states unrepresentable | `wildcard_enum_match_arm` lint forces exhaustive matches; whether the types are well designed is judged when the spec is approved |
+| 4. Newtypes, checked arithmetic | `clippy::arithmetic_side_effects` denied in `domain` (raw `+`, `-`, `*` on integers don't compile) |
+| 5. Errors as values | `unwrap_used`, `expect_used`, `panic` lints; contract scenarios pin the error codes |
+| 6. Total functions | `panic` lint; `clippy::indexing_slicing` denied in `domain`; `evolve` tests for impossible events |
+| 7. Laws as properties and proofs | `cargo xtask spec-evidence`: every invariant in `specs/` must name a test, Kani harness or contract that exists; Kani in CI |
+| 8. Effects behind traits | Same as 1: the core can't perform effects, so they can only live in the shell |
+
 ---
 
 ## Not in the template yet
@@ -110,8 +131,10 @@ The research behind this template recommends these too; add them when a project 
 
 ## Two things that are not FP techniques but make the FP pay off
 
-- **The spec and contracts are owned by a human,** and agents can't edit them (`.claude/settings.json`
-  denies it; `.github/CODEOWNERS` requires the owner's review).
+- **The spec and contracts are owned by a human.** Agents may draft changes, but only with the
+  owner's approval in the session (`.claude/settings.json` asks), and `.github/CODEOWNERS` requires
+  the owner's review on the PR. `cargo xtask spec-evidence` fails if a spec names evidence that
+  doesn't exist.
 - **Every PR declares its relation** to existing behavior: refactor, same behavior, bug fix or new
   behavior (see the PR template). Without that, an agent could "prove" a change correct against a
   spec it weakened itself.

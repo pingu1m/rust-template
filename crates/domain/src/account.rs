@@ -1,5 +1,8 @@
 //! The account state machine: `decide` and `evolve`.
 
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::{Amount, Command, CommandId, CommandKind, DomainError, Event, ReplayError};
 
 /// The state of one account, folded from its events.
@@ -159,6 +162,8 @@ pub fn replay<'a>(events: impl IntoIterator<Item = &'a Event>) -> Result<Account
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
+
     use super::{Account, decide, evolve};
     use crate::{Amount, Command, CommandId, CommandKind, DomainError, Event};
 

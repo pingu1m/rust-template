@@ -48,12 +48,17 @@ Every PR says which one it is (the PR template asks):
   `#[expect(lint, reason = "…")]`, never a bare `#[allow]`.
 - Layers: a crate depends only on its own layer or lower (`xtask/layers.toml`). `domain` reaches no
   runtime, clock, randomness, network or storage crate.
+- Purity: `domain` is `no_std` (no files, network, clocks, env or threads), and denies raw integer
+  arithmetic and slice indexing. Use checked operations and the newtypes.
+- Spec evidence: every invariant row in `specs/*.md` names a test, Kani harness or contract that
+  exists (`cargo xtask spec-evidence`).
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do names an issue.
 - Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); 3-day publish-age cooldown once the pinned Cargo supports it (see `.cargo/config.toml`).
 
 ## Write code like this
 
 The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
+Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-core/`) first.
 
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
 - Make wrong states unrepresentable: enums for states, newtypes for ids and money, private fields.
@@ -61,10 +66,14 @@ The why behind these rules: [docs/functional-patterns.md](docs/functional-patter
 - Every invariant in `specs/` has a property test and, for the core, a Kani harness with `kani::cover!`.
 - Small units: functions ≤ 70 lines; split files before 800 lines.
 
+## Owner-approved zones
+
+- `contracts/` and `specs/`: draft changes only for **new behavior**, and only after the owner
+  approves the edit (the session asks). A failing contract means the code changed behavior; fix the
+  code, don't edit the contract.
+
 ## No-go zones (only a human changes these)
 
-- `contracts/`: acceptance scenarios. A failing one means the code changed behavior.
-- `specs/`: the approved specifications.
 - `Cargo.toml` lint block and `[workspace.dependencies]`, `deny.toml`, `rust-toolchain.toml`,
   `.cargo/config.toml`, `xtask/layers.toml`, `.claude/`, `.github/`.
 - Never weaken a gate, a property, a contract or a proof to make a change pass.

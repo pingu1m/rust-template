@@ -9,6 +9,7 @@
 mod evidence;
 mod gates;
 mod layers;
+mod spec_evidence;
 mod tidy;
 
 use std::io::{self, Write};
@@ -19,10 +20,11 @@ const HELP: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci        run every gate, stop at the first failure
-  evidence  run every gate, write target/evidence/evidence.json
-  layers    check crate dependencies against xtask/layers.toml
-  tidy      check file size, lint exceptions and to-do markers
+  ci             run every gate, stop at the first failure
+  evidence       run every gate, write target/evidence/evidence.json
+  layers         check crate dependencies against xtask/layers.toml
+  spec-evidence  check every invariant in specs/ names evidence that exists
+  tidy           check file size, lint exceptions and to-do markers
 ";
 
 fn main() -> ExitCode {
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
         "evidence" => evidence::write(&root),
         "layers" => layers::check(&root),
         "tidy" => tidy::check(&root),
+        "spec-evidence" => spec_evidence::check(&root),
         _ => {
             let _ignored = write!(io::stdout(), "{HELP}");
             return if command.is_empty() || command == "--help" {
