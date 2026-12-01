@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/aeneas"
           curl -sSfL "https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE/aeneas-linux-x86_64.tar.gz" \
-            | tar -xz -C "$RUNNER_TEMP/aeneas" --strip-components=1
+            | tar -xz -C "$RUNNER_TEMP/aeneas"
           echo "AENEAS_DIR=$RUNNER_TEMP/aeneas" >> "$GITHUB_ENV"
       - name: Install the nightly Rust that Charon needs
         working-directory: ${{ runner.temp }}/aeneas

@@ -34,18 +34,6 @@ impl Applied {
     pub fn contains(&self, id: CommandId) -> bool {
         self.0.contains(&id)
     }
-
-    /// Returns the number of applied commands.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Returns `true` if no command has been applied yet.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
 }
 
 /// The business state the ledger rules depend on.
@@ -308,6 +296,34 @@ mod tests {
         assert_eq!(closed.status(), Status::Closed);
         let result = decide(&closed, command(4, CommandKind::Deposit(Amount::new(1))));
         assert_eq!(result, Err(DomainError::AccountClosed));
+    }
+
+    #[test]
+    fn a_close_event_with_money_left_is_corrupt_history() {
+        let open = Status::Open {
+            balance: Amount::new(5),
+        };
+        assert_eq!(
+            super::evolve_status(
+                open,
+                Event::Closed {
+                    at: CommandId::new(9)
+                }
+            ),
+            None
+        );
+        let empty = Status::Open {
+            balance: Amount::ZERO,
+        };
+        assert_eq!(
+            super::evolve_status(
+                empty,
+                Event::Closed {
+                    at: CommandId::new(9)
+                }
+            ),
+            Some(Status::Closed)
+        );
     }
 
     #[test]

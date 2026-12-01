@@ -49,12 +49,24 @@ pub fn render_command(command: Command) -> String {
 
 #[cfg(test)]
 mod tests {
+    use domain::{Amount, CommandKind};
+
     use super::{parse_command, render_command};
 
     #[test]
-    fn a_rendered_command_parses_back() {
-        let command = parse_command("7 withdraw 30").expect("valid line");
-        assert_eq!(parse_command(&render_command(command)), Ok(command));
+    fn every_command_kind_parses_and_renders_back() {
+        let lines = ["1 open", "2 deposit 50", "3 withdraw 30", "4 close"];
+        let kinds = [
+            CommandKind::Open,
+            CommandKind::Deposit(Amount::new(50)),
+            CommandKind::Withdraw(Amount::new(30)),
+            CommandKind::Close,
+        ];
+        for (line, kind) in lines.into_iter().zip(kinds) {
+            let command = parse_command(line).expect("valid line");
+            assert_eq!(command.kind, kind);
+            assert_eq!(render_command(command), line);
+        }
     }
 
     #[test]
