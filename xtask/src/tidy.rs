@@ -4,6 +4,11 @@
 //! - Every lint exception gives a reason.
 //! - Every to-do marker names an issue, like `TODO(#123)`.
 //! - The guard lines that keep the core pure are still present (see [`REQUIRED_LINES`]).
+//! - Every `const` and `static`, public or private, has a `///` doc line saying what it is and why
+//!   (Microsoft M-DOCUMENTED-MAGIC; undocumented constants were the top agent violation in the
+//!   Jotteo audit).
+//! - Comments describe the end state, not the change history: a `//` comment may not open with
+//!   words like "added" or "previously" (see [`HISTORY_OPENINGS`]); history goes in commits and ADRs.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +17,19 @@ use crate::say;
 
 /// The largest a file may grow before it must be split (house standard: split above ~800).
 const MAX_PRODUCTION_LINES: usize = 800;
+
+/// Openings that mark a comment as change history rather than an explanation of the code.
+const HISTORY_OPENINGS: &[&str] = &[
+    "added",
+    "changed",
+    "now ",
+    "previously",
+    "was ",
+    "fixed",
+    "updated",
+    "removed",
+    "replaced",
+];
 
 /// Lines that must stay in a file, because removing them would quietly switch off a guarantee.
 /// This file is owner-reviewed (CODEOWNERS), so the list itself can't be weakened unseen.
@@ -28,9 +46,11 @@ const REQUIRED_LINES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-// Built from pieces so this file doesn't flag itself.
+/// An outer lint-exception attribute; built from pieces so this file doesn't flag itself.
 const ALLOW_ATTRIBUTE: &str = concat!("#[", "allow(");
+/// An inner (crate- or module-level) lint-exception attribute, built the same way.
 const INNER_ALLOW_ATTRIBUTE: &str = concat!("#![", "allow(");
+/// The to-do marker that must carry an issue number, built the same way.
 const TASK_MARKER: &str = concat!("TO", "DO");
 
 /// Checks every `.rs` file under `crates/` and `xtask/`.
@@ -84,8 +104,17 @@ fn check_file(shown: &str, text: &str) -> Vec<String> {
             "{shown}: {production} lines before tests (max {MAX_PRODUCTION_LINES}); split it"
         ));
     }
-    for (index, line) in text.lines().enumerate() {
+    let lines: Vec<&str> = text.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
         let number = index + 1;
+        if is_constant_item(line) && !has_doc_above(&lines, index) {
+            problems.push(format!(
+                "{shown}:{number}: constant without a `///` doc line saying what it is and why"
+            ));
+        }
+        if is_history_comment(line) {
+            problems.push(format!("{shown}:{number}: comment describes change history; say what the code does and why, and put history in the commit"));
+        }
         let is_allow = line.contains(ALLOW_ATTRIBUTE) || line.contains(INNER_ALLOW_ATTRIBUTE);
         if is_allow && !line.contains("reason") {
             problems.push(format!("{shown}:{number}: lint exception without a reason; prefer #[expect(lint, reason = \"…\")]"));
@@ -97,6 +126,52 @@ fn check_file(shown: &str, text: &str) -> Vec<String> {
         }
     }
     problems
+}
+
+/// A `const` or `static` item declaration (not a `const fn`).
+fn is_constant_item(line: &str) -> bool {
+    let mut rest = line.trim_start();
+    if let Some(after) = rest.strip_prefix("pub") {
+        rest = after.trim_start();
+        if rest.starts_with('(') {
+            rest = rest
+                .split_once(')')
+                .map_or("", |(_, after)| after)
+                .trim_start();
+        }
+    }
+    let Some(item) = rest
+        .strip_prefix("const ")
+        .or_else(|| rest.strip_prefix("static "))
+    else {
+        return false;
+    };
+    !item.starts_with("fn ") && item.starts_with(|c: char| c.is_ascii_uppercase() || c == '_')
+}
+
+/// Whether the nearest line above, skipping attributes, is a `///` doc comment.
+fn has_doc_above(lines: &[&str], index: usize) -> bool {
+    lines[..index]
+        .iter()
+        .rev()
+        .map(|line| line.trim_start())
+        .find(|line| !line.starts_with("#["))
+        .is_some_and(|line| line.starts_with("///"))
+}
+
+/// A plain `//` comment that opens like a change log ("// added …", "// previously …").
+fn is_history_comment(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let Some(comment) = trimmed.strip_prefix("//") else {
+        return false;
+    };
+    if comment.starts_with('/') || comment.starts_with('!') {
+        return false;
+    }
+    let comment = comment.trim_start().to_lowercase();
+    HISTORY_OPENINGS
+        .iter()
+        .any(|opening| comment.starts_with(opening))
 }
 
 fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {

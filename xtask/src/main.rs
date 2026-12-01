@@ -16,6 +16,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// The usage text printed by `cargo xtask --help` and for an unknown command.
 const HELP: &str = "\
 usage: cargo xtask <command>
 

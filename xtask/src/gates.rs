@@ -35,6 +35,7 @@ enum Check {
     Internal(fn(&Path) -> Result<(), String>),
 }
 
+/// Every gate, in the order CI runs them; local runs and CI share this one list.
 const GATES: &[(&str, Check)] = &[
     (
         "fmt",

@@ -67,6 +67,18 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
 - Every invariant in `specs/` has a property test and, for the core, a Kani harness with `kani::cover!`.
 - Small units: functions ≤ 70 lines; split files before 800 lines.
 
+## Comments
+
+- Full sentences that say **why**: the reason, the constraint, the invariant. The code already says
+  what it does.
+- Describe the **end state**, never the journey. No "added", "changed", "previously", "now uses";
+  history goes in the commit message or an ADR in `docs/adr/`.
+- Every `const` and `static` gets a `///` line saying what it is and why it has that value.
+- Public items get `///` docs: a one-line first sentence, then `# Errors` / `# Panics` where they
+  apply; examples use `?`, not `unwrap()`.
+- Never keep two values in sync with a comment ("same as X"); give the value one home and import it.
+- `cargo xtask tidy` checks the constant docs and change-history openings; the rest is review.
+
 ## Owner-approved zones
 
 - `contracts/` and `specs/`: draft changes only for **new behavior**, and only after the owner
