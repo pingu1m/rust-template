@@ -60,6 +60,7 @@ Every PR says which one it is (the PR template asks):
 The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
 Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-core/`) first.
 
+- Every domain is event-sourced: state is a fold of events (required; this template is not for CRUD).
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
 - Make wrong states unrepresentable: enums for states, newtypes for ids and money, private fields.
 - No `unwrap()`. `expect("…")` only in tests. Errors are values with stable codes.

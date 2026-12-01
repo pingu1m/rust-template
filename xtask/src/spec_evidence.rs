@@ -3,13 +3,17 @@
 //! In each spec package, the table whose header has an `Evidence` column lists invariants. Every
 //! row must name at least one piece of evidence in backticks: a test or Kani harness function
 //! (which must exist as `fn name` under `crates/`) or a path (which must exist in the repository).
-//! A spec that promises an invariant nothing checks fails the gate.
+//! A spec that promises an invariant nothing checks fails the gate. Every spec must also contain a
+//! `replay-matches` invariant, because every domain in this template is event-sourced.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::say;
+
+/// The invariant every spec package must contain: replaying the event log reproduces the state.
+const REQUIRED_INVARIANT: &str = "replay-matches";
 
 /// Checks every `specs/*.md` except `README.md`.
 ///
@@ -28,7 +32,14 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
             .unwrap_or(&spec)
             .display()
             .to_string();
-        for (id, evidence) in evidence_rows(&text) {
+        let rows = evidence_rows(&text);
+        // Every domain is event-sourced, so every spec must promise that replay reproduces state.
+        if !rows.iter().any(|(id, _)| id == REQUIRED_INVARIANT) {
+            problems.push(format!(
+                "{shown}: missing the `{REQUIRED_INVARIANT}` invariant (every domain is event-sourced)"
+            ));
+        }
+        for (id, evidence) in rows {
             invariants = invariants.saturating_add(1);
             let names = backticked(&evidence);
             if names.is_empty() {

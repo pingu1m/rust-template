@@ -29,10 +29,10 @@ checks that on generated histories.
 **Why it helps:** every change is an auditable fact, and a bug that corrupts state shows up as a
 replay mismatch.
 
-**Optional, but strongly recommended.** Use event sourcing by default: the log gives you history,
-audit and a replay check for free. Skip it only with a clear reason; in that case keep
-`decide`/`evolve` but persist only the current state (a "state-stored decider"). Techniques 1 and
-3–8 work unchanged, and you lose the replay property.
+**Required.** Every domain in a project built from this template is event-sourced, and every spec
+package must include a `replay-matches` invariant (`cargo xtask spec-evidence` fails without one).
+This template is for domains with real business rules, not CRUD; a plain CRUD service should not
+start from it.
 
 ## 3. Making illegal states unrepresentable, with algebraic data types
 
@@ -102,7 +102,7 @@ and before an agent stops (`.claude/hooks/`), and in CI.
 | Technique | Enforced by |
 |---|---|
 | 1. Pure core | `domain` is `no_std` (compile error on files, network, clocks, env, threads); `cargo xtask layers` forbids runtime, clock, randomness, network and storage crates |
-| 2. Event sourcing | The replay property; the `decider-core` skill requires one for every domain |
+| 2. Event sourcing | `cargo xtask spec-evidence` requires a `replay-matches` invariant, backed by a real property, in every spec package |
 | 3. Illegal states unrepresentable | `wildcard_enum_match_arm` lint forces exhaustive matches; whether the types are well designed is judged when the spec is approved |
 | 4. Newtypes, checked arithmetic | `clippy::arithmetic_side_effects` denied in `domain` (raw `+`, `-`, `*` on integers don't compile) |
 | 5. Errors as values | `unwrap_used`, `expect_used`, `panic` lints; contract scenarios pin the error codes |

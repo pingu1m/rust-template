@@ -20,6 +20,9 @@ New behavior starts as a spec change, not code.
 3. These edits need the owner's approval (the session asks; CODEOWNERS enforces it on the PR). Mark
    the PR **new behavior**.
 
+Every domain here is **event-sourced** (required; this template is not for CRUD). The spec must
+include a `replay-matches` invariant or `cargo xtask spec-evidence` fails.
+
 ## 2. Types
 
 - **State:** one enum, one variant per lifecycle stage; data lives only in the variants where it is
