@@ -1,0 +1,16 @@
+# The layer of every workspace crate. A crate may depend only on crates in its own or a lower layer.
+# `cargo xtask layers` reads this file with a small reader: keep to `name = number` lines under
+# [layers] and `name = ["crate", ...]` lines under [forbidden].
+#
+# Human-owned (see AGENTS.md no-go zones). Adding a crate means adding it here too.
+
+[layers]
+domain = 1
+app = 2
+cli = 3
+xtask = 9
+
+[forbidden]
+# Crates the pure core must never reach, directly or transitively: I/O runtimes, clocks,
+# randomness, networking and storage belong in the shell.
+domain = ["tokio", "async-std", "smol", "mio", "reqwest", "hyper", "rand", "getrandom", "chrono", "time", "jiff", "rusqlite", "sqlx"]

@@ -1,0 +1,20 @@
+[package]
+name = "cli"
+description = "The example command-line program: reads ledger commands on stdin, prints outcomes on stdout."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ledger"
+path = "src/main.rs"
+
+[dependencies]
+app.workspace = true
+domain.workspace = true
+
+[lints]
+workspace = true

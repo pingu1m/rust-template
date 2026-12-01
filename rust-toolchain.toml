@@ -1,0 +1,6 @@
+[toolchain]
+# A pinned stable, so every agent, lane and CI run builds and lints with the same compiler.
+# Bump it on purpose, together with `rust-version` in Cargo.toml when needed.
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

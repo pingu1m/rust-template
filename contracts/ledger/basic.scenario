@@ -1,0 +1,17 @@
+# Human-owned acceptance contract for the ledger. Agents may read this file; only a human changes it.
+# Each line: <command-id> <open | deposit N | withdraw N | close>  =>  <expected outcome>
+# Outcomes: opened | deposited N | withdrew N | closed | no-op | error <code>
+# Run by crates/domain/tests/it/contracts.rs.
+
+1 deposit 10 => error not-open
+1 open => opened
+2 open => error already-open
+3 deposit 100 => deposited 100
+4 deposit 0 => error zero-amount
+5 withdraw 30 => withdrew 30
+6 withdraw 500 => error insufficient-funds
+7 close => error non-zero-balance
+5 deposit 999 => no-op
+8 withdraw 70 => withdrew 70
+9 close => closed
+10 deposit 1 => error account-closed

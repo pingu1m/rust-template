@@ -1,0 +1,10 @@
+# Functions stay small (TigerStyle); `too_many_lines` is a workspace lint.
+too-many-lines-threshold = 70
+# Tests may state their expectations with `expect("…")` and `panic!`; `unwrap()` stays banned everywhere.
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "a sleeping test or loop hides a missing signal; wait on the event instead" },
+    { path = "std::process::exit", reason = "return an ExitCode from main so destructors and buffered output run" },
+]

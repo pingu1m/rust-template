@@ -1,0 +1,120 @@
+//! `cargo xtask evidence`: run every gate and write a machine-readable record of the result.
+//!
+//! The record binds the results to the exact commit, toolchain, lockfile and human-owned policy
+//! files (contracts, specs, layers, deny) by their git object ids. CI uploads it and signs it with
+//! an artifact attestation; a merge bot checks it instead of trusting a green badge.
+//! The format is a small subset of the `rust-pr-evidence/v1` schema described in the README.
+
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use crate::gates::{self, GateResult, Mode};
+use crate::say;
+
+/// Policy paths whose exact content the evidence records.
+const POLICY_PATHS: &[&str] = &[
+    "contracts",
+    "specs",
+    "xtask/layers.toml",
+    "deny.toml",
+    "Cargo.toml",
+];
+
+/// Runs every gate, writes `target/evidence/evidence.json`, and fails if any gate failed.
+///
+/// # Errors
+///
+/// Returns an error when a gate failed or the file could not be written.
+pub(crate) fn write(root: &Path) -> Result<(), String> {
+    let results = gates::run_all(root, Mode::RunEverything);
+    let verdict = gates::verdict(&results);
+    let json = render(root, &results, verdict.is_ok());
+    let dir = root.join("target/evidence");
+    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let path = dir.join("evidence.json");
+    fs::write(&path, json).map_err(|e| format!("write {}: {e}", path.display()))?;
+    say(&format!("evidence: wrote {}", path.display()));
+    verdict
+}
+
+fn render(root: &Path, results: &[GateResult], passed: bool) -> String {
+    let mut out = String::from("{\n  \"schema\": \"rust-pr-evidence/v1-lite\",\n");
+    let dirty = !git(root, &["status", "--porcelain"]).is_empty();
+    let _ = writeln!(
+        out,
+        "  \"change\": {{ \"commit\": {}, \"tree\": {}, \"dirty\": {dirty} }},",
+        quote(&git(root, &["rev-parse", "HEAD"])),
+        quote(&git(root, &["rev-parse", "HEAD^{tree}"]))
+    );
+    let _ = writeln!(
+        out,
+        "  \"environment\": {{ \"rustc\": {}, \"cargo\": {}, \"cargo_lock\": {} }},",
+        quote(&tool_version("rustc")),
+        quote(&tool_version("cargo")),
+        quote(&git(root, &["hash-object", "Cargo.lock"]))
+    );
+    out.push_str("  \"policy\": {");
+    for (index, path) in POLICY_PATHS.iter().enumerate() {
+        let id = git(root, &["rev-parse", &format!("HEAD:{path}")]);
+        let separator = if index == 0 { " " } else { ", " };
+        let _ = write!(out, "{separator}{}: {}", quote(path), quote(&id));
+    }
+    out.push_str(" },\n  \"gates\": [\n");
+    for (index, result) in results.iter().enumerate() {
+        let comma = if index + 1 == results.len() { "" } else { "," };
+        let status = if result.passed { "passed" } else { "failed" };
+        let _ = writeln!(
+            out,
+            "    {{ \"name\": {}, \"result\": \"{status}\", \"seconds\": {:.1} }}{comma}",
+            quote(result.name),
+            result.seconds
+        );
+    }
+    let _ = write!(
+        out,
+        "  ],\n  \"result\": \"{}\"\n}}\n",
+        if passed { "passed" } else { "failed" }
+    );
+    out
+}
+
+/// Runs git and returns trimmed stdout, or an empty string when git fails.
+fn git(root: &Path, args: &[&str]) -> String {
+    Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
+
+fn tool_version(program: &str) -> String {
+    Command::new(program)
+        .arg("--version")
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Quotes a string as JSON.
+fn quote(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            control if control.is_control() => {
+                let _ = write!(quoted, "\\u{:04x}", u32::from(control));
+            }
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
+}

@@ -1,0 +1,63 @@
+//! `cargo xtask`: the project's own tooling.
+//!
+//! - `cargo xtask ci` runs every gate in order and stops at the first failure. It must pass before
+//!   anyone says "done".
+//! - `cargo xtask evidence` runs every gate without stopping and writes
+//!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
+//! - `cargo xtask layers` and `cargo xtask tidy` run the two structural checks on their own.
+
+mod evidence;
+mod gates;
+mod layers;
+mod tidy;
+
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const HELP: &str = "\
+usage: cargo xtask <command>
+
+commands:
+  ci        run every gate, stop at the first failure
+  evidence  run every gate, write target/evidence/evidence.json
+  layers    check crate dependencies against xtask/layers.toml
+  tidy      check file size, lint exceptions and to-do markers
+";
+
+fn main() -> ExitCode {
+    let command = std::env::args().nth(1).unwrap_or_default();
+    let root = workspace_root();
+    let outcome = match command.as_str() {
+        "ci" => gates::verdict(&gates::run_all(&root, gates::Mode::StopAtFirstFailure)),
+        "evidence" => evidence::write(&root),
+        "layers" => layers::check(&root),
+        "tidy" => tidy::check(&root),
+        _ => {
+            let _ignored = write!(io::stdout(), "{HELP}");
+            return if command.is_empty() || command == "--help" {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            };
+        }
+    };
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            let _ignored = writeln!(io::stderr(), "xtask {command}: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The workspace root: the parent of this crate's manifest directory.
+fn workspace_root() -> PathBuf {
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir.parent().unwrap_or(manifest_dir).to_path_buf()
+}
+
+/// Prints one progress line to stdout; progress output that fails to print is not an error.
+fn say(line: &str) {
+    let _ignored = writeln!(io::stdout(), "{line}");
+}

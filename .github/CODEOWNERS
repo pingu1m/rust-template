@@ -1,0 +1,11 @@
+# Human-owned paths: any change here needs the owner's review, whoever (or whatever) wrote it.
+/contracts/            @pingu1m
+/specs/                @pingu1m
+/Cargo.toml            @pingu1m
+/deny.toml             @pingu1m
+/rust-toolchain.toml   @pingu1m
+/.cargo/               @pingu1m
+/xtask/layers.toml     @pingu1m
+/.claude/              @pingu1m
+/.github/              @pingu1m
+/AGENTS.md             @pingu1m

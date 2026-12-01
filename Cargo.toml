@@ -1,0 +1,81 @@
+[workspace]
+resolver = "3"
+# Every crate lives flat in crates/, folder name = crate name. xtask holds the project's own tooling.
+members = ["crates/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/pingu1m/rust-template"
+publish = false
+
+[workspace.dependencies]
+# Every external version lives here, once. Members write `name.workspace = true`.
+# A new dependency is a human decision: propose it, don't add it (see AGENTS.md).
+#
+# Property-based tests; a dev-dependency only. No default features: no file persistence of failures.
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+# The workspace's own crates, so a path changes in one place.
+domain = { path = "crates/domain" }
+app = { path = "crates/app" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_lifetimes = "warn"
+# Kani proof harnesses live behind `#[cfg(kani)]`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[workspace.lints.clippy]
+# All major groups (Microsoft M-STATIC-VERIFICATION). CI runs clippy with -D warnings.
+cargo = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+# Microsoft's restriction picks.
+allow_attributes_without_reason = "warn"
+clone_on_ref_ptr = "warn"
+if_then_some_else_none = "warn"
+map_err_ignore = "warn"
+redundant_type_annotations = "warn"
+undocumented_unsafe_blocks = "warn"
+unused_result_ok = "warn"
+too_long_first_doc_paragraph = "warn"
+# Agent guardrails: leftovers, panics and catch-alls agents tend to write.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+wildcard_enum_match_arm = "warn"
+fn_params_excessive_bools = "warn"
+too_many_lines = "warn"
+literal_string_with_formatting_args = "allow"
+# Duplicate versions deep in the tree are outside our control; cargo-deny reports them instead.
+multiple_crate_versions = "allow"
+
+[profile.dev]
+# Line tables keep panic backtraces readable while cutting target/ size and link time.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+# Overflow is a bug in release too.
+overflow-checks = true
+lto = "thin"

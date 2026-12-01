@@ -1,0 +1,15 @@
+# cargo-nextest settings. `cargo xtask ci` runs `cargo nextest run`; CI picks the `ci` profile
+# with NEXTEST_PROFILE=ci.
+
+[profile.default]
+# A test slower than this is reported, and killed after four periods, so a hung test can't stall the gate.
+slow-timeout = { period = "30s", terminate-after = 4 }
+# A test that leaves a child process holding its output open is reported as leaky after this long.
+leak-timeout = "200ms"
+
+[profile.ci]
+# Show every failure in one run instead of stopping at the first.
+fail-fast = false
+# Never retry: a flaky test is a bug to fix, not to hide.
+retries = 0
+failure-output = "immediate-final"
