@@ -1,0 +1,6 @@
+# Project names the spell checker would otherwise "correct".
+[default.extend-words]
+# hax: the Rust verification toolchain (https://hax.cryspen.com/).
+hax = "hax"
+# VeruSAGE: a Verus proof benchmark; the checker splits it into "Veru".
+Veru = "Veru"
