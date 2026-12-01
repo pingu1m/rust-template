@@ -2,7 +2,8 @@
 
 A Rust workspace built so that agent-written changes arrive with machine-checked evidence. The
 example domain is a small ledger; the shape (pure core, thin shell, human-owned contracts) is the
-point. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the codemap.
+point. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the codemap and
+[docs/README.md](docs/README.md) for the engineering manual (how changes are verified and merged).
 
 ## The gate
 

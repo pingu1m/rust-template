@@ -24,6 +24,14 @@ It is a small, working workspace (an example ledger) that already has the whole 
 - **Supply chain:** crates.io only, licence allow-list, advisories, a 3-day publish-age cooldown ready to enable (commented in `.cargo/config.toml` until the pinned Cargo supports it),
   `--locked` everywhere.
 
+## The engineering manual
+
+[`docs/README.md`](docs/README.md) is the single source of truth for the whole approach, inside and
+outside the repository: the verification stack, the functional patterns, how most PRs merge on
+evidence (lanes, merge controller, audits, metrics), spec governance, the GitHub settings you must
+configure, the CI budget, deeper verification (Verus, Lean, simulation), agent setup, and the
+research behind it.
+
 ## Use it for a new project
 
 1. On GitHub, **Use this template → Create a new repository**, then clone it.
@@ -33,8 +41,9 @@ It is a small, working workspace (an example ledger) that already has the whole 
    each invariant.
 4. Rename crates if you like (folder name = crate name), then update `xtask/layers.toml` and the
    codemap in `ARCHITECTURE.md`.
-5. In the repository settings, require the `gate` check (and `kani`) on `main`, enable the merge
-   queue, and require code-owner review.
+5. Configure GitHub as described in [`docs/repository-setup.md`](docs/repository-setup.md): branch
+   protection with the `gate` and `kani` checks, code-owner review, the merge queue, and a separate
+   identity for agents.
 
 ## Tools
 
@@ -70,6 +79,5 @@ programming techniques the template uses and what each one catches, and
 
 ## Not included yet
 
-- Verus or Aeneas → Lean proofs for deeper functional correctness (the core is shaped to allow them).
-- A merge controller that checks the evidence file and applies risk lanes before auto-merging.
-- Deterministic simulation for concurrent or distributed shells.
+See the status notes in [`docs/`](docs/README.md): each page says what is in the template and what
+you build or configure.

@@ -1,0 +1,76 @@
+# The verification stack
+
+Every guardrail in this template, strongest first. The rule behind it: when an agent repeats a
+mistake, turn it into a check lower in this list rather than another sentence in `AGENTS.md`.
+
+```
+              ▲  weakest: the agent can ignore it
+   7  Guidance          AGENTS.md · docs/ · decider-core skill · ADRs · example code
+   6  Human ownership   specs/ + contracts/ (owner approves) · CODEOWNERS · PR relation declaration
+   5  Agent harness     permissions (deny / ask) · hooks after every edit and before stopping
+   4  Behavior evidence unit tests · properties · contract scenarios · mutation testing · spec-evidence
+   3  Proofs            Kani: every input, with kani::cover! so no proof passes vacuously
+   2  Lints + structure clippy -D warnings · xtask layers · xtask tidy · cargo-deny · machete · typos
+   1  Types + compiler  no_std core · enums · newtypes · exhaustive match · Result
+              ▼  strongest: impossible to get past
+```
+
+## What each layer stops
+
+| Layer | Stops | Can it be bypassed? |
+|---|---|---|
+| 1. Types and compiler | I/O, clocks, env or threads in the core (`no_std`); impossible states (state enums); mixed-up ids and money (newtypes); ignored errors (`Result`) | No: the code doesn't compile |
+| 2. Lints and structure | `unwrap`/`expect`/`panic`; `_` catch-all matches; raw `+ - *` and `v[i]` in the core; functions over 70 lines; lint exceptions without a reason; core dependencies on runtime, clock, random, network or storage crates; files over 800 lines; to-dos without an issue; undocumented constants; change-history comments; the core's `no_std`/`deny` lines being removed; disallowed licences, advisories or registries; unused deps; typos | Only by editing the gate config, which is owner-reviewed |
+| 3. Proofs | A per-command law being false for **any** input (Kani) | Only by weakening the harness, which review and mutation catch |
+| 4. Behavior evidence | Broken rules (unit tests); broken laws (properties); changed behavior or error codes (contracts); tests too weak to notice a mutated line (mutation testing); spec invariants nothing checks, or a missing replay invariant (spec-evidence) | Only by weakening tests or specs |
+| 5. Agent harness | Destructive git, `cargo publish`, reading `.env`, merging PRs, changing repo settings; asks before deps, specs, contracts, gates or agent config change; type-check after every edit; clippy + tests before "done" | Only inside Claude Code; other agents rely on CI |
+| 6. Human ownership | Behavior changes without the owner: specs and contracts need the owner's approval in the session and CODEOWNERS review on the PR | **Yes, until branch protection is on** (see [repository-setup.md](repository-setup.md)) |
+| 7. Guidance | Steers agents to the right shape first | Yes: advisory |
+
+## When each check runs
+
+| Moment | What runs | Typical time |
+|---|---|---|
+| Every edit (Claude Code hook) | `cargo fmt`, `cargo check` | under a second |
+| Agent tries to stop (hook) | clippy `-D warnings`, all tests | seconds |
+| End of a feature (developer or agent) | `cargo xtask ci`: all gates | seconds for small crates |
+| Push or PR (CI) | `gate` (all gates + evidence file), `kani`, `mutants` (PRs only, changed lines) | about 30 s, 50 s, per diff |
+| Merge | CODEOWNERS review on protected paths; required checks; merge queue | human |
+| After merge (build it, see [trusted-merge.md](trusted-merge.md)) | random audits, deep verification queue, runtime monitors | async |
+
+## Evidence strengths
+
+Never collapse these into one "verified" badge. The merge policy decides which strength each kind
+of change needs.
+
+| Strength | Examples | What it establishes |
+|---|---|---|
+| Kernel-checked proof | Lean (via Aeneas), Coq | A theorem checked by a small trusted kernel, under stated assumptions and translation |
+| Solver-backed proof | Verus, Kani with contracts | Correctness for all inputs within the tool's model; solver and frontend are trusted |
+| Bounded proof | Kani harnesses | Correctness for all inputs within stated bounds |
+| Executable contract | Contract scenarios, Lean oracle comparison | Agreement on the approved examples or generated inputs |
+| Sampled evidence | Property tests, fuzzing, simulation seeds | No counterexample found in the samples tried |
+| Test-quality evidence | Mutation score | The tests notice deliberate breakage |
+| Advisory | AI review comments | A second opinion; never a certificate |
+
+Report every proof outcome as one of `proved`, `bounded-only`, `counterexample`, `timeout`,
+`unsupported` or `skipped`. A timeout is not a proof.
+
+## The evidence file
+
+`cargo xtask evidence` writes `target/evidence/evidence.json` (`rust-pr-evidence/v1-lite`): commit,
+tree, dirty flag, toolchain versions, `Cargo.lock` id, the git ids of `contracts/`, `specs/`,
+`xtask/layers.toml`, `deny.toml` and `Cargo.toml`, and every gate's result and time. CI uploads it
+and, on public repositories, signs it with a GitHub artifact attestation. A merge controller checks
+this file rather than trusting a green badge; see [trusted-merge.md](trusted-merge.md) for the full
+schema it grows into.
+
+## Known gaps
+
+| Gap | Where it is handled |
+|---|---|
+| Branch protection is not on by default | [repository-setup.md](repository-setup.md) |
+| No merge controller or lanes yet | [trusted-merge.md](trusted-merge.md) |
+| Hooks are Claude Code only | CI is the gate for every agent |
+| Proofs cover per-command laws only | [deeper-verification.md](deeper-verification.md) |
+| Whether types and specs are well designed | Human review of spec changes ([spec-governance.md](spec-governance.md)) |
