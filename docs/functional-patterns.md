@@ -1,0 +1,117 @@
+# Functional patterns that make agent changes trustworthy
+
+This template uses eight functional programming techniques. Each one turns a kind of agent mistake
+into something a machine catches: the compiler, a lint, a property test, a contract scenario or a
+proof. Keep them when you replace the example ledger with your own domain.
+
+## 1. Pure functional core, imperative shell
+
+All business decisions live in [`crates/domain`](../crates/domain) as pure functions:
+
+- `decide(&Account, Command) -> Result<Vec<Event>, DomainError>` decides what should happen.
+- `evolve(Account, &Event) -> Result<Account, ReplayError>` applies one event to the state.
+- `replay` folds a whole event history into a state.
+
+They do no I/O and read no clock or random numbers, so the same input always gives the same output.
+[`crates/app`](../crates/app) handles storage and other side effects. `cargo xtask layers` fails the
+build if the core ever depends on async runtimes, clocks, random-number, network or database crates
+(see [`xtask/layers.toml`](../xtask/layers.toml)).
+
+**Why it helps:** an agent's change to the core can be checked by calling the function, with no
+mocks, timing or network to fake. Mistakes stay local.
+
+## 2. Event sourcing, with state as a fold
+
+The event log is the source of truth, and state is computed by folding events. Replaying the stored
+log has to reproduce the live state exactly; the `replaying_the_log_reproduces_the_state` property
+checks that on generated histories.
+
+**Why it helps:** every change is an auditable fact, and a bug that corrupts state shows up as a
+replay mismatch.
+
+## 3. Making illegal states unrepresentable, with algebraic data types
+
+- `Account` is an enum: `Unopened`, `Open { balance, last }` or `Closed { last }`. A balance exists
+  only while the account is open, so "a closed account with money" can't even be written.
+- `CommandKind` and `Event` are enums too.
+- Every `match` lists all variants (wildcards are banned by the `wildcard_enum_match_arm` lint), so
+  adding a variant forces every place that handles it to be revisited.
+
+**Why it helps:** a whole class of agent bugs becomes a compile error rather than something a test
+might miss.
+
+## 4. Newtypes and smart constructors
+
+- `Amount` keeps its `u64` private. Arithmetic goes through `checked_add` and `checked_sub`, which
+  return `Option`, so overflow and going negative can't happen silently.
+- `CommandId` is a distinct type, so it can't be mixed up with an amount.
+
+**Why it helps:** the compiler rejects a quick shortcut like `balance - amount`.
+
+## 5. Errors as values, with a closed vocabulary
+
+- Nothing returns a sentinel value or panics. Errors are `Result` values, and `unwrap()` is banned by
+  lint.
+- `DomainError::code()` returns stable codes such as `insufficient-funds`, which the contract
+  scenarios in [`contracts/`](../contracts) check, so an agent can't quietly rename or merge error
+  cases.
+
+## 6. Total, deterministic functions with idempotency built in
+
+`decide` handles every combination of state and command. A command id that isn't newer than the
+last processed one returns no events, so retries are safe by construction. `evolve` returns an error
+on an impossible event instead of ignoring it.
+
+**Why it helps:** there's no hidden partial behavior for an agent to trip over, and the
+`retrying_every_command_is_a_no_op` property checks it.
+
+## 7. Algebraic laws as properties
+
+The invariants in [`specs/ledger.md`](../specs/ledger.md) are written as laws and checked by
+proptest over generated command histories:
+
+- conservation (balance equals deposits minus withdrawals)
+- replay equivalence
+- idempotent retry
+- nothing after close
+
+The two per-command laws, that a withdrawal or deposit changes the balance by exactly the amount,
+are proved by Kani for **every** input ([`crates/domain/src/proofs.rs`](../crates/domain/src/proofs.rs)),
+with `kani::cover!` so a proof can't pass vacuously.
+
+**Why it helps:** this is the "treat it like a math problem" part. Pure functions are what make
+these laws cheap to state and to prove.
+
+## 8. Effects behind traits, as substitutable interpreters
+
+Storage is the `EventStore` trait with an in-memory implementation. `handle` only loads, decides and
+appends, and uses an optimistic length check for concurrency. Tests and simulations run the real
+logic against the fake store.
+
+---
+
+## Not in the template yet
+
+The research behind this template recommends these too; add them when a project needs them.
+
+- **Effects as data:** the core returns a closed `Effect` enum, such as `SendPayment` or
+  `ScheduleRetry`, and the shell interprets it. Right now the core only returns events; this matters
+  once the domain needs side effects beyond storage.
+- **Injected facts:** time, exchange rates and authorization decisions passed in as inputs rather
+  than read by the core. The ledger doesn't need any yet.
+- **Typestate** for protocol order (for example `Connection<Unauthenticated>` →
+  `Connection<Authenticated>`) and **refinement types** with Flux for bounds checked at compile time.
+- **Relational checks between old and new code,** for refactors that claim to change nothing: run
+  both versions on the same inputs and compare.
+- **Deeper proofs** with Verus or Aeneas → Lean, which the pure, dependency-free core is already
+  shaped for.
+- **Persistent data structures** for cheap branching. These are relevant to agent search, not to
+  this ledger.
+
+## Two things that are not FP techniques but make the FP pay off
+
+- **The spec and contracts are owned by a human,** and agents can't edit them (`.claude/settings.json`
+  denies it; `.github/CODEOWNERS` requires the owner's review).
+- **Every PR declares its relation** to existing behavior: refactor, same behavior, bug fix or new
+  behavior (see the PR template). Without that, an agent could "prove" a change correct against a
+  spec it weakened itself.

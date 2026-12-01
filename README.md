@@ -64,7 +64,9 @@ contracts), and machines check **conformance** on every change (types, propertie
 proofs, mutation scores), with the result recorded as evidence. A change that keeps the approved
 contracts can merge on that evidence; a change to the contracts goes to a human.
 
-See `docs/adr/0001-functional-core.md` for the decision record.
+See [`docs/functional-patterns.md`](docs/functional-patterns.md) for the eight functional
+programming techniques the template uses and what each one catches, and
+`docs/adr/0001-functional-core.md` for the decision record.
 
 ## Not included yet
 

@@ -53,6 +53,8 @@ Every PR says which one it is (the PR template asks):
 
 ## Write code like this
 
+The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
+
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
 - Make wrong states unrepresentable: enums for states, newtypes for ids and money, private fields.
 - No `unwrap()`. `expect("…")` only in tests. Errors are values with stable codes.

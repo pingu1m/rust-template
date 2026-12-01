@@ -18,7 +18,8 @@ evidence that checks it: a property test, a contract scenario or a Kani harness.
 
 ## Why this shape
 
-See [ADR 0001](docs/adr/0001-functional-core.md). In short: when decisions live in pure, total
+See [ADR 0001](docs/adr/0001-functional-core.md) and
+[the functional patterns](docs/functional-patterns.md). In short: when decisions live in pure, total
 functions over small types, most changes can be checked by machines (types, properties, contracts,
 proofs), so humans review specifications instead of diffs.
 
