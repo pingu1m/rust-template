@@ -29,9 +29,10 @@ checks that on generated histories.
 **Why it helps:** every change is an auditable fact, and a bug that corrupts state shows up as a
 replay mismatch.
 
-**Optional per domain.** Storing events is worth it where history, audit or replay matter. For a
-domain that doesn't need them, keep `decide`/`evolve` but persist only the current state (a
-"state-stored decider"); techniques 1 and 3–8 work unchanged, and you drop the replay property.
+**Optional, but strongly recommended.** Use event sourcing by default: the log gives you history,
+audit and a replay check for free. Skip it only with a clear reason; in that case keep
+`decide`/`evolve` but persist only the current state (a "state-stored decider"). Techniques 1 and
+3–8 work unchanged, and you lose the replay property.
 
 ## 3. Making illegal states unrepresentable, with algebraic data types
 
