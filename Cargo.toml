@@ -2,6 +2,8 @@
 resolver = "3"
 # Every crate lives flat in crates/, folder name = crate name. xtask holds the project's own tooling.
 members = ["crates/*", "xtask"]
+# Fuzz targets need nightly and libFuzzer, so they live in their own workspace.
+exclude = ["fuzz"]
 
 [workspace.package]
 version = "0.1.0"

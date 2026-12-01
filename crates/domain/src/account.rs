@@ -1,91 +1,142 @@
 //! The account state machine: `decide` and `evolve`.
+//!
+//! An [`Account`] is two parts with different jobs, kept apart on purpose:
+//!
+//! - its [`Status`]: the small, copyable business state the rules read (unopened, open with a
+//!   balance, closed). The rules in [`decide_status`] and [`evolve_status`] work on it alone, which
+//!   keeps them cheap enough for Kani to prove for every input.
+//! - its [`Applied`] set: which commands already produced events. That is idempotency bookkeeping,
+//!   checked by property tests and the shell's concurrency simulation rather than by proofs, because
+//!   symbolic collections make model checking explode.
+//!
+//! Names here must not match a module of this crate: Aeneas, which translates the rules to Lean,
+//! emits module-qualified names (`command.Command`) that a local or field of the same name would
+//! shadow. That is why the money module is `money`, not `amount` (events have `amount` fields), and
+//! why the rules' locals are `request` and `fact` rather than `command` and `event`.
 
+use alloc::collections::BTreeSet;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::{Amount, Command, CommandId, CommandKind, DomainError, Event, ReplayError};
 
-/// The state of one account, folded from its events.
+/// The ids of every command that produced events. Retrying one of them is a no-op.
+///
+/// Ids are idempotency keys chosen by clients; they need not arrive in order. An earlier design
+/// treated any id below the last one as already processed, which silently dropped commands when
+/// two clients raced (found by the shell's deterministic simulation).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Applied(BTreeSet<CommandId>);
+
+impl Applied {
+    /// Returns `true` if the command with this id already produced events.
+    #[must_use]
+    pub fn contains(&self, id: CommandId) -> bool {
+        self.0.contains(&id)
+    }
+}
+
+/// The business state the ledger rules depend on.
 ///
 /// The three variants make wrong states unrepresentable: a balance exists only while the account
 /// is open, and a closed account has no balance to change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Account {
+pub enum Status {
     /// No `Opened` event yet.
     #[default]
     Unopened,
-    /// Open, with its balance and the last processed command.
+    /// Open, with its current balance.
     Open {
         /// The current balance.
         balance: Amount,
-        /// The id of the last command that produced events.
-        last: CommandId,
     },
     /// Closed for good.
-    Closed {
-        /// The id of the command that closed it.
-        last: CommandId,
-    },
+    Closed,
+}
+
+/// One account: its business status plus the commands already applied to it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Account {
+    status: Status,
+    applied: Applied,
 }
 
 impl Account {
+    /// Returns the business status.
+    #[must_use]
+    pub const fn status(&self) -> Status {
+        self.status
+    }
+
     /// Returns the balance; unopened and closed accounts hold zero.
     #[must_use]
     pub const fn balance(&self) -> Amount {
-        match *self {
-            Self::Open { balance, .. } => balance,
-            Self::Unopened | Self::Closed { .. } => Amount::ZERO,
+        match self.status {
+            Status::Open { balance } => balance,
+            Status::Unopened | Status::Closed => Amount::ZERO,
         }
     }
 
-    /// Returns the id of the last command that produced events, if any.
+    /// Returns `true` if the command with this id already produced events.
     #[must_use]
-    pub const fn last_command(&self) -> Option<CommandId> {
-        match *self {
-            Self::Unopened => None,
-            Self::Open { last, .. } | Self::Closed { last } => Some(last),
-        }
+    pub fn has_applied(&self, id: CommandId) -> bool {
+        self.applied.contains(id)
+    }
+
+    /// Returns the commands applied so far.
+    #[must_use]
+    pub const fn applied(&self) -> &Applied {
+        &self.applied
     }
 }
 
 /// Decides which events a command produces, without changing anything.
 ///
-/// A command whose id is not newer than the last processed one returns no events, so retries are
-/// safe. A rejected command also returns no events, through the error.
+/// A command whose id already produced events returns no events, so retries are safe. A rejected
+/// command also returns no events, through the error; it is not recorded, so a retry decides again.
 ///
 /// # Errors
 ///
 /// Returns a [`DomainError`] when the command is not allowed in the current state.
 pub fn decide(account: &Account, command: Command) -> Result<Vec<Event>, DomainError> {
-    if account
-        .last_command()
-        .is_some_and(|last| command.id <= last)
-    {
+    if account.has_applied(command.id) {
         return Ok(Vec::new());
     }
-    let at = command.id;
-    match (*account, command.kind) {
-        (Account::Unopened, CommandKind::Open) => Ok(vec![Event::Opened { at }]),
+    decide_status(account.status, command).map(|event| vec![event])
+}
+
+/// The ledger rules: the one event a fresh command produces in this status, or why it can't.
+///
+/// # Errors
+///
+/// Returns a [`DomainError`] when the command is not allowed in this status.
+pub fn decide_status(status: Status, request: Command) -> Result<Event, DomainError> {
+    let at = request.id;
+    match (status, request.kind) {
+        (Status::Unopened, CommandKind::Open) => Ok(Event::Opened { at }),
         (
-            Account::Unopened,
+            Status::Unopened,
             CommandKind::Deposit(_) | CommandKind::Withdraw(_) | CommandKind::Close,
         ) => Err(DomainError::NotOpen),
-        (Account::Open { .. }, CommandKind::Open) => Err(DomainError::AlreadyOpen),
-        (Account::Open { balance, .. }, CommandKind::Deposit(amount)) => {
-            decide_deposit(balance, amount).map(|()| vec![Event::Deposited { at, amount }])
+        (Status::Open { .. }, CommandKind::Open) => Err(DomainError::AlreadyOpen),
+        (Status::Open { balance }, CommandKind::Deposit(added)) => {
+            decide_deposit(balance, added).map(|()| Event::Deposited { at, amount: added })
         }
-        (Account::Open { balance, .. }, CommandKind::Withdraw(amount)) => {
-            decide_withdraw(balance, amount).map(|()| vec![Event::Withdrew { at, amount }])
+        (Status::Open { balance }, CommandKind::Withdraw(requested)) => {
+            decide_withdraw(balance, requested).map(|()| Event::Withdrew {
+                at,
+                amount: requested,
+            })
         }
-        (Account::Open { balance, .. }, CommandKind::Close) => {
+        (Status::Open { balance }, CommandKind::Close) => {
             if balance.is_zero() {
-                Ok(vec![Event::Closed { at }])
+                Ok(Event::Closed { at })
             } else {
                 Err(DomainError::NonZeroBalance { balance })
             }
         }
         (
-            Account::Closed { .. },
+            Status::Closed,
             CommandKind::Open
             | CommandKind::Deposit(_)
             | CommandKind::Withdraw(_)
@@ -94,60 +145,60 @@ pub fn decide(account: &Account, command: Command) -> Result<Vec<Event>, DomainE
     }
 }
 
-fn decide_deposit(balance: Amount, amount: Amount) -> Result<(), DomainError> {
-    if amount.is_zero() {
+fn decide_deposit(balance: Amount, added: Amount) -> Result<(), DomainError> {
+    if added.is_zero() {
         return Err(DomainError::ZeroAmount);
     }
     balance
-        .checked_add(amount)
+        .checked_add(added)
         .map(|_| ())
         .ok_or(DomainError::BalanceOverflow)
 }
 
-fn decide_withdraw(balance: Amount, amount: Amount) -> Result<(), DomainError> {
-    if amount.is_zero() {
+fn decide_withdraw(balance: Amount, requested: Amount) -> Result<(), DomainError> {
+    if requested.is_zero() {
         return Err(DomainError::ZeroAmount);
     }
     balance
-        .checked_sub(amount)
+        .checked_sub(requested)
         .map(|_| ())
-        .ok_or(DomainError::InsufficientFunds {
-            balance,
-            requested: amount,
-        })
+        .ok_or(DomainError::InsufficientFunds { balance, requested })
 }
 
 /// Folds one event into the account.
 ///
 /// # Errors
 ///
-/// Returns [`ReplayError::UnexpectedEvent`] when the event cannot follow the current state, which
-/// means the stored history is corrupt.
+/// Returns [`ReplayError::UnexpectedEvent`] when the event cannot follow the current state or its
+/// command was already applied, which means the stored history is corrupt.
 pub fn evolve(account: Account, event: &Event) -> Result<Account, ReplayError> {
     let unexpected = ReplayError::UnexpectedEvent { event: *event };
-    let is_newer = account
-        .last_command()
-        .is_none_or(|last| event.command_id() > last);
-    if !is_newer {
+    if account.has_applied(event.command_id()) {
         return Err(unexpected);
     }
-    match (account, *event) {
-        (Account::Unopened, Event::Opened { at }) => Ok(Account::Open {
+    let status = evolve_status(account.status, *event).ok_or(unexpected)?;
+    let mut applied = account.applied;
+    applied.0.insert(event.command_id());
+    Ok(Account { status, applied })
+}
+
+/// The ledger rules for history: the status after one event, or `None` if the event is impossible.
+#[must_use]
+pub fn evolve_status(status: Status, fact: Event) -> Option<Status> {
+    match (status, fact) {
+        (Status::Unopened, Event::Opened { .. }) => Some(Status::Open {
             balance: Amount::ZERO,
-            last: at,
         }),
-        (Account::Open { balance, .. }, Event::Deposited { at, amount }) => balance
+        (Status::Open { balance }, Event::Deposited { amount, .. }) => balance
             .checked_add(amount)
-            .map(|balance| Account::Open { balance, last: at })
-            .ok_or(unexpected),
-        (Account::Open { balance, .. }, Event::Withdrew { at, amount }) => balance
+            .map(|balance| Status::Open { balance }),
+        (Status::Open { balance }, Event::Withdrew { amount, .. }) => balance
             .checked_sub(amount)
-            .map(|balance| Account::Open { balance, last: at })
-            .ok_or(unexpected),
-        (Account::Open { balance, .. }, Event::Closed { at }) if balance.is_zero() => {
-            Ok(Account::Closed { last: at })
+            .map(|balance| Status::Open { balance }),
+        (Status::Open { balance }, Event::Closed { .. }) if balance.is_zero() => {
+            Some(Status::Closed)
         }
-        (Account::Unopened | Account::Open { .. } | Account::Closed { .. }, _) => Err(unexpected),
+        (Status::Unopened | Status::Open { .. } | Status::Closed, _) => None,
     }
 }
 
@@ -157,14 +208,14 @@ pub fn evolve(account: Account, event: &Event) -> Result<Account, ReplayError> {
 ///
 /// Returns the first [`ReplayError`] met; see [`evolve`].
 pub fn replay<'a>(events: impl IntoIterator<Item = &'a Event>) -> Result<Account, ReplayError> {
-    events.into_iter().try_fold(Account::Unopened, evolve)
+    events.into_iter().try_fold(Account::default(), evolve)
 }
 
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
 
-    use super::{Account, decide, evolve};
+    use super::{Account, Status, decide, evolve, replay};
     use crate::{Amount, Command, CommandId, CommandKind, DomainError, Event};
 
     fn command(id: u64, kind: CommandKind) -> Command {
@@ -174,18 +225,25 @@ mod tests {
         }
     }
 
+    /// An open account with `balance`, built from real events (opened by command 1).
     fn open_with(balance: u64) -> Account {
-        Account::Open {
-            balance: Amount::new(balance),
-            last: CommandId::new(1),
+        let mut events = alloc::vec![Event::Opened {
+            at: CommandId::new(1)
+        }];
+        if balance > 0 {
+            events.push(Event::Deposited {
+                at: CommandId::new(2),
+                amount: Amount::new(balance),
+            });
         }
+        replay(&events).expect("a valid history")
     }
 
     #[test]
     fn withdrawing_more_than_the_balance_is_rejected() {
         let result = decide(
             &open_with(10),
-            command(2, CommandKind::Withdraw(Amount::new(11))),
+            command(3, CommandKind::Withdraw(Amount::new(11))),
         );
         assert_eq!(
             result,
@@ -197,25 +255,79 @@ mod tests {
     }
 
     #[test]
-    fn an_old_command_id_is_a_no_op() {
+    fn an_applied_command_id_is_a_no_op() {
         let result = decide(
             &open_with(10),
-            command(1, CommandKind::Deposit(Amount::new(5))),
+            command(2, CommandKind::Deposit(Amount::new(5))),
         );
         assert_eq!(result, Ok(Vec::new()));
     }
 
     #[test]
+    fn a_lower_id_that_was_never_applied_is_still_decided() {
+        // Another client's command 5 landed first; command 4 must not be mistaken for a retry.
+        let account = evolve(
+            open_with(10),
+            &Event::Deposited {
+                at: CommandId::new(5),
+                amount: Amount::new(1),
+            },
+        )
+        .expect("a valid event");
+        let result = decide(&account, command(4, CommandKind::Deposit(Amount::new(3))));
+        assert_eq!(
+            result,
+            Ok(alloc::vec![Event::Deposited {
+                at: CommandId::new(4),
+                amount: Amount::new(3)
+            }])
+        );
+    }
+
+    #[test]
     fn a_closed_account_rejects_everything() {
-        let closed = Account::Closed {
-            last: CommandId::new(3),
-        };
+        let closed = evolve(
+            open_with(0),
+            &Event::Closed {
+                at: CommandId::new(3),
+            },
+        )
+        .expect("valid");
+        assert_eq!(closed.status(), Status::Closed);
         let result = decide(&closed, command(4, CommandKind::Deposit(Amount::new(1))));
         assert_eq!(result, Err(DomainError::AccountClosed));
     }
 
     #[test]
-    fn evolve_rejects_an_event_that_is_not_newer() {
+    fn a_close_event_with_money_left_is_corrupt_history() {
+        let open = Status::Open {
+            balance: Amount::new(5),
+        };
+        assert_eq!(
+            super::evolve_status(
+                open,
+                Event::Closed {
+                    at: CommandId::new(9)
+                }
+            ),
+            None
+        );
+        let empty = Status::Open {
+            balance: Amount::ZERO,
+        };
+        assert_eq!(
+            super::evolve_status(
+                empty,
+                Event::Closed {
+                    at: CommandId::new(9)
+                }
+            ),
+            Some(Status::Closed)
+        );
+    }
+
+    #[test]
+    fn evolve_rejects_an_event_whose_command_was_already_applied() {
         let event = Event::Deposited {
             at: CommandId::new(1),
             amount: Amount::new(5),

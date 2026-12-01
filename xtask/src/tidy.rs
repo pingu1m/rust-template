@@ -36,7 +36,7 @@ const HISTORY_OPENINGS: &[&str] = &[
 const REQUIRED_LINES: &[(&str, &str, &str)] = &[
     (
         "crates/domain/src/lib.rs",
-        "#![cfg_attr(not(kani), no_std)]",
+        "#![no_std]",
         "the core must stay no_std, so it can't do I/O or read clocks",
     ),
     (

@@ -29,7 +29,7 @@ fn parse_command(text: &str) -> Command {
 }
 
 /// Describes an outcome the way the scenario files spell it.
-fn describe(result: &Result<Vec<Event>, domain::DomainError>) -> String {
+pub(crate) fn describe(result: &Result<Vec<Event>, domain::DomainError>) -> String {
     match result {
         Err(error) => format!("error {}", error.code()),
         Ok(events) if events.is_empty() => "no-op".to_owned(),
@@ -48,7 +48,7 @@ fn describe(result: &Result<Vec<Event>, domain::DomainError>) -> String {
 
 fn check_scenario(path: &Path) {
     let text = fs::read_to_string(path).expect("scenario file is readable");
-    let mut account = Account::Unopened;
+    let mut account = Account::default();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {

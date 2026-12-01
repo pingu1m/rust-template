@@ -1,0 +1,4 @@
+# cargo-mutants settings.
+# The Kani harnesses are checked by Kani, not by the test suite, so mutating them only produces
+# misses the tests could never catch.
+exclude_globs = ["crates/domain/src/proofs.rs"]
