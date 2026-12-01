@@ -1,0 +1,24 @@
+[package]
+name = "fuzz"
+description = "Fuzz targets (cargo-fuzz, nightly). Outside the main workspace on purpose."
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+cli = { path = "../crates/cli" }
+
+[[bin]]
+name = "parse_command"
+path = "fuzz_targets/parse_command.rs"
+test = false
+doc = false
+bench = false
+
+# A separate workspace, so the main workspace's stable toolchain and lints don't apply here.
+[workspace]

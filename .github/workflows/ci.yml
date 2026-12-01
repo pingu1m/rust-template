@@ -85,4 +85,52 @@ jobs:
       - uses: actions/checkout@v4
       - uses: model-checking/kani-github-action@v1
         with:
-          args: -p domain
+          # Function contracts and stubbing are still unstable Kani features.
+          args: -p domain -Z function-contracts -Z stubbing
+
+  # The Lean reference model: build it, reject any `sorry` or non-standard axiom, then check the
+  # Rust core agrees with the compiled model on 60,000 generated commands.
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan (the Lean toolchain manager)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the model, proofs and oracle
+        working-directory: verification/lean-model
+        run: |
+          set -o pipefail
+          lake build 2>&1 | tee build.log
+          if grep -q "declaration uses 'sorry'" build.log; then echo "a proof uses sorry" >&2; exit 1; fi
+      - name: Check the proofs use only standard axioms
+        working-directory: verification/lean-model
+        run: ../check-axioms.sh AxiomCheck.lean
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Differential test, Rust against the Lean model
+        run: cargo nextest run -p domain --run-ignored only lean_oracle
+
+  # Fuzz the ledger input parser (untrusted input) for a minute.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: Fuzz parse_command for 60 seconds
+        working-directory: fuzz
+        run: cargo +nightly fuzz run parse_command -- -max_total_time=60
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts

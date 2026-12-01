@@ -19,23 +19,22 @@
 //! Replace the ledger with your own domain, but keep that shape (the `decider-core` skill in
 //! `.claude/skills/` scaffolds it).
 
-// Kani builds with std; everything else builds the core without it.
-#![cfg_attr(not(kani), no_std)]
+#![no_std]
 #![deny(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
 
 extern crate alloc;
 
 mod account;
-mod amount;
 mod command;
 mod error;
 mod event;
+mod money;
 
 #[cfg(kani)]
 mod proofs;
 
-pub use account::{Account, decide, evolve, replay};
-pub use amount::Amount;
+pub use account::{Account, Applied, Status, decide, decide_status, evolve, evolve_status, replay};
 pub use command::{Command, CommandId, CommandKind};
 pub use error::{DomainError, ReplayError};
 pub use event::Event;
+pub use money::Amount;

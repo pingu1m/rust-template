@@ -13,3 +13,5 @@
 /xtask/                @pingu1m
 /clippy.toml           @pingu1m
 /crates/*/Cargo.toml   @pingu1m
+/verification/          @pingu1m
+/fuzz/                  @pingu1m

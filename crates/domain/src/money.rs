@@ -5,6 +5,7 @@
 /// The value is private, so every operation goes through checked arithmetic: an amount can never
 /// silently overflow or go below zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Amount(u64);
 
 impl Amount {
@@ -30,12 +31,22 @@ impl Amount {
     }
 
     /// Adds two amounts, or returns `None` if the sum does not fit.
+    // The contract is proved by Kani (`proofs::checked_add_contract`) and then reused, instead of
+    // the body, wherever a harness says `stub_verified(Amount::checked_add)`.
+    #[cfg_attr(kani, kani::ensures(|result: &Option<Amount>| match *result {
+        Some(sum) => u128::from(sum.0) == u128::from(self.0) + u128::from(other.0),
+        None => u128::from(self.0) + u128::from(other.0) > u128::from(u64::MAX),
+    }))]
     #[must_use]
     pub fn checked_add(self, other: Self) -> Option<Self> {
         self.0.checked_add(other.0).map(Self)
     }
 
     /// Subtracts `other`, or returns `None` if the result would be below zero.
+    #[cfg_attr(kani, kani::ensures(|result: &Option<Amount>| match *result {
+        Some(difference) => u128::from(difference.0) + u128::from(other.0) == u128::from(self.0),
+        None => other.0 > self.0,
+    }))]
     #[must_use]
     pub fn checked_sub(self, other: Self) -> Option<Self> {
         self.0.checked_sub(other.0).map(Self)

@@ -30,7 +30,7 @@ fn commands() -> impl Strategy<Value = Vec<Command>> {
 
 /// Runs every command through `decide` and `evolve`, returning the final state and the log.
 fn run(commands: &[Command]) -> (Account, Vec<Event>) {
-    let mut account = Account::Unopened;
+    let mut account = Account::default();
     let mut log = Vec::new();
     for command in commands {
         if let Ok(events) = decide(&account, *command) {
@@ -68,13 +68,12 @@ proptest! {
         prop_assert_eq!(u128::from(account.balance().minor_units()), deposited - withdrawn);
     }
 
-    /// `idempotent-retry`: sending the same commands again changes nothing.
+    /// `idempotent-retry`: re-sending any command that produced events changes nothing.
     #[test]
-    fn retrying_every_command_is_a_no_op(commands in commands()) {
-        let (account, _) = run(&commands);
-        for command in &commands {
-            let retried = decide(&account, *command);
-            prop_assert!(matches!(retried, Ok(ref events) if events.is_empty()) || retried.is_err());
+    fn retrying_an_applied_command_is_a_no_op(commands in commands()) {
+        let (account, log) = run(&commands);
+        for command in commands.iter().filter(|c| log.iter().any(|e| e.command_id() == c.id)) {
+            prop_assert_eq!(decide(&account, *command), Ok(Vec::new()));
         }
     }
 

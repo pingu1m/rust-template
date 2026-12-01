@@ -13,7 +13,10 @@
       "Bash(cargo deny:*)",
       "Bash(cargo kani:*)",
       "Bash(cargo mutants:*)",
-      "Bash(rustc --explain:*)"
+      "Bash(rustc --explain:*)",
+      "Bash(lake:*)",
+      "Bash(cargo fuzz:*)",
+      "Bash(cargo +nightly fuzz:*)"
     ],
     "ask": [
       "Bash(cargo add:*)",
@@ -31,7 +34,9 @@
       "Write(./xtask/**)",
       "Edit(./clippy.toml)",
       "Edit(./.claude/**)",
-      "Write(./.claude/**)"
+      "Write(./.claude/**)",
+      "Edit(./verification/**)",
+      "Write(./verification/**)"
     ],
     "deny": [
       "Bash(cargo publish:*)",

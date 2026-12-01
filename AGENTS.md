@@ -29,7 +29,9 @@ Use `rustc --explain <code>` for an unfamiliar error.
 
 | After you… | Run |
 |---|---|
-| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani runs in CI (`cargo kani -p domain` if installed) |
+| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani, the Lean differential test and Aeneas run in CI (local commands: `docs/deeper-verification.md`) |
+| change a ledger rule | it's a spec change: update `specs/`, `contracts/`, the Lean model in `verification/lean-model/` and, if installed, rerun `verification/aeneas/extract.sh` (all owner-approved) |
+| change `crates/cli`'s parser | `cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60` |
 | add a crate | add it to `xtask/layers.toml` and the codemap in `ARCHITECTURE.md`; then `cargo xtask layers` |
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |
 | change public docs | `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` |

@@ -63,12 +63,16 @@ might miss.
 
 ## 6. Total, deterministic functions with idempotency built in
 
-`decide` handles every combination of state and command. A command id that isn't newer than the
-last processed one returns no events, so retries are safe by construction. `evolve` returns an error
-on an impossible event instead of ignoring it.
+`decide` handles every combination of state and command. A command whose id already produced events
+returns no events, so retries are safe by construction. `evolve` returns an error on an impossible
+event or a duplicate command instead of ignoring it.
 
-**Why it helps:** there's no hidden partial behavior for an agent to trip over, and the
-`retrying_every_command_is_a_no_op` property checks it.
+The account is split into a small `Status` (the business rules read only this) and an `Applied`
+set (the idempotency bookkeeping). That split keeps the rules cheap to prove for every input; with
+the set inside the proved state, Kani timed out.
+
+**Why it helps:** there's no hidden partial behavior for an agent to trip over; the
+`retrying_an_applied_command_is_a_no_op` property and the concurrency simulation check it.
 
 ## 7. Algebraic laws as properties
 

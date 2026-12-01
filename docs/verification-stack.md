@@ -8,8 +8,8 @@ mistake, turn it into a check lower in this list rather than another sentence in
    7  Guidance          AGENTS.md · docs/ · decider-core skill · ADRs · example code
    6  Human ownership   specs/ + contracts/ (owner approves) · CODEOWNERS · PR relation declaration
    5  Agent harness     permissions (deny / ask) · hooks after every edit and before stopping
-   4  Behavior evidence unit tests · properties · contract scenarios · mutation testing · spec-evidence
-   3  Proofs            Kani: every input, with kani::cover! so no proof passes vacuously
+   4  Behavior evidence unit tests · properties · contracts · Lean differential · simulation · fuzzing · mutation · spec-evidence
+   3  Proofs            Kani laws, contracts, spec equivalence · Lean model theorems · Aeneas (experimental)
    2  Lints + structure clippy -D warnings · xtask layers · xtask tidy · cargo-deny · machete · typos
    1  Types + compiler  no_std core · enums · newtypes · exhaustive match · Result
               ▼  strongest: impossible to get past
@@ -21,7 +21,7 @@ mistake, turn it into a check lower in this list rather than another sentence in
 |---|---|---|
 | 1. Types and compiler | I/O, clocks, env or threads in the core (`no_std`); impossible states (state enums); mixed-up ids and money (newtypes); ignored errors (`Result`) | No: the code doesn't compile |
 | 2. Lints and structure | `unwrap`/`expect`/`panic`; `_` catch-all matches; raw `+ - *` and `v[i]` in the core; functions over 70 lines; lint exceptions without a reason; core dependencies on runtime, clock, random, network or storage crates; files over 800 lines; to-dos without an issue; undocumented constants; change-history comments; the core's `no_std`/`deny` lines being removed; disallowed licences, advisories or registries; unused deps; typos | Only by editing the gate config, which is owner-reviewed |
-| 3. Proofs | A per-command law being false for **any** input (Kani) | Only by weakening the harness, which review and mutation catch |
+| 3. Proofs | A law being false for **any** input: Kani on the Rust rules (laws, contracts, equivalence to the spec table); Lean theorems on the reference model and, experimentally, on the Aeneas translation of the shipped rules | Only by weakening the harness, which review and mutation catch |
 | 4. Behavior evidence | Broken rules (unit tests); broken laws (properties); changed behavior or error codes (contracts); tests too weak to notice a mutated line (mutation testing); spec invariants nothing checks, or a missing replay invariant (spec-evidence) | Only by weakening tests or specs |
 | 5. Agent harness | Destructive git, `cargo publish`, reading `.env`, merging PRs, changing repo settings; asks before deps, specs, contracts, gates or agent config change; type-check after every edit; clippy + tests before "done" | Only inside Claude Code; other agents rely on CI |
 | 6. Human ownership | Behavior changes without the owner: specs and contracts need the owner's approval in the session and CODEOWNERS review on the PR | **Yes, until branch protection is on** (see [repository-setup.md](repository-setup.md)) |
@@ -34,7 +34,7 @@ mistake, turn it into a check lower in this list rather than another sentence in
 | Every edit (Claude Code hook) | `cargo fmt`, `cargo check` | under a second |
 | Agent tries to stop (hook) | clippy `-D warnings`, all tests | seconds |
 | End of a feature (developer or agent) | `cargo xtask ci`: all gates | seconds for small crates |
-| Push or PR (CI) | `gate` (all gates + evidence file), `kani`, `mutants` (PRs only, changed lines) | about 30 s, 50 s, per diff |
+| Push or PR (CI) | `gate` (all gates + evidence file + simulation), `kani`, `lean` (model, theorems, differential test), `fuzz` (60 s), `mutants` (PRs, changed lines), `aeneas` (experimental, when the core changes) | about a minute each |
 | Merge | CODEOWNERS review on protected paths; required checks; merge queue | human |
 | After merge (build it, see [trusted-merge.md](trusted-merge.md)) | random audits, deep verification queue, runtime monitors | async |
 

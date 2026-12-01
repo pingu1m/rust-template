@@ -1,0 +1,52 @@
+name: aeneas (experimental)
+
+# Kernel-checked Lean proofs about the shipped Rust rules, via Charon and Aeneas. Experimental and
+# not a required check: it needs a pinned nightly Rust and the Mathlib cache (several GB), so it
+# runs only when the core or its proofs change, and weekly.
+on:
+  pull_request:
+    paths: ["crates/domain/**", "verification/aeneas/**", ".github/workflows/aeneas.yml"]
+  push:
+    branches: [main]
+    paths: ["crates/domain/**", "verification/aeneas/**", ".github/workflows/aeneas.yml"]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AENEAS_RELEASE: nightly-2026.12.01-b434e6e
+
+jobs:
+  aeneas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download Charon and Aeneas
+        run: |
+          mkdir -p "$RUNNER_TEMP/aeneas"
+          curl -sSfL "https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE/aeneas-linux-x86_64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/aeneas" --strip-components=1
+          echo "AENEAS_DIR=$RUNNER_TEMP/aeneas" >> "$GITHUB_ENV"
+      - name: Install the nightly Rust that Charon needs
+        working-directory: ${{ runner.temp }}/aeneas
+        run: rustup toolchain install
+      - name: The committed Lean translation matches the shipped Rust
+        run: verification/aeneas/extract.sh --check
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the proofs (Mathlib from its cache)
+        working-directory: verification/aeneas
+        run: |
+          set -o pipefail
+          lake exe cache get || true
+          lake build 2>&1 | tee build.log
+          if grep -q "declaration uses 'sorry'" build.log; then echo "a proof uses sorry" >&2; exit 1; fi
+      - name: Check the proofs use only standard axioms
+        working-directory: verification/aeneas
+        run: ../check-axioms.sh AxiomCheck.lean
