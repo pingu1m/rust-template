@@ -9,3 +9,7 @@
 /.claude/              @pingu1m
 /.github/              @pingu1m
 /AGENTS.md             @pingu1m
+# The gates themselves: changing these could switch a guarantee off.
+/xtask/                @pingu1m
+/clippy.toml           @pingu1m
+/crates/*/Cargo.toml   @pingu1m

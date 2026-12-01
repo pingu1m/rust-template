@@ -72,11 +72,16 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
 - `contracts/` and `specs/`: draft changes only for **new behavior**, and only after the owner
   approves the edit (the session asks). A failing contract means the code changed behavior; fix the
   code, don't edit the contract.
+- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `.claude/`. Edits ask the
+  owner first. To add a dependency, propose the crate, its docs.rs link and why std or existing
+  deps don't do.
+- `crates/domain/src/lib.rs` must keep its `no_std` and `deny(...)` lines; `cargo xtask tidy` fails
+  without them.
 
 ## No-go zones (only a human changes these)
 
-- `Cargo.toml` lint block and `[workspace.dependencies]`, `deny.toml`, `rust-toolchain.toml`,
-  `.cargo/config.toml`, `xtask/layers.toml`, `.claude/`, `.github/`.
+- `deny.toml`, `rust-toolchain.toml`, `.cargo/config.toml`, `xtask/layers.toml`, `.github/`.
+- Merging PRs and changing repository settings (`gh pr merge`, `gh repo edit` are denied).
 - Never weaken a gate, a property, a contract or a proof to make a change pass.
 
 ## Git

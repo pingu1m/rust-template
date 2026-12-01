@@ -3,6 +3,7 @@
 //! - A source file has at most [`MAX_PRODUCTION_LINES`] lines before its `#[cfg(test)]` module.
 //! - Every lint exception gives a reason.
 //! - Every to-do marker names an issue, like `TODO(#123)`.
+//! - The guard lines that keep the core pure are still present (see [`REQUIRED_LINES`]).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,21 @@ use crate::say;
 
 /// The largest a file may grow before it must be split (house standard: split above ~800).
 const MAX_PRODUCTION_LINES: usize = 800;
+
+/// Lines that must stay in a file, because removing them would quietly switch off a guarantee.
+/// This file is owner-reviewed (CODEOWNERS), so the list itself can't be weakened unseen.
+const REQUIRED_LINES: &[(&str, &str, &str)] = &[
+    (
+        "crates/domain/src/lib.rs",
+        "#![cfg_attr(not(kani), no_std)]",
+        "the core must stay no_std, so it can't do I/O or read clocks",
+    ),
+    (
+        "crates/domain/src/lib.rs",
+        "#![deny(clippy::arithmetic_side_effects, clippy::indexing_slicing)]",
+        "the core must deny raw arithmetic and indexing",
+    ),
+];
 
 // Built from pieces so this file doesn't flag itself.
 const ALLOW_ATTRIBUTE: &str = concat!("#[", "allow(");
@@ -37,12 +53,24 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
             .to_string();
         problems.extend(check_file(&shown, &text));
     }
+    problems.extend(check_required_lines(root));
     if problems.is_empty() {
         say(&format!("tidy: ok ({} files)", files.len()));
         Ok(())
     } else {
         Err(problems.join("\n"))
     }
+}
+
+fn check_required_lines(root: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (path, line, why) in REQUIRED_LINES {
+        let text = fs::read_to_string(root.join(path)).unwrap_or_default();
+        if !text.lines().any(|candidate| candidate.trim() == *line) {
+            problems.push(format!("{path}: missing `{line}` ({why})"));
+        }
+    }
+    problems
 }
 
 fn check_file(shown: &str, text: &str) -> Vec<String> {

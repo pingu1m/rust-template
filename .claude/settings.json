@@ -24,7 +24,14 @@
       "Edit(./contracts/**)",
       "Write(./contracts/**)",
       "Edit(./specs/**)",
-      "Write(./specs/**)"
+      "Write(./specs/**)",
+      "Edit(./Cargo.toml)",
+      "Edit(./crates/*/Cargo.toml)",
+      "Edit(./xtask/**)",
+      "Write(./xtask/**)",
+      "Edit(./clippy.toml)",
+      "Edit(./.claude/**)",
+      "Write(./.claude/**)"
     ],
     "deny": [
       "Bash(cargo publish:*)",
@@ -37,7 +44,11 @@
       "Edit(./xtask/layers.toml)",
       "Edit(./.cargo/config.toml)",
       "Edit(./.github/**)",
-      "Read(./.env*)"
+      "Read(./.env*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh repo edit:*)",
+      "Bash(gh ruleset:*)",
+      "Bash(git commit --no-verify:*)"
     ]
   },
   "hooks": {
@@ -45,14 +56,20 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/after-edit.sh" }
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/after-edit.sh"
+          }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/before-stop.sh" }
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/before-stop.sh"
+          }
         ]
       }
     ]
