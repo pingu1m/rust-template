@@ -43,8 +43,12 @@ jobs:
         with:
           name: evidence
           path: target/evidence/evidence.json
+      # GitHub offers artifact attestations only on public repositories (or organization plans),
+      # so this step is skipped on private personal repos; the evidence artifact is still uploaded.
       - name: Sign the evidence (Sigstore-backed artifact attestation)
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: >-
+          !github.event.repository.private &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: target/evidence/evidence.json
