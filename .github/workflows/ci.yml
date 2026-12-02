@@ -43,6 +43,7 @@ jobs:
         with:
           name: evidence
           path: target/evidence/evidence.json
+          if-no-files-found: error
       # GitHub offers artifact attestations only on public repositories (or organization plans),
       # so this step is skipped on private personal repos; the evidence artifact is still uploaded.
       - name: Sign the evidence (Sigstore-backed artifact attestation)

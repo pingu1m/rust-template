@@ -70,17 +70,29 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
 - Every invariant in `specs/` has a property test and, for the core, a Kani harness with `kani::cover!`.
 - Small units: functions ≤ 70 lines; split files before 800 lines.
 
+## Code quality
+
+Naming, smells, refactoring, size limits and agent-specific smells: `docs/code-quality.md`.
+Lint exceptions use `#[expect(lint, reason = "…")]`, never `#[allow]`; bool parameters are
+not allowed (use an enum that names both cases).
+
 ## Comments
 
-- Full sentences that say **why**: the reason, the constraint, the invariant. The code already says
-  what it does.
-- Describe the **end state**, never the journey. No "added", "changed", "previously", "now uses";
-  history goes in the commit message or an ADR in `docs/adr/`.
-- Every `const` and `static` gets a `///` line saying what it is and why it has that value.
-- Public items get `///` docs: a one-line first sentence, then `# Errors` / `# Panics` where they
-  apply; examples use `?`, not `unwrap()`.
-- Never keep two values in sync with a comment ("same as X"); give the value one home and import it.
-- `cargo xtask tidy` checks the constant docs and change-history openings; the rest is review.
+- **No comment by default.** Most "why" has a better, checked home: behavior in `specs/` and
+  `contracts/`, design decisions in `docs/adr/`, the reason for a change in the commit message,
+  meaning in names and types, usage in doctests, rules in properties and proofs.
+- Write a `//` comment only for a **local, non-obvious reason** the code can't express: a bound
+  that looks arbitrary, an ordering that matters, a workaround, a `// SAFETY:` note. One or two
+  sentences.
+- Describe the **end state**, never the journey. No "added", "changed", "previously", "now uses".
+- No commented-out code; git keeps deleted code.
+- Every `const` and `static` gets a `///` line saying what the value is for and why it is that
+  value. A magic number with no reason is a defect.
+- Public items get `///` docs that say what the signature can't: `# Errors`, `# Panics`, invariants,
+  units. If there is nothing to add, keep it to one short sentence; never restate the name.
+- Never keep two values in sync with a comment ("same as X"); give the value one home.
+- `cargo xtask tidy` rejects undocumented constants, change-history openings and commented-out
+  code; the rest is review. See `docs/code-quality.md` for why.
 
 ## Owner-approved zones
 

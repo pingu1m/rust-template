@@ -30,7 +30,7 @@ const POLICY_PATHS: &[&str] = &[
 pub(crate) fn write(root: &Path) -> Result<(), String> {
     let results = gates::run_all(root, Mode::RunEverything);
     let verdict = gates::verdict(&results);
-    let json = render(root, &results, verdict.is_ok());
+    let json = render(root, &results, &verdict);
     let dir = root.join("target/evidence");
     fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let path = dir.join("evidence.json");
@@ -39,7 +39,7 @@ pub(crate) fn write(root: &Path) -> Result<(), String> {
     verdict
 }
 
-fn render(root: &Path, results: &[GateResult], passed: bool) -> String {
+fn render(root: &Path, results: &[GateResult], verdict: &Result<(), String>) -> String {
     let mut out = String::from("{\n  \"schema\": \"rust-pr-evidence/v1-lite\",\n");
     let dirty = !git(root, &["status", "--porcelain"]).is_empty();
     let _ = writeln!(
@@ -75,7 +75,7 @@ fn render(root: &Path, results: &[GateResult], passed: bool) -> String {
     let _ = write!(
         out,
         "  ],\n  \"result\": \"{}\"\n}}\n",
-        if passed { "passed" } else { "failed" }
+        if verdict.is_ok() { "passed" } else { "failed" }
     );
     out
 }
@@ -117,4 +117,42 @@ fn quote(text: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::render;
+    use crate::gates::GateResult;
+
+    #[test]
+    fn the_evidence_records_each_gate_and_the_verdict() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root");
+        let results = [GateResult {
+            name: "fmt",
+            passed: true,
+            seconds: 0.5,
+        }];
+        let passed = render(root, &results, &Ok(()));
+        assert!(
+            passed.contains("\"schema\": \"rust-pr-evidence/v1-lite\""),
+            "{passed}"
+        );
+        assert!(
+            passed.contains("{ \"name\": \"fmt\", \"result\": \"passed\", \"seconds\": 0.5 }"),
+            "{passed}"
+        );
+        assert!(
+            passed.trim_end().ends_with("\"result\": \"passed\"\n}"),
+            "{passed}"
+        );
+        let failed = render(root, &results, &Err("clippy".to_owned()));
+        assert!(
+            failed.trim_end().ends_with("\"result\": \"failed\"\n}"),
+            "{failed}"
+        );
+    }
 }

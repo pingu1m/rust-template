@@ -12,6 +12,7 @@ Every page says what is **in the template today** and what you **build or config
 |---|---|
 | [verification-stack.md](verification-stack.md) | The guardrail pyramid: every check, what it stops, when it runs, how it is enforced |
 | [functional-patterns.md](functional-patterns.md) | The eight functional techniques that make agent changes checkable, and what enforces each |
+| [code-quality.md](code-quality.md) | Naming, smells and their lints, errors, deep vs shallow functions, comments, tests, refactoring, agent smells |
 | [trusted-merge.md](trusted-merge.md) | How most PRs merge on evidence and only a few reach a human: lanes, merge controller, evidence, audits, metrics |
 | [spec-governance.md](spec-governance.md) | Humans own meaning: how specs are written, validated and reviewed, and why the spec is the weak point |
 | [repository-setup.md](repository-setup.md) | The GitHub and identity settings a new project must configure (not possible from inside the repo) |

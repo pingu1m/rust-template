@@ -55,3 +55,17 @@ industry figures are self-reported or observational, so treat them as directiona
 - **cargo-mutants in-diff:** https://mutants.rs/in-diff.html
 - **SLSA, in-toto, Sigstore:** https://slsa.dev/ · https://github.com/in-toto/attestation · https://docs.sigstore.dev/
 - **OPA PR checks:** https://www.openpolicyagent.org/docs/cicd/pr-checks
+
+## Code quality (see code-quality.md)
+
+- Rust API Guidelines, naming and checklist: https://rust-lang.github.io/api-guidelines/
+- Clippy lint configuration: https://doc.rust-lang.org/clippy/lint_configuration.html
+- Microsoft Pragmatic Rust Guidelines (2026.6): https://microsoft.github.io/rust-guidelines/
+- Ousterhout vs Martin: https://github.com/johnousterhout/aposd-vs-clean-code
+- Kang et al., inaccurate LLM-generated comments: https://arxiv.org/abs/2406.14836
+- Comment Traps (FSE 2026): https://arxiv.org/abs/2512.20334
+- Liu et al., AI-introduced static-analysis issues: https://arxiv.org/abs/2603.28592
+- Agent bug-fix PR quality (MSR '26): https://arxiv.org/pdf/2601.20109
+- Semantic redundancy in agent PRs: https://arxiv.org/html/2601.21276
+- LLM code smells in Java: https://arxiv.org/html/2510.03029v1
+- GitClear AI code quality 2025: https://www.gitclear.com/ai_assistant_code_quality_2025_research

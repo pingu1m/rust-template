@@ -1,5 +1,9 @@
 # Functions stay small (TigerStyle); `too_many_lines` is a workspace lint.
 too-many-lines-threshold = 70
+# Any bool parameter is a flag argument: use an enum that names both cases (C-CUSTOM-TYPE).
+max-fn-params-bools = 0
+# Deep nesting is the size signal clippy's maintainers recommend over cognitive complexity.
+excessive-nesting-threshold = 4
 # Tests may state their expectations with `expect("…")` and `panic!`; `unwrap()` stays banned everywhere.
 allow-expect-in-tests = true
 allow-panic-in-tests = true
