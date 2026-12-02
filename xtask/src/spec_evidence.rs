@@ -41,22 +41,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         }
         for (id, evidence) in rows {
             invariants = invariants.saturating_add(1);
-            let names = backticked(&evidence);
-            if names.is_empty() {
-                problems.push(format!("{shown}: invariant `{id}` names no evidence"));
-            }
-            for name in names {
-                let exists = if name.contains('/') {
-                    root.join(&name).exists()
-                } else {
-                    functions.contains(&name)
-                };
-                if !exists {
-                    problems.push(format!(
-                        "{shown}: invariant `{id}` cites `{name}`, which does not exist"
-                    ));
-                }
-            }
+            problems.extend(missing_evidence(root, &functions, &shown, &id, &evidence));
         }
     }
     if problems.is_empty() {
@@ -65,6 +50,31 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     } else {
         Err(problems.join("\n"))
     }
+}
+
+/// Problems with one invariant's evidence cell: it names nothing, or names something absent.
+fn missing_evidence(
+    root: &Path,
+    functions: &BTreeSet<String>,
+    shown: &str,
+    id: &str,
+    evidence: &str,
+) -> Vec<String> {
+    let names = backticked(evidence);
+    if names.is_empty() {
+        return vec![format!("{shown}: invariant `{id}` names no evidence")];
+    }
+    names
+        .into_iter()
+        .filter(|name| {
+            if name.contains('/') {
+                !root.join(name).exists()
+            } else {
+                !functions.contains(name)
+            }
+        })
+        .map(|name| format!("{shown}: invariant `{id}` cites `{name}`, which does not exist"))
+        .collect()
 }
 
 /// The `(invariant id, evidence cell)` pairs from tables that have an `Evidence` column.
@@ -123,6 +133,19 @@ fn spec_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
+/// The names following every `fn ` in a source file.
+fn declared_functions(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split("fn ")
+        .skip(1)
+        .map(|declaration| {
+            declaration
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+}
+
 /// Every `fn name` declared in a `.rs` file under `dir`.
 fn function_names(dir: &Path) -> Result<BTreeSet<String>, String> {
     let mut names = BTreeSet::new();
@@ -136,16 +159,86 @@ fn function_names(dir: &Path) -> Result<BTreeSet<String>, String> {
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let text =
                 fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-            for declaration in text.split("fn ").skip(1) {
-                let name: String = declaration
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || *c == '_')
-                    .collect();
-                if !name.is_empty() {
-                    names.insert(name);
-                }
-            }
+            names.extend(declared_functions(&text));
         }
     }
     Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::{check, declared_functions};
+
+    /// The header of an invariant table, as in `specs/ledger.md`.
+    const HEADER: &str = "| Id | Invariant | Evidence |\n|---|---|---|\n";
+
+    /// A scratch repository with one source file and one spec; removed by the caller.
+    fn scratch_repo(name: &str, spec_rows: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("xtask-spec-{name}-{}", std::process::id()));
+        fs::create_dir_all(root.join("crates/demo")).expect("create crates");
+        fs::create_dir_all(root.join("specs")).expect("create specs");
+        fs::write(root.join("crates/demo/lib.rs"), "fn replay_is_exact() {}\n")
+            .expect("write source");
+        fs::write(root.join("specs/demo.md"), format!("{HEADER}{spec_rows}")).expect("write spec");
+        root
+    }
+
+    fn run(name: &str, spec_rows: &str) -> Result<(), String> {
+        let root = scratch_repo(name, spec_rows);
+        let result = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        result
+    }
+
+    #[test]
+    fn function_names_are_read_from_source() {
+        let found: Vec<String> =
+            declared_functions("pub fn alpha() {}\nfn beta_2(x: u8) {}\nfn ").collect();
+        assert_eq!(found, ["alpha", "beta_2"]);
+    }
+
+    #[test]
+    fn evidence_that_exists_passes() {
+        assert_eq!(
+            run(
+                "ok",
+                "| `replay-matches` | replay works | `replay_is_exact` |\n"
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn missing_or_absent_evidence_fails() {
+        let rows = "| `replay-matches` | replay works | `replay_is_exact` |\n\
+                    | `cited-ghost` | x | `no_such_test` |\n\
+                    | `no-evidence` | y | a person checks |\n";
+        let problems = run("bad", rows).expect_err("two invariants lack evidence");
+        assert!(
+            problems.contains("`cited-ghost` cites `no_such_test`"),
+            "{problems}"
+        );
+        assert!(
+            problems.contains("`no-evidence` names no evidence"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_spec_without_the_replay_invariant_fails() {
+        let problems = run("noreplay", "| `other` | z | `replay_is_exact` |\n")
+            .expect_err("replay is required");
+        assert!(problems.contains("replay-matches"), "{problems}");
+    }
+
+    #[test]
+    fn this_repository_has_evidence_for_every_invariant() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root");
+        assert_eq!(check(root), Ok(()));
+    }
 }

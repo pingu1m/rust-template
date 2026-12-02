@@ -127,3 +127,9 @@ Setting the examples up for real surfaced problems that documentation alone woul
 12. **Cost.** Kani: 3.5 s for six proofs. Lean model: seconds after a one-time toolchain download.
     Aeneas: about a second to extract, about 15 s to check, after a one-time Mathlib download of
     several GB, which is why it runs as an experimental job only when the core changes.
+13. **The guardrails themselves were untested.** Mutation testing on the first code-quality change
+    showed `spec-evidence` and `layers` could be replaced by functions that always pass and every
+    test stayed green: a weakened guardrail would be caught only by human review of `xtask/`. Both
+    now have tests (including a run against this repository and a scratch one that must fail), and
+    the new clippy lints found six spots of deep nesting and flag arguments in the same code.
+    **Test the checks, not only the code they check.**

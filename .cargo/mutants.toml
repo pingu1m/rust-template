@@ -2,3 +2,6 @@
 # The Kani harnesses are checked by Kani, not by the test suite, so mutating them only produces
 # misses the tests could never catch.
 exclude_globs = ["crates/domain/src/proofs.rs"]
+# `evidence::write` runs the whole gate, too slow for a unit test. CI checks it instead: the gate
+# job's upload step fails when the evidence file is missing.
+exclude_re = ["evidence.rs.*replace write ->"]
