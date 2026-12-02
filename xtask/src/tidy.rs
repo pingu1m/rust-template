@@ -190,9 +190,7 @@ fn is_commented_out_code(line: &str) -> bool {
         return false;
     };
     let comment = comment.trim();
-    let ends_like_code = [";", "{", "}", "),", ");"]
-        .iter()
-        .any(|end| comment.ends_with(end));
+    let ends_like_code = [";", "{", "}"].iter().any(|end| comment.ends_with(end));
     ends_like_code
         || CODE_OPENINGS
             .iter()
@@ -231,7 +229,7 @@ mod tests {
             "// fn helper() {",
             "// }",
             "// println!(\"debug\")",
-            "//    return Ok(account),",
+            "//    return Ok(account)",
         ] {
             assert!(is_commented_out_code(line), "{line}");
         }
@@ -244,6 +242,7 @@ mod tests {
             "/// let doctest = 1;",
             "//! use crate::Thing;",
             "let x = 1; // trailing note",
+            "// A comment that wraps after a parenthetical (like this one),",
         ] {
             assert!(!is_commented_out_code(line), "{line}");
         }
