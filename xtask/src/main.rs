@@ -6,6 +6,7 @@
 //!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
 //! - `cargo xtask layers` and `cargo xtask tidy` run the two structural checks on their own.
 
+mod agent_settings;
 mod evidence;
 mod gates;
 mod layers;
