@@ -4,7 +4,8 @@
 
 ## Relation to existing behavior (pick one)
 
-- [ ] **equivalence**: refactor only; behavior must not change
+- [ ] **equivalence**: refactor only; behavior must not change. Which test or property pins the
+  behavior: <!-- name it -->
 - [ ] **same contract**: new implementation, unchanged spec; properties, contracts and proofs still pass
 - [ ] **bug fix**: unchanged outside the defect; a failing test was added first
 - [ ] **new behavior**: changes `specs/` and `contracts/` (owner review required)
@@ -14,3 +15,6 @@
 - [ ] `cargo xtask ci` passes locally
 - [ ] New or changed invariants have a property test, and core obligations a Kani harness with `kani::cover!`
 - [ ] No gate, property, contract or proof was weakened
+- [ ] I reread the diff for removed behavior
+
+These boxes are the author's claim, not evidence; the CI results are the evidence.
