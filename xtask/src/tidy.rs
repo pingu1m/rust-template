@@ -275,9 +275,10 @@ fn collect_files(dir: &Path, extension: &str, files: &mut Vec<PathBuf>) -> Resul
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::Path;
 
     use super::{
-        check_doc_paths, check_file, doc_paths, is_commented_out_code, is_history_comment,
+        check, check_doc_paths, check_file, doc_paths, is_commented_out_code, is_history_comment,
     };
 
     #[test]
@@ -343,5 +344,35 @@ mod tests {
         let problems = problems.expect("readable docs");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn this_repository_is_tidy() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root");
+        assert_eq!(check(root), Ok(()));
+    }
+
+    #[test]
+    fn a_nested_violation_fails_and_target_is_skipped() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-tree-{}", std::process::id()));
+        for dir in ["crates/demo/src", "crates/demo/target", "xtask", "docs"] {
+            fs::create_dir_all(root.join(dir)).expect("create dir");
+        }
+        let bad = "fn main() {}\n// let x = 1;\n";
+        fs::write(root.join("crates/demo/src/lib.rs"), bad).expect("write source");
+        fs::write(root.join("crates/demo/target/built.rs"), bad).expect("write build output");
+        fs::write(root.join("crates/demo/notes.txt"), bad).expect("write text file");
+        fs::write(root.join("AGENTS.md"), "No paths.\n").expect("write AGENTS.md");
+        let problems = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = problems.expect_err("the nested file has commented-out code");
+        assert!(
+            problems.contains("lib.rs:2: commented-out code"),
+            "{problems}"
+        );
+        assert!(!problems.contains("built.rs"), "{problems}");
+        assert!(!problems.contains("notes.txt"), "{problems}");
     }
 }
