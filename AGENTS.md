@@ -55,7 +55,9 @@ Every PR says which one it is (the PR template asks):
   arithmetic and slice indexing. Use checked operations and the newtypes.
 - Spec evidence: every invariant row in `specs/*.md` names a test, Kani harness or contract that
   exists (`cargo xtask spec-evidence`).
-- Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do names an issue.
+- Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
+  names an issue, every constant is documented, no change-history comments, no commented-out
+  code, and the core keeps its `no_std` and `deny(...)` lines.
 - Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); 3-day publish-age cooldown once the pinned Cargo supports it (see `.cargo/config.toml`).
 
 ## Write code like this
@@ -67,8 +69,14 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
 - Make wrong states unrepresentable: enums for states, newtypes for ids and money, private fields.
 - No `unwrap()`. `expect("…")` only in tests. Errors are values with stable codes.
-- Every invariant in `specs/` has a property test and, for the core, a Kani harness with `kani::cover!`.
-- Small units: functions ≤ 70 lines; split files before 800 lines.
+- Every invariant in `specs/` names its evidence: a property test, a Kani harness with
+  `kani::cover!`, a simulation, a differential test or a contract (`cargo xtask spec-evidence`).
+- Before writing a function, search for one that already does it and reuse it.
+- Don't refactor code the task doesn't need; keep the diff to the change asked for.
+- When a check fails, fix the code, never delete the behavior that triggered it. After the gate
+  turns green, reread the diff for removed behavior.
+- Small units: functions ≤ 70 lines; split files before 800 lines. Size limits are prompts to
+  look, not targets.
 
 ## Code quality
 
@@ -99,8 +107,8 @@ not allowed (use an enum that names both cases).
 - `contracts/` and `specs/`: draft changes only for **new behavior**, and only after the owner
   approves the edit (the session asks). A failing contract means the code changed behavior; fix the
   code, don't edit the contract.
-- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `.claude/`. Edits ask the
-  owner first. To add a dependency, propose the crate, its docs.rs link and why std or existing
+- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`. Edits
+  ask the owner first. To add a dependency, propose the crate, its docs.rs link and why std or existing
   deps don't do.
 - `crates/domain/src/lib.rs` must keep its `no_std` and `deny(...)` lines; `cargo xtask tidy` fails
   without them.
