@@ -14,13 +14,17 @@ It is a small, working workspace (an example ledger) that already has the whole 
 - **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs with
   `kani::cover!` against vacuous proofs, diff-scoped mutation testing.
 - **One gate:** `cargo xtask ci` runs fmt, clippy (`-D warnings`, pedantic + agent guardrails),
-  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, layer rules and tidy rules.
+  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, layer rules, tidy rules and
+  spec evidence (every invariant names a test, proof or contract that exists). CI also runs Kani,
+  the Lean model with its differential test, a fuzz run, diff-scoped mutation testing and, when the
+  core changes, the experimental Aeneas job.
 - **An evidence file:** `cargo xtask evidence` writes `target/evidence/evidence.json`, binding gate
   results to the commit, toolchain, lockfile and policy files; CI signs it with an artifact
   attestation.
 - **Agent setup:** `AGENTS.md` (short index), `CLAUDE.md` (imports it), `.claude/settings.json`
-  (permissions plus hooks: check after every edit, clippy and tests before stopping, no edits to
-  contracts or specs).
+  (permissions plus hooks: check after every edit, clippy and tests before stopping; edits to
+  contracts, specs and gate config ask the owner first, and edits to the toolchain, supply-chain
+  and CI files are denied).
 - **Supply chain:** crates.io only, licence allow-list, advisories, a 3-day publish-age cooldown ready to enable (commented in `.cargo/config.toml` until the pinned Cargo supports it),
   `--locked` everywhere.
 
@@ -42,7 +46,7 @@ research behind it.
 4. Rename crates if you like (folder name = crate name), then update `xtask/layers.toml` and the
    codemap in `ARCHITECTURE.md`.
 5. Configure GitHub as described in [`docs/repository-setup.md`](docs/repository-setup.md): branch
-   protection with the `gate` and `kani` checks, code-owner review, the merge queue, and a separate
+   protection with the `gate`, `kani` and `lean` checks, code-owner review, the merge queue, and a separate
    identity for agents.
 
 ## Tools
@@ -60,7 +64,9 @@ cargo install --locked kani-verifier && cargo kani setup   # optional locally; C
 cargo xtask ci          # every gate; stop at the first failure
 cargo xtask evidence    # every gate; write target/evidence/evidence.json
 cargo xtask layers      # dependency direction and core purity
-cargo xtask tidy        # file size, lint-exception reasons, to-do markers
+cargo xtask tidy        # file size, lint-exception reasons, to-do markers, constant docs,
+                        # history and commented-out comments, required lines, doc paths
+cargo xtask spec-evidence   # every invariant in specs/ names evidence that exists
 cargo kani -p domain    # prove the core's obligations
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```
