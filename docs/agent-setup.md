@@ -41,7 +41,10 @@ record the upstream commit, and update by diffing.
 The template's hooks format and type-check after every edit and run clippy and the tests before an
 agent may stop. Permissions deny destructive git, publishing, merging and repository-setting
 changes, and ask before dependencies, specs, contracts, gate config or agent config change. Hooks
-only apply to Claude Code; for other agents, CI is the gate.
+only apply to Claude Code; for other agents, CI is the gate. The hooks are the part of this setup
+with evidence: findings fed back in the loop measurably cut lint issues, while rule files change
+agent behavior more than outcomes (see "Evidence: do gates and rules help?" in
+`docs/code-quality.md`).
 
 ## Parallel agents
 
