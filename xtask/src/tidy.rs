@@ -5,8 +5,7 @@
 //! - Every to-do marker names an issue, like `TODO(#123)`.
 //! - The guard lines that keep the core pure are still present (see [`REQUIRED_LINES`]).
 //! - Every `const` and `static`, public or private, has a `///` doc line saying what it is and why
-//!   (Microsoft M-DOCUMENTED-MAGIC; undocumented constants were the top agent violation in the
-//!   Jotteo audit).
+//!   (Microsoft M-DOCUMENTED-MAGIC).
 //! - Comments describe the end state, not the change history: a `//` comment may not open with
 //!   words like "added" or "previously" (see [`HISTORY_OPENINGS`]); history goes in commits and ADRs.
 //! - No commented-out code: a `//` comment may not read like a Rust statement (see
