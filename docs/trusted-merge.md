@@ -1,8 +1,9 @@
 # Trusted merge: most PRs on evidence, few on people
 
-**Status:** the evidence file, the evidence bundle of every required job, the gates and the PR
-relation declaration are in the template. The
-merge controller, lanes, audits and metrics below are to **build**, in shadow mode first.
+**Status:** the evidence file, the evidence bundle of every required job, the gates, the PR
+relation declaration and the lane-D paths (behind CODEOWNERS and the agent's `ask`/`deny`
+permissions, tested by `xtask/src/agent_settings.rs`) are in the template. The merge controller,
+lanes, routing rules, audits and metrics below are to **build**, in shadow mode first.
 
 ## The goal and its honest limit
 
@@ -47,7 +48,23 @@ The lane is **computed by the controller** from the diff and policy, never decla
 
 **Hard exclusions** (always lane D, whatever a risk score says): auth, payments, privacy, migrations,
 `unsafe`/FFI, concurrency primitives, persistence formats, public APIs, specs, contracts, gate and
-CI config, dependencies, toolchain.
+CI config, dependencies, toolchain, agent config.
+
+### Lane-D paths
+
+Every path below is human-owned: `.github/CODEOWNERS` routes it to the owner, and
+`.claude/settings.json` makes an agent's session ask (or refuses) before an `Edit` or `Write`. A
+test in `xtask/src/agent_settings.rs` fails if a path in this list loses either. Attacks have
+arrived through each of the agent-config paths ([security.md](security.md)).
+
+- Intent: `specs/`, `contracts/`, `docs/adr/`
+- Agent config: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.codex/`, `.gemini/`, `.cursor/`, `.vscode/`
+- Repository policy: `.github/workflows/`, `.github/CODEOWNERS`, `renovate.json`
+- Toolchain and package-manager policy: `rust-toolchain.toml`, `deny.toml`, `.cargo/config.toml`, `Cargo.toml`
+- Gates: `xtask/`, `clippy.toml`, `verification/`, `fuzz/`
+
+Not a path, still lane D (to build in the controller): a lockfile diff that adds a crate name,
+because models invent package names that attackers then register ([security.md](security.md)).
 
 ## The merge controller (to build)
 
@@ -81,8 +98,51 @@ and protect it like a spec. Copy Claude Ship's split: the reviewer *finds*, the 
 | Churn | Lines, files, overlapping PRs | Expanded checks |
 | Novelty | New change type, missing features, calibration drift | Abstain to lane D or defer |
 
-Risk scores allocate attention; they never authorize a merge. Meta's diff risk model caught about
-61% of severe incidents at a matched gating volume: useful, not a safety boundary.
+Risk scores allocate attention; they never authorize a merge. Offline, Meta's risk-aligned diff
+risk model caught 42.3% of severe incidents when gating 10% of diffs, against 27.9% for a logistic
+regression baseline (study, self-reported): even the best published model misses most incidents
+at that budget.
+
+## Routing rules v0 (to build; shadow mode: label only, do not enforce)
+
+**Rules first, score second, audit always.** Vercel (58% of PRs merge with no human; 0 of 671
+skipped PRs reverted) and Meta (RADAR) both route this way (study, self-reported, read once).
+
+1. **Rules.** A PR goes to lane D if ANY rule fires; rules run before any score.
+
+   | Rule | This repository |
+   |---|---|
+   | A lane-D path (above) | CODEOWNERS with required owner approval |
+   | Dependencies added or major-bumped | `[dependencies]` in a `Cargo.toml`, a new crate in `Cargo.lock`; allow-listed bot patch bumps go to lane A |
+   | Toolchain or build-time code | `rust-toolchain.toml`, `build.rs`, a new procedural macro |
+   | Trust boundary added in the diff | `unsafe`, `extern`, FFI |
+   | Sensitive areas, by path | auth, payments, privacy, crypto; migrations and persistence formats |
+   | Tests weakened | a test file deleted, net assertions removed, a new `#[ignore]` |
+   | New lint suppression | a new `#[allow(` or `#[expect(` |
+   | Very large diff | 100 or more files (Vercel's rule), or 400 or more lines added: split it or a human reads it |
+   | Unknown author or agent; evidence bundle missing or contradictory | always |
+
+   Anyone may raise a PR's lane; only the code owner may lower it. Test weakening carries extra
+   weight: within a repository, agents delete tests less often than people do (study, read once),
+   so a deletion is unusual.
+2. **Score.** Start with **lines added** alone: a logistic regression on that one feature matched
+   or beat deep models (AUC 0.72 against 0.71, study), and every model lost accuracy on new
+   repositories. Rank per repository and mark the top 5% of the PRs the rules let through as
+   "would go to a human" (Meta's trial budget). Train a model only once there are a few hundred
+   revert- or incident-anchored positives, on a time-ordered split, compared with the rules at the
+   same review budget.
+3. **Audit.** 2% of lanes A–C at random, recorded (see "Audits and statistics" below).
+
+**Log per PR from day one:** agent and model, lane, every rule that fired, score and rank, files and
+lines, test files and assertions added and removed, suppressions added, CI retries, reviewer and
+outcome; then, linked back later, **reverts within 30 and 90 days, hotfix PRs that reference it,
+incident links, rollbacks**. Revert-anchored labels were about 92% precise; the usual "blame the fix
+back" method (SZZ) adds about one wrong label per right one (study), so don't use it.
+
+**Kill switches, set in advance:** freeze a lane when its revert rate passes 3× the human-reviewed
+baseline, on any severe escape, or when an audit finds a miss (Vercel's rule; study, self-reported).
+Watch the reverse error too: the one incident in Vercel's run went through a human who approved a
+PR the classifier had flagged.
 
 ## The full evidence bundle
 
@@ -117,6 +177,7 @@ changed assumption is a denial.
 | Random audits | A full review of a sampled auto-mergeable PR | Hand-picked PRs |
 
 If demand exceeds review capacity, queue the work or add reviewers. Never lower the thresholds.
+The capacity rule (first response, queue cap) is in [team.md](team.md#review-capacity).
 
 ## Review policy at volume
 
@@ -155,8 +216,9 @@ With zero defects in *n* independent random audits, the 95% upper bound on the e
 `1 − 0.05^(1/n)`: about 2% after 150 clean audits and 0.1% after 3,000. So audits detect
 degradation; they can't certify tiny escape rates. Prevention (types, proofs, contracts) carries the
 assurance. Use confidence sequences for live dashboards, keep random and targeted audits separate,
-and freeze a lane on a severe escape, a verifier compromise or unexplained drift (an error-budget
-policy).
+and freeze a lane on a severe escape, a verifier compromise or unexplained drift. When a service's
+error budget is spent, only reverts, P0 and security fixes merge
+([operations.md](operations.md#error-budget-freeze)).
 
 ## Metrics
 
@@ -169,11 +231,10 @@ defined in [delivery-metrics.md](delivery-metrics.md).
 
 ## After merge
 
-Merge and deployment are separate gates. Keep a deployable "last fully verified" watermark:
-artifacts with pending deep checks don't deploy; a post-merge failure freezes descendants,
-bisects, and reverts or quarantines. Ship behavior changes behind flags with canary rollout and
-automatic rollback on domain metrics. Turn key invariants into production monitors (Datadog's
-FETCh caught rare violations that specs and tests had missed).
+Merge and deployment are separate gates: deploy only past a "last fully verified" watermark, ship
+behavior changes behind flags with canary rollout and automatic rollback. The design, still to
+build, is in [release.md](release.md); runtime invariant monitors are in
+[operations.md](operations.md#invariant-monitor-by-replay-replay-check-not-built).
 
 ## Rollout
 

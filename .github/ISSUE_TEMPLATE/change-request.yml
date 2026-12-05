@@ -1,0 +1,47 @@
+name: Change request
+description: Ask for a change. Short beats long; say what should happen and where.
+title: "[change] "
+labels: ["needs-triage"]
+body:
+  - type: dropdown
+    id: relation
+    attributes:
+      label: Relation to existing behavior
+      options:
+        - equivalence (refactor; behavior must not change)
+        - same contract (new implementation; specs unchanged)
+        - bug fix (code disagrees with an approved spec)
+        - new behavior (needs a spec change, owner approval)
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: "One line per rule: WHEN <trigger> THE SYSTEM SHALL <response>."
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: Current behavior or exact error output
+      description: Paste the error, failing command or test name. Skip for new behavior.
+  - type: input
+    id: area
+    attributes:
+      label: Where (files, module, spec id)
+      description: e.g. crates/domain/src/account.rs, specs/ledger.md#invariants-and-the-evidence-for-each
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Tests or scenarios that must pass. Name contracts/ files if any.
+    validations:
+      required: true
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Out of scope

@@ -2,6 +2,11 @@
 
 <!-- One or two sentences. Link the issue or spec. -->
 
+Relation: <!-- equivalence | same contract | bug fix | new behavior -->
+Plan: <!-- plans/<issue>-<slug>.md, or "none" for a change too small to need one -->
+Launched by: <!-- the person who started the agent, plus agent and model -->
+Human reviewer: <!-- someone other than the launcher; "none" only in lanes A–C -->
+
 ## Relation to existing behavior (pick one)
 
 - [ ] **equivalence**: refactor only; behavior must not change. Which test or property pins the
@@ -18,3 +23,7 @@
 - [ ] I reread the diff for removed behavior
 
 These boxes are the author's claim, not evidence; the CI results are the evidence.
+
+## Why this is correct (lane D only)
+
+<!-- A person writes this paragraph; the agent may answer questions but never drafts it. -->

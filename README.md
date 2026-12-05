@@ -53,7 +53,9 @@ outside the repository: the verification stack, the functional patterns, how mos
 evidence (lanes, merge controller, audits, metrics), spec governance, the GitHub settings you must
 configure, the CI budget, delivery metrics
 ([`docs/delivery-metrics.md`](docs/delivery-metrics.md)), deeper verification (Verus, Lean,
-simulation), agent setup, and the research behind it.
+simulation), agent setup, security, agent cost, team roles, release, persistence, operations,
+upgrades, and the research behind it. Its lifecycle map lists every stage of a project's life and
+whether the template covers it, documents it only, or leaves it to build.
 
 ## Use it for a new project
 
@@ -88,7 +90,8 @@ cargo xtask ci          # every gate; stop at the first failure
 cargo xtask evidence    # every gate; write target/evidence/evidence.json
 cargo xtask layers      # dependency direction and core purity
 cargo xtask tidy        # file size, lint-exception reasons, to-do markers, constant docs,
-                        # history and commented-out comments, required lines, doc paths
+                        # history and commented-out comments, required lines, doc and
+                        # plan paths, invisible characters, AGENTS.md length
 cargo xtask spec-evidence   # every invariant in specs/ names evidence that exists
 cargo xtask skill-eval  # decider-core eval: check the cases, grade this repository
 cargo kani -p domain    # prove the core's obligations

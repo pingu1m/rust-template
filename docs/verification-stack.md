@@ -61,15 +61,19 @@ Report every proof outcome as one of `proved`, `bounded-only`, `counterexample`,
 `cargo xtask evidence` writes `target/evidence/evidence.json` (`rust-pr-evidence/v1-lite`): commit,
 tree, dirty flag, toolchain versions, `Cargo.lock` id, the git ids of the policy paths (intent:
 `contracts/`, `specs/`, `verification/`; gates: `xtask/`, `fuzz/`, `clippy.toml`, `_typos.toml`,
-`.config/nextest.toml`, `.cargo/`; agent harness: `.claude/settings.json`; CI:
-`.github/workflows/`; supply chain: `rust-toolchain.toml`, `deny.toml`, `Cargo.toml`), and every
-gate's result and time.
+`.config/nextest.toml`, `.cargo/`; agent harness: `.claude/`, `AGENTS.md`, `CLAUDE.md`; CI and
+ownership: `.github/workflows/`, `.github/CODEOWNERS`; supply chain: `rust-toolchain.toml`,
+`deny.toml`, `Cargo.toml`, `renovate.json`), and every gate's result and time.
 
-The `gate` job writes only that file. The last CI job, `evidence-bundle`, waits for `gate`, `kani`,
+The `gate` job writes only that file, after scanning the change's commits for secrets (gitleaks)
+and auditing the workflows (zizmor). The last CI job, `evidence-bundle`, waits for `gate`, `kani`,
 `lean`, `fuzz` and (on pull requests) `mutants`, and runs `cargo xtask evidence-bundle` to write
 `target/evidence/bundle.json` (`rust-pr-evidence-bundle/v1-lite`): the commit, each required job's
-result, and the gate evidence embedded whole. It passes only when every listed job succeeded. CI
-uploads both files and, on public repositories, signs both with a GitHub artifact attestation. A
+result, and the gate evidence embedded whole. It passes only when every listed job succeeded. The
+same job writes a CycloneDX 1.5 SBOM of the shipped `cli` binary (`cargo cyclonedx`) to
+`target/evidence/sbom.cdx.json`. CI uploads the files and, on public repositories, signs both
+evidence files with a GitHub artifact attestation and attests the SBOM against the bundle (SLSA
+Build L2; [release.md](release.md#packaging-provenance-and-sbom)). A
 merge controller checks the bundle rather than trusting a green badge; see
 [trusted-merge.md](trusted-merge.md) for the full schema it grows into. `evidence-bundle` is not a
 required check; the five required checks keep their names.

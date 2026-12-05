@@ -162,3 +162,158 @@ industry figures are self-reported or observational, so treat them as directiona
 - Cloud-OpsBench root-cause accuracy: https://arxiv.org/html/2603.00468
 - ITBench-AA, longer investigations: https://huggingface.co/blog/ibm-research/itbench-aa
 - Google SRE, AI for reliable operations (guardrails): https://sre.google/resources/practices-and-processes/ai-engineering-reliable-operations/
+
+## Lifecycle
+
+Research `lc-01` to `lc-08` and `rr-01` (Dec 2026), behind the pages in the
+[lifecycle map](README.md#lifecycle-map). Links already listed above are not repeated.
+
+### Security and supply chain
+
+- **Meta, Agents Rule of Two:** https://ai.meta.com/blog/practical-ai-agent-security/ · **the
+  lethal trifecta** (opinion): https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/
+- **OWASP agentic top 10, goal hijack:** https://genai.owasp.org/agentic-applications-2026/asi01-agent-goal-hijack/
+- **"The Attacker Moves Second"** (adaptive attacks beat prompt-injection defences):
+  https://arxiv.org/abs/2510.09023 · **hallucinated packages** (Spracklen et al., USENIX Security
+  2025): https://arxiv.org/html/2406.10279v3
+- **Agent incidents:** GitHub MCP issue leak https://invariantlabs.ai/blog/mcp-github-vulnerability ·
+  `claude-code-action` security notes https://github.com/anthropics/claude-code-action/blob/main/docs/security.md
+  · `run-gemini-cli` https://github.com/google-github-actions/run-gemini-cli/security/advisories/GHSA-wpqr-6v78-jr5g
+  · Claude Code CVE-2025-59536 https://github.com/anthropics/claude-code/security/advisories/GHSA-4fgq-fpq9-mr3g
+  and CVE-2026-39861 https://osv.dev/vulnerability/CVE-2026-39861 · Codex CLI (vendor ⚠)
+  https://research.checkpoint.com/2025/openai-codex-cli-command-injection-vulnerability/ · Nx
+  (vendor ⚠) https://snyk.io/blog/weaponizing-ai-coding-agents-for-malware-in-the-nx-malicious-package
+  · Mini Shai-Hulud https://labs.cloudsecurityalliance.org/research/csa-research-note-mini-shai-hulud-ai-toolchain-supply-chain/
+  · Rules File Backdoor (vendor ⚠) https://pillar.security/blog/new-vulnerability-in-github-copilot-and-cursor-how-hackers-can-weaponize-code-agents
+  · secrets sprawl (vendor ⚠) https://blog.gitguardian.com/the-state-of-secrets-sprawl-2026/
+- **Claude Code security and sandboxing:** https://code.claude.com/docs/en/security ·
+  https://code.claude.com/docs/en/sandbox-environments · https://code.claude.com/docs/en/devcontainer
+- **GITHUB_TOKEN and secure use of Actions:** https://docs.github.com/en/actions/concepts/security/github_token
+  · https://docs.github.com/en/actions/reference/security/secure-use · zizmor audits
+  https://docs.zizmor.sh/audits/
+- **Secret scanning and push protection:**
+  https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection ·
+  gitleaks releases https://github.com/gitleaks/gitleaks/releases
+- **Cooldowns:** Renovate https://docs.renovatebot.com/key-concepts/minimum-release-age/ · Dependabot
+  https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
+  · https://nesbitt.io/2026/03/04/package-managers-need-to-cool-down
+- **Licences and SBOM:** cargo-deny https://embarkstudios.github.io/cargo-deny/ · cargo-cyclonedx
+  https://github.com/CycloneDX/cyclonedx-rust-cargo
+- **Cargo's publish-age setting** (nightly-only): https://doc.rust-lang.org/cargo/CHANGELOG.html
+- **SLSA levels:** https://slsa.dev/spec/v1.0/levels · artifact attestations
+  https://docs.github.com/en/actions/concepts/security/artifact-attestations
+
+### Release and persistence
+
+- **Feature toggles:** https://martinfowler.com/articles/feature-toggles.html · OpenFeature
+  https://openfeature.dev/specification/ · Software Engineering at Google ch. 24
+  https://abseil.io/resources/swe-book/html/ch24.html · Uber Piranha https://www.uber.com/blog/piranha/
+  · Knight Capital SEC order https://www.sec.gov/litigation/admin/2013/34-70694.pdf
+- **Canarying releases** (SRE Workbook): https://sre.google/workbook/canarying-releases/ ·
+  **release engineering** (SRE Book): https://sre.google/sre-book/release-engineering/ · Argo
+  Rollouts analysis https://argo-rollouts.readthedocs.io/en/stable/features/analysis/ · Slack
+  deploy safety https://slack.engineering/deploy-safety/
+- **Continuous deployment and quality** (ICSE 2016, FSE 2016):
+  https://www.eecg.utoronto.ca/~stumm/Savor-ICSE16.html · https://www.eecg.utoronto.ca/~stumm/Rossi-FSE-16.html
+- **Release tooling:** release-plz https://release-plz.dev/docs · cargo-dist
+  https://github.com/axodotdev/cargo-dist · the `open-feature` crate https://docs.rs/open-feature · Docker build
+  attestations https://docs.docker.com/build/ci/github-actions/attestations/ · GitHub environments
+  https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
+  · per-PR preview environments (vendor ⚠) https://fly.io/learn/per-pr-preview-environments-for-coding-agents/
+- **PostgreSQL event store:** sequences and gaps https://www.postgresql.org/docs/current/functions-sequence.html
+  · `xid8` ordering https://event-driven.io/en/ordering_in_postgres_outbox/ · Emmett
+  https://event-driven-io.github.io/emmett/event-stores/postgresql.html · Marten
+  https://martendb.io/events/projections/async-daemon · https://github.com/JasperFx/marten/discussions/4953
+- **Event versioning:** https://event-driven.io/en/simple_events_versioning_patterns/ · Young,
+  weak schema https://leanpub.com/read/esversioning/leanpub-auto-weak-schema · crypto-shredding
+  https://verraes.net/2019/05/eventsourcing-patterns-throw-away-the-key/
+- **Store crates:** sqlx https://docs.rs/sqlx · testcontainers-rs
+  https://github.com/testcontainers/testcontainers-rs
+- **Migrations and backups:** Squawk https://squawkhq.com/docs/rules · expand and contract
+  https://martinfowler.com/bliki/ParallelChange.html · continuous archiving
+  https://www.postgresql.org/docs/current/continuous-archiving.html · pg_verifybackup
+  https://www.postgresql.org/docs/current/app-pgverifybackup.html · pgBackRest https://pgbackrest.org/command.html
+- **API contract:** utoipa https://github.com/juhaku/utoipa · OpenAPI breaking changes https://www.oasdiff.com/docs/breaking-changes ·
+  openapi-typescript https://github.com/openapi-ts/openapi-typescript
+
+### Operations
+
+- **SRE Workbook:** implementing SLOs https://sre.google/workbook/implementing-slos/ · alerting on
+  SLOs https://sre.google/workbook/alerting-on-slos/ · on-call https://sre.google/workbook/on-call/
+- **SRE Book:** monitoring https://sre.google/sre-book/monitoring-distributed-systems/ · postmortem
+  culture https://sre.google/sre-book/postmortem-culture/ · being on call
+  https://sre.google/sre-book/being-on-call/
+- **OpenTelemetry for Rust:** https://opentelemetry.io/status/ ·
+  https://github.com/open-telemetry/opentelemetry-rust · `tracing` https://docs.rs/tracing · `error.type`
+  https://opentelemetry.io/docs/specs/semconv/registry/attributes/error/ · OpenSLO
+  https://github.com/OpenSLO/OpenSLO
+- **Incident tools** (vendor ⚠): Datadog Bits AI SRE https://www.datadoghq.com/blog/building-bits-ai-sre/
+  · incident.io https://docs.incident.io/investigations/measuring-accuracy
+
+### Intake, specs and ADRs
+
+- **Underspecified issues:** CLARITI https://arxiv.org/html/2604.14624 · Ambig-SWE
+  https://arxiv.org/abs/2502.13069 · bug reports for agents https://arxiv.org/abs/2607.07593
+- **Why agent PRs are merged or rejected:** https://arxiv.org/abs/2605.22534
+- **Issue forms:** https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms
+- **ADRs:** Nygard https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions · MADR
+  https://github.com/adr/madr · AWS process
+  https://docs.aws.amazon.com/prescriptive-guidance/latest/architectural-decision-records/adr-process.html
+- **Design docs at Google:** https://www.industrialempathy.com/posts/design-docs-at-google/
+
+### Large-scale change and drift
+
+- **Software Engineering at Google:** large-scale changes https://abseil.io/resources/swe-book/html/ch22.html
+  · deprecation https://abseil.io/resources/swe-book/html/ch15.html
+- **AI migrations at Google:** https://arxiv.org/abs/2501.06972 · **Airbnb test migration:**
+  https://airbnb.tech/infrastructure/accelerating-large-scale-test-migration-with-llms/
+- **Spotify fleet-wide refactoring:** https://engineering.atspotify.com/2023/05/fleet-management-at-spotify-part-3-fleet-wide-refactoring
+- **Agent library migration study:** https://arxiv.org/html/2510.26699v3
+- **Copier updates:** https://copier.readthedocs.io/en/stable/updating/ · GitHub template
+  repositories https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-repository-from-a-template
+  · Kickstart Coding at Scale (PyCon DE 2026)
+  https://pycon.de/archive/2026/talks/kickstart-coding-at-scale-how-project-template-automation-unlocks-developer-productivity/
+- **Stale instruction files:** https://arxiv.org/abs/2610.30571 · https://arxiv.org/abs/2611.09802
+- **Rust release channels** (only the latest stable is supported):
+  https://doc.rust-lang.org/book/appendix-07-nightly-rust.html
+- **Ban rules and codemods:** clippy `disallowed_methods`
+  https://rust-lang.github.io/rust-clippy/master/index.html#disallowed_methods · ast-grep
+  https://ast-grep.github.io/
+
+### Agent cost and context
+
+- **Claude Code costs and caps:** https://code.claude.com/docs/en/costs ·
+  https://code.claude.com/docs/en/cli-reference · https://code.claude.com/docs/en/monitoring-usage
+  · pricing https://platform.claude.com/docs/en/about-claude/pricing
+- **Token use of agentic coding:** https://arxiv.org/abs/2604.22750 · failed trajectories
+  https://arxiv.org/html/2511.00197v1 · tokens vs billed cost https://arxiv.org/abs/2607.12161 ·
+  turn caps https://arxiv.org/html/2510.16786v1 · scout-then-route https://arxiv.org/abs/2608.04804
+  · Aider architect mode (vendor ⚠) https://aider.chat/2024/09/26/architect.html
+- **DORA on token volume:** https://dora.dev/insights/finding-balance-in-the-era-of-tokenmaxxing/
+- **Context:** effective context engineering
+  https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents · context rot
+  https://www.trychroma.com/research/context-rot
+- **Parallel agents:** AgenticFlict https://arxiv.org/abs/2604.03551 · co-active agent PRs
+  https://arxiv.org/abs/2607.04697
+
+### Team and skills
+
+- **AI assistance and coding skills** (randomized trial):
+  https://www.anthropic.com/research/AI-assistance-coding-skills
+- **Automation bias:** https://pubmed.ncbi.nlm.nih.gov/21077562/ · Bainbridge, Ironies of
+  automation https://gwern.net/doc/sociology/technology/1983-bainbridge.pdf · FAA SAFO 13002
+  https://www.faa.gov/sites/faa.gov/files/other_visit/aviation_industry/airline_operators/airline_safety/SAFO13002.pdf
+- **Code owners:** https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+  · Microsoft, ownership and quality
+  https://www.microsoft.com/en-us/research/publication/dont-touch-my-code-examining-the-effects-of-ownership-on-software-quality/
+- **Review speed and size:** Software Engineering at Google ch. 9
+  https://abseil.io/resources/swe-book/html/ch09.html · SmartBear (vendor ⚠)
+  https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/
+
+### Risk routing
+
+- **Meta diff risk, offline** (self-reported): https://arxiv.org/html/2410.06351v1 · the DRS
+  blog https://engineering.fb.com/2025/08/06/developer-tools/diff-risk-score-drs-ai-risk-aware-software-development-meta/
+- **Vercel, 58% of PRs merge without human review** (vendor ⚠):
+  https://vercel.com/blog/58-percent-of-prs-in-our-largest-monorepo-merge-without-human-review
+- **Bug prediction at Google:** https://research.google/pubs/does-bug-prediction-support-human-developers-findings-from-a-google-case-study/

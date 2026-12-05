@@ -11,13 +11,16 @@
 //! - No commented-out code: a `//` comment may not read like a Rust statement (see
 //!   [`is_commented_out_code`]). AI tools copy defective commented-out code into new code (FSE 2026,
 //!   "Comment Traps"); deleted code lives in git history.
-//! - Every backticked repository path in `AGENTS.md` and `docs/` exists (see [`doc_paths`]), so a
-//!   rename can't leave the docs pointing at nothing.
+//! - Every backticked repository path in `AGENTS.md`, `docs/` and `plans/` exists (see
+//!   [`doc_paths`]), so a rename can't leave the docs pointing at nothing.
+//! - `AGENTS.md` stays at most [`AGENTS_MAX_LINES`] lines: rules an agent wouldn't infer, not a tour.
+//! - No tracked or new text file holds a zero-width or bidirectional control character (see
+//!   [`crate::hidden_chars`]).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::say;
+use crate::{hidden_chars, say};
 
 /// The largest a file may grow before it must be split (house standard: split above ~800).
 const MAX_PRODUCTION_LINES: usize = 800;
@@ -59,6 +62,13 @@ const CODE_OPENINGS: &[&str] = &[
 /// Characters that mark a backticked token as a pattern or placeholder rather than one real path.
 const PATTERN_CHARACTERS: &[char] = &['*', '<', '>', '{', '}', '$'];
 
+/// Claude Code's docs advise instruction files under about 200 lines; detail belongs in `docs/`.
+const AGENTS_MAX_LINES: usize = 200;
+
+/// Folders of Markdown whose backticked paths must exist, besides `AGENTS.md`; `docs` includes
+/// `docs/adr`. A folder a checkout lacks is skipped.
+const DOC_DIRECTORIES: &[&str] = &["docs", "plans"];
+
 /// Top-level directories that hold build output, which docs may name but a checkout lacks.
 const GENERATED_DIRECTORIES: &[&str] = &["target"];
 
@@ -90,7 +100,9 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         problems.extend(check_file(&shown, &text));
     }
     problems.extend(check_required_lines(root));
+    problems.extend(check_agents_length(root));
     problems.extend(check_doc_paths(root)?);
+    problems.extend(hidden_chars::check(root));
     if problems.is_empty() {
         say(&format!("tidy: ok ({} files)", files.len()));
         Ok(())
@@ -110,9 +122,24 @@ fn check_required_lines(root: &Path) -> Vec<String> {
     problems
 }
 
+fn check_agents_length(root: &Path) -> Vec<String> {
+    let lines = fs::read_to_string(root.join("AGENTS.md")).map_or(0, |text| text.lines().count());
+    if lines > AGENTS_MAX_LINES {
+        vec![format!(
+            "AGENTS.md: {lines} lines (max {AGENTS_MAX_LINES}); move detail to docs/"
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
 fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
     let mut docs = vec![root.join("AGENTS.md")];
-    collect_files(&root.join("docs"), "md", &mut docs)?;
+    for dir in DOC_DIRECTORIES {
+        if root.join(dir).is_dir() {
+            collect_files(&root.join(dir), "md", &mut docs)?;
+        }
+    }
     let mut problems = Vec::new();
     for doc in &docs {
         let text = fs::read_to_string(doc).map_err(|e| format!("read {}: {e}", doc.display()))?;
@@ -282,7 +309,8 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        check, check_doc_paths, check_file, doc_paths, is_commented_out_code, is_history_comment,
+        AGENTS_MAX_LINES, check, check_agents_length, check_doc_paths, check_file, doc_paths,
+        is_commented_out_code, is_history_comment,
     };
 
     #[test]
@@ -348,6 +376,42 @@ mod tests {
         let problems = problems.expect("readable docs");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn a_plan_naming_a_missing_path_fails() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-plans-{}", std::process::id()));
+        fs::create_dir_all(root.join("plans")).expect("create plans");
+        fs::create_dir_all(root.join("crates/real")).expect("create crate");
+        fs::write(root.join("AGENTS.md"), "No paths.\n").expect("write AGENTS.md");
+        fs::write(
+            root.join("plans/7-demo.md"),
+            "Touch `crates/real/` and `crates/gone.rs`.\n",
+        )
+        .expect("write plan");
+        let problems = check_doc_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = problems.expect("readable docs");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("plans/7-demo.md: `crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn a_long_agents_file_fails() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-agents-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("create root");
+        fs::write(root.join("AGENTS.md"), "rule\n".repeat(AGENTS_MAX_LINES)).expect("write");
+        let at_limit = check_agents_length(&root);
+        fs::write(
+            root.join("AGENTS.md"),
+            "rule\n".repeat(AGENTS_MAX_LINES + 1),
+        )
+        .expect("write");
+        let over = check_agents_length(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert!(at_limit.is_empty(), "{at_limit:?}");
+        assert_eq!(over.len(), 1, "{over:?}");
+        assert!(over[0].starts_with("AGENTS.md: 201 lines"), "{over:?}");
     }
 
     #[test]
