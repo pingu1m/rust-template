@@ -66,3 +66,93 @@ faulty changes caught; Anthropic reports agentic coding multiplied its CI jobs 2
 - Checks that run after merge can't vouch for a change retroactively. Keep a "last fully verified"
   marker: nothing deploys until its deep checks pass; a failure freezes everything built on the
   change, bisects, and reverts or quarantines it.
+
+## Budget at high PR volume
+
+Recommendations from the 2026-12 research on CI at volume; links are in [sources.md](sources.md).
+
+### Time target
+
+- Keep the **required gate at or under 10 minutes wall time**, and track **p95 as well as the
+  median**. The 10 minutes is guidance, not an experiment: DORA's "upper limit of about 10
+  minutes" (official), the XP ten-minute build (guideline) and Meta's design goal for diff-time
+  results (study, self-reported).
+- Google (Jaspan and Green, IEEE Software 2023) found **no magic threshold**: every cut helps, and
+  **predictability matters on its own**, because developers decide to switch tasks from how long
+  they expect a build to take (study, read through a vendor summary).
+- Breaking a p95 target two days in a row is a bug: split, scope, cache or move the check before
+  adding runners (opinion).
+
+### The shape every large operator uses
+
+Google, Meta, Uber, BMW, GitHub and Shopify all run three stages (study, self-reported):
+
+| Stage | What it does | In this template |
+|---|---|---|
+| Fast pre-merge gate | Selected checks on the PR | `pull_request`: `gate`, `kani`, `lean`, `fuzz`, `mutants`, all required by the ruleset |
+| Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` runs on `pull_request` only |
+| Full post-merge run | Catches what selection missed; a failure triggers a revert | `push` to main reruns `ci`; Aeneas (advisory) runs weekly and when the core changes; the "last fully verified" marker above gates deploy |
+
+### Levers, in order of size
+
+- **Test selection** is the biggest lever once the suite is big (the Meta figures above). It is
+  safe only with the full post-merge run: at a fixed budget of 2,000 tests per commit, Google
+  caught only 40% of failing commits before merge and relied on post-submit for the rest (study).
+  This template runs every test on every PR today, so it needs no selection yet.
+- **Caches** cut 10–30% of median wall time in independent reports (Mercari, Sentry), not the
+  2–8x of vendor headlines (study, self-reported; Sentry's write-up is vendor-conflicted). A cache
+  is only as correct as its keys: let **only CI write to the cache** and wipe a poisoned one
+  (official, Bazel docs). For Rust, `sccache` can't cache bin or proc-macro crates or incremental
+  builds (official), so measure before claiming a saving. Here only CI runs write the
+  `Swatinem/rust-cache` entries.
+
+### Flaky tests
+
+The nextest `ci` profile keeps `retries = 0`: a retry in the gate hides flakes. When flakes
+appear, adopt this policy (Uber, Slack: study, self-reported; build no tooling before then):
+
+1. Detect automatically: a test that fails, then passes an identical rerun, or fails once in a
+   sliding window of recent runs, is flaky.
+2. Move it off the blocking path but **keep running and reporting it**.
+3. File it automatically to the owner from `.github/CODEOWNERS`.
+4. Bring it back automatically after N consecutive passes (N = 20 is our pick; no source publishes
+   one).
+5. **Never quarantine critical tests:** the property tests, contract scenarios, Kani harnesses and
+   Lean differential test that `specs/` names as evidence.
+
+### Merge queue and revert, as volume grows
+
+- At 1,000 PRs a day (about 42 an hour) with a 10-minute gate, one build at a time clears about 6
+  an hour, so concurrency or grouping is required (arithmetic).
+- Raise GitHub's merge-queue **build concurrency** (1–100; start around 10–20) and **group size**
+  (max PRs per merge, 1–100; start around 5–10) as the queue grows, and keep the status-check
+  timeout a little above the gate's p95 (official settings; starting values are opinion). Shopify
+  used batches of 8 with at most 3 in flight (study, self-reported, 2019). Shrink groups when their
+  failure rate rises.
+- Add an **evidence-gated auto-revert** after merge, like Google's SafeRevert (study, about 34,000
+  real breaking changes): rerun to rule out a flake, find the culprit with a flake-aware search,
+  and open a revert PR through the queue only when the culprit is clear; otherwise open an issue
+  and hold deploys. Never revert on one red run. Recommendation only; nothing is built.
+
+### Agents raise volume
+
+Agentic coding multiplied Anthropic's CI jobs 25x in six months (vendor, above). Budget the
+**queue**, not just the job: track queue wait p50 and p95 (enqueue to merge) and **builds per
+merged PR** (Uber's cost metric: retries, re-queues and speculation all show up in it), next to
+CPU hours.
+
+### Job timeouts
+
+Every job in `.github/workflows/` has `timeout-minutes`. The timeouts on the required path are
+above 10 minutes; they are hard caps for a hung job, not the budget, and stay as they are. Measured
+durations are from the last six `ci` runs (December 2026, warm cache); the required path takes
+about 2 minutes wall time because the jobs run in parallel.
+
+| Job | Required | `timeout-minutes` | Measured |
+|---|---|---:|---|
+| `gate` | yes | 20 | 0.4–0.9 min |
+| `kani` | yes | 30 | 0.5–0.8 min |
+| `lean` | yes | 20 | 0.6–0.8 min |
+| `fuzz` | yes | 15 | 1.8–2.0 min |
+| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs |
+| `aeneas` | no | 45 | about 5 min |

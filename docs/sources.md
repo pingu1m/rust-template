@@ -69,3 +69,78 @@ industry figures are self-reported or observational, so treat them as directiona
 - Semantic redundancy in agent PRs: https://arxiv.org/html/2601.21276
 - LLM code smells in Java: https://arxiv.org/html/2510.03029v1
 - GitClear AI code quality 2025: https://www.gitclear.com/ai_assistant_code_quality_2025_research
+
+## CI at volume (see ci-budget.md)
+
+- DORA, continuous integration ("upper limit of about 10 minutes"): https://dora.dev/capabilities/continuous-integration/
+- Martin Fowler, continuous integration (the ten-minute build): https://martinfowler.com/articles/continuousIntegration.html
+- Meta's 10-minute design goal for diff-time results is in the predictive test selection paper
+  under "CI and supply chain".
+- Jaspan and Green, build latency and predictability (Google): https://research.google/pubs/developer-productivity-for-humans-part-4-build-latency-predictability-and-developer-productivity/
+  · DX summary (vendor): https://newsletter.getdx.com/p/build-times-and-developer-productivity
+- Google presubmit efficacy (missed presubmit failures caught post-submit): https://testing.googleblog.com/2018/09/efficacy-presubmit.html
+- Google TAP, continuous testing at scale: https://research.google/pubs/pub45861/
+- Google regression test selection at scale (40% of failing commits caught pre-merge): https://research.google/pubs/regression-test-selection-at-scale-2/
+- BMW monorepo CI (Zuul check, gate, post): https://arxiv.org/pdf/2501.11550
+- Uber SubmitQueue (EuroSys '19): https://eng.uber.com/research/keeping-master-green-at-scale
+  · 2025 follow-up, P95 wait and CI cost: https://arxiv.org/html/2501.03440v2
+  · builds per landed change: https://www.uber.com/blog/slashing-ci-costs-at-uber/
+- Uber flaky-test overhaul: https://www.uber.com/blog/flaky-tests-overhaul/
+- Slack flaky-test detection and suppression: https://slack.engineering/handling-flaky-tests-at-scale-auto-detection-suppression
+- Shopify merge queue (batches of 8): https://shopify.engineering/successfully-merging-work-1000-developers
+- GitHub merge queue settings: https://github.com/github/docs/blob/main/content/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue.md
+- Google SafeRevert (ICST 2024): https://research.google/pubs/saferevert-when-can-breaking-changes-be-automatically-reverted/
+- Google flake-aware culprit finding: https://research.google/pubs/flake-aware-culprit-finding/
+- Mercari remote cache: https://engineering.mercari.com/en/blog/entry/20260216-turborepo-remote-cache-accelerating-ci-to-move-fast/
+- Sentry with Nx caching (vendor co-authors): https://blog.sentry.io/reduce-ci-time-with-nx-caching/
+- Bazel remote caching (only CI writes): https://bazel.build/remote/caching
+- sccache limits: https://github.com/mozilla/sccache
+- Anthropic, agentic coding and CI (25x jobs; vendor): https://claude.com/resources/articles/agentic-coding-is-straining-ci-heres-how-we-scaled-test-impact-analysis-at-anthropic
+
+## Delivery metrics (see delivery-metrics.md)
+
+- DORA metrics guide: https://dora.dev/guides/dora-metrics/ · history (rework rate added in 2024):
+  https://dora.dev/guides/dora-metrics/history/
+- DORA 2024 report: https://services.google.com/fh/files/misc/2024_final_dora_report.pdf
+- DORA 2025 report: https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf
+  · AI as amplifier: https://dora.dev/dora-report-2025/
+- DORA 2025 change-fail buckets (secondary summary): https://rdel.substack.com/p/rdel-115-what-are-the-2025-benchmarks
+- Google, reliable releases and rollbacks: https://cloud.google.com/blog/products/gcp/reliable-releases-and-rollbacks-cre-life-lessons/
+- Shopify release culture: https://shopify.engineering/software-release-culture-shopify
+  · Shopify merge queue and canary: https://shopify.engineering/introducing-the-merge-queue
+- Meta continuous deployment (OSDI '23): https://www.usenix.org/conference/osdi23/presentation/grubic
+- Kayenta automated canary analysis: https://cloud.google.com/blog/products/gcp/introducing-kayenta-an-open-automated-canary-analysis-tool-from-google-and-netflix
+- SRE Workbook, error budget policy: https://sre.google/workbook/error-budget-policy/
+- Four Keys (archived): https://github.com/dora-team/fourkeys
+- Apache DevLake DORA metrics: https://devlake.apache.org/docs/DORA
+- Faros AI productivity paradox 2025 (vendor): https://www.faros.ai/blog/ai-productivity-paradox-report-2025
+- Jellyfish, 20 million PRs (vendor): https://www.ai.engineer/talks/WqZq8L-v9pA-what-data-from-20-million-pull-requests
+- Microsoft and Accenture Copilot field trials: https://www.microsoft.com/en-us/research/?p=1148213
+- AIDev agent PR dataset: https://arxiv.org/html/2507.15003v1 · agent PR rejection (MSR '26):
+  https://arxiv.org/html/2601.15195
+- Claude Code agent PRs, matched study: https://arxiv.org/html/2509.14745v3
+- METR 2025 trial: https://metr.org/blog/2025-07-10-early-2025-ai-experienced-os-dev-study/
+  · 2026 update: https://metr.org/blog/2026-02-24-uplift-update/
+
+## Skills and planning (see agent-setup.md)
+
+- Agent Skills donated to the Agentic AI Foundation: https://www.anthropic.com/news/donating-agent-skills-to-the-agentic-ai-foundation
+- Vercel, AGENTS.md beat skills in its evals (vendor): https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals
+- SWE-Skills-Bench (92 of 98 skills no effect): https://arxiv.org/abs/2603.15401
+- SkillsBench: https://arxiv.org/abs/2602.12670
+- Anthropic, Claude Code best practices (interview, spec, fresh session, review): https://code.claude.com/docs/en/best-practices
+- OpenAI, Codex best practices (plan mode): https://developers.openai.com/codex/learn/best-practices.md
+- Plans for coding agents (ASE '26): https://arxiv.org/pdf/2608.06113 · https://arxiv.org/pdf/2604.12147
+- Spec-driven development in practice: https://arxiv.org/pdf/2608.25202
+
+## Review and ops agents (see trusted-merge.md)
+
+- AI review comment acceptance (CodeRabbit, 36.4%): https://arxiv.org/abs/2607.03316
+- AI vs human review suggestion adoption: https://arxiv.org/html/2603.15911v1
+- LLM triage of SAST findings (SastBench): https://arxiv.org/html/2601.02941v1
+- Predicting review effort of agent PRs: https://arxiv.org/html/2601.00753v2
+- Claude Code security-review action: https://github.com/anthropics/claude-code-security-review
+- CI-Repair-Bench: https://arxiv.org/pdf/2604.27148
+- Cloud-OpsBench root-cause accuracy: https://arxiv.org/html/2603.00468
+- ITBench-AA, longer investigations: https://huggingface.co/blog/ibm-research/itbench-aa
+- Google SRE, AI for reliable operations (guardrails): https://sre.google/resources/practices-and-processes/ai-engineering-reliable-operations/

@@ -17,6 +17,7 @@ Every page says what is **in the template today** and what you **build or config
 | [spec-governance.md](spec-governance.md) | Humans own meaning: how specs are written, validated and reviewed, and why the spec is the weak point |
 | [repository-setup.md](repository-setup.md) | The GitHub and identity settings a new project must configure (not possible from inside the repo) |
 | [ci-budget.md](ci-budget.md) | Keeping verification fast and affordable at high PR volume |
+| [delivery-metrics.md](delivery-metrics.md) | Which delivery numbers show whether fast merging sticks, for people and agents, and how to collect them |
 | [deeper-verification.md](deeper-verification.md) | When and how to add Verus, Aeneas → Lean, Lean oracles, simulation, fuzzing, Miri and concurrency checks |
 | [agent-setup.md](agent-setup.md) | Skills, MCP servers, hooks, parallel agents and model routing |
 | [sources.md](sources.md) | The research behind all of this: key numbers, studies and links |
