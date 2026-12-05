@@ -81,9 +81,11 @@ one stream per file, identical to the Python template's, plus one `expected-stat
 ([contracts/events/README.md](../contracts/events/README.md)). Tests: every corpus file upcasts and
 the replayed state and summary equal the expected ones (`crates/app/tests/it/corpus.rs`);
 `upcast(encode(e)) == e` as a property (`crates/domain/tests/it/properties.rs`); and a tidy check
-(`xtask/src/append_only.rs`) that fails if an existing corpus or migration file is modified or
-deleted against `origin/main` (`expected-state.json` may only grow at its end). `replay-check` also
-runs on the corpus in the gate. Spec: an `old-events-replay` invariant naming those tests is for the
+(`xtask/src/append_only.rs`) that fails if an existing corpus `.json` file or migration is
+modified or deleted against `origin/main` (`expected-state.json` may only grow at its end; the
+corpus README is prose and may change). A new project removes the example corpus once, through the
+owner's allowance file ([repository-setup.md](repository-setup.md#starting-a-new-project)).
+`replay-check` also runs on the corpus in the gate. Spec: an `old-events-replay` invariant naming those tests is for the
 owner to add.
 
 ## Projections
@@ -102,7 +104,9 @@ minus the checkpoint; not exposed as a metric yet.
 - Plain SQL files in `migrations/`, applied in file-name order by `store_pg::migrate`
   (`sqlx::migrate!`), each in one transaction. Forward only: no down scripts; roll back by rolling
   forward.
-- `squawk --assume-in-transaction` (2.74.0) checks every migration in the `store-integration` job.
+- `squawk --assume-in-transaction` (2.74.0) checks every migration in the `store-integration` job,
+  and in `cargo xtask ci` when `squawk` is on your `PATH` (`pipx install squawk-cli==2.74.0`); the
+  gate says when it skipped it, so a green local gate without squawk can still fail CI's lint.
   Each file sets `lock_timeout` and `statement_timeout` before its DDL, so a migration waiting on a
   lock fails fast instead of queueing every query behind it (official: PostgreSQL docs).
 - **Expand and contract** (guideline: Fowler): one PR is an expand or a contract, never both; a
@@ -119,6 +123,30 @@ minus the checkpoint; not exposed as a metric yet.
   not testcontainers, so it needs no Docker-in-Docker. The gate skips the PostgreSQL tests (they
   are `#[ignore]`d; a skip is not a pass); the job is not a required check yet
   ([ci-budget.md](ci-budget.md)).
+
+## Retiring a table
+
+Squawk bans `DROP TABLE` (`ban-drop-table`), because a running deploy may still read the table. So
+a table goes in two PRs, expand then contract:
+
+1. **Expand:** the code stops reading and writing the table (and drops its checkpoint name from
+   `PROJECTIONS` in `crates/store-pg/src/projection.rs`); nothing in the schema changes. Deploy it.
+2. **Contract**, after one deploy of the expand: a new migration drops the table and its
+   checkpoint row, with squawk's ignore comment on the line before the statement and a reason:
+
+```sql
+SET lock_timeout = '1s';
+SET statement_timeout = '5s';
+-- account_summaries is unread since the expand PR (#<number>), deployed on <date>.
+-- squawk-ignore ban-drop-table
+DROP TABLE account_summaries;
+DELETE FROM projection_checkpoints WHERE name = 'account_summaries';
+```
+
+That is how a project built from the template retires the example's `account_summaries` table if
+it keeps `0001_events.sql`. A project that has never deployed can instead delete the example
+migration through the allowance and write its own `0001`
+([repository-setup.md](repository-setup.md#starting-a-new-project)).
 
 ## Backup and restore
 

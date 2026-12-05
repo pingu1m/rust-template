@@ -86,7 +86,7 @@ fn check_scenario(path: &Path) {
 }
 
 #[test]
-fn every_ledger_scenario_holds() {
+fn every_scenario_holds() {
     for scenario in &scenario_files() {
         check_scenario(scenario);
     }

@@ -25,6 +25,10 @@ use domain::{Account, Amount, Command, CommandId, CommandKind, decide, describe,
 const SEQUENCES: usize = 2_000;
 /// Commands per generated sequence.
 const COMMANDS_PER_SEQUENCE: usize = 30;
+/// The oracle's line that starts a fresh account: no command parses to it, whatever the domain.
+const SEQUENCE_SEPARATOR: &str = "---";
+/// The variable that points the test at an oracle built somewhere else.
+const ORACLE_VARIABLE: &str = "LEAN_ORACLE";
 
 /// A small deterministic generator, so every run compares the same inputs.
 struct Xorshift(u64);
@@ -76,7 +80,7 @@ fn render(command: Command) -> String {
 }
 
 fn oracle_path() -> PathBuf {
-    std::env::var_os("LEDGER_LEAN_ORACLE").map_or_else(
+    std::env::var_os(ORACLE_VARIABLE).map_or_else(
         || {
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../verification/lean-model/.lake/build/bin/ledger-oracle")
@@ -116,7 +120,8 @@ fn rust_core_agrees_with_the_lean_model() {
     let mut input = String::new();
     let mut expected = Vec::new();
     for _ in 0..SEQUENCES {
-        input.push_str("reset\n");
+        input.push_str(SEQUENCE_SEPARATOR);
+        input.push('\n');
         let mut account = Account::default();
         for _ in 0..COMMANDS_PER_SEQUENCE {
             let command = command(&mut random);
@@ -135,7 +140,10 @@ fn rust_core_agrees_with_the_lean_model() {
         expected.len(),
         "the oracle answers every command"
     );
-    let commands: Vec<&str> = input.lines().filter(|line| *line != "reset").collect();
+    let commands: Vec<&str> = input
+        .lines()
+        .filter(|line| *line != SEQUENCE_SEPARATOR)
+        .collect();
     for (index, (rust, lean)) in expected.iter().zip(&actual).enumerate() {
         assert_eq!(
             rust, lean,

@@ -1,0 +1,3 @@
+# The Rust items Aeneas translates to Lean, one path per line (verification/aeneas/extract.sh).
+domain::account::decide_status
+domain::account::evolve_status

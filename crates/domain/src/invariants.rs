@@ -13,7 +13,7 @@ use crate::{Account, AccountSummary, Event, Status, catch_up, replay};
 pub const REPLAY_MATCHES: &str = "replay-matches";
 /// The id of the balance rule checked by [`conserves_value`].
 pub const CONSERVATION: &str = "conservation";
-/// The id of the close rule checked by [`nothing_follows_a_close`].
+/// The id of the close rule checked by [`no_event_follows_a_close`].
 pub const CLOSED_IS_FINAL: &str = "closed-is-final";
 /// The id of the projection rule checked by [`summary_matches_account`] and
 /// [`stored_summary_agrees`].
@@ -31,7 +31,7 @@ pub fn conserves_value(account: &Account, log: &[Event]) -> bool {
 
 /// `closed-is-final`: a close, if there is one, is the last event.
 #[must_use]
-pub fn nothing_follows_a_close(log: &[Event]) -> bool {
+pub fn no_event_follows_a_close(log: &[Event]) -> bool {
     let mut closes = log
         .iter()
         .enumerate()
@@ -76,7 +76,7 @@ pub fn violated_invariants(log: &[Event], stored: Option<&AccountSummary>) -> Ve
         && stored.is_none_or(|summary| stored_summary_agrees(summary, log));
     [
         (CONSERVATION, conserves_value(&account, log)),
-        (CLOSED_IS_FINAL, nothing_follows_a_close(log)),
+        (CLOSED_IS_FINAL, no_event_follows_a_close(log)),
         (PROJECTION_MATCHES_REPLAY, projection_holds),
     ]
     .into_iter()
@@ -149,9 +149,9 @@ mod tests {
         let close = |id| Event::Closed {
             at: CommandId::new(id),
         };
-        assert!(!super::nothing_follows_a_close(&[close(1), close(2)]));
-        assert!(super::nothing_follows_a_close(&[close(1)]));
-        assert!(!super::nothing_follows_a_close(&[
+        assert!(!super::no_event_follows_a_close(&[close(1), close(2)]));
+        assert!(super::no_event_follows_a_close(&[close(1)]));
+        assert!(!super::no_event_follows_a_close(&[
             close(1),
             opened_and_funded()[0]
         ]));

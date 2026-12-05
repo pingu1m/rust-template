@@ -64,16 +64,24 @@ New to the repository? Start with [`docs/onboarding.md`](docs/onboarding.md). Th
 including every file that encodes the example ledger, is in
 [`docs/repository-setup.md`](docs/repository-setup.md#starting-a-new-project).
 
-1. On GitHub, **Use this template → Create a new repository**, then clone it.
-2. Set `repository` in `Cargo.toml` and the owner in `.github/CODEOWNERS` and `specs/`.
-3. Replace the ledger with your domain, keeping the shape: pure `decide`/`evolve` in `domain`,
-   effects in `app`, a spec in `specs/`, scenarios in `contracts/`, properties and Kani harnesses for
-   each invariant.
-4. Rename crates if you like (folder name = crate name), then update `xtask/layers.toml` and the
-   codemap in `ARCHITECTURE.md`.
-5. Configure GitHub as described in [`docs/repository-setup.md`](docs/repository-setup.md): branch
-   protection with the `gate`, `kani`, `lean`, `fuzz` and `mutants` checks, code-owner review, the merge
-   queue, and a separate identity for agents.
+1. Generate the project with Copier (not GitHub's template button, which loses template updates;
+   why this exact command: [`docs/template-sync.md`](docs/template-sync.md#creating-a-project)):
+
+   ```bash
+   uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
+   ```
+
+   It asks for the project name and the owner, and the new project passes its own gate as
+   generated.
+2. Rename the example domain in one PR: `cargo xtask rename <name>`, `cargo fmt --all`, the gate.
+3. Merge your spec as a spec PR with `**Status:** draft`, then replace the ledger with your domain
+   in the implementation PR and set the spec to `approved`, keeping the shape: pure
+   `decide`/`evolve` in `domain`, effects in `app`, scenarios in `contracts/`, properties and Kani
+   harnesses for each invariant.
+4. Configure GitHub as described in [`docs/repository-setup.md`](docs/repository-setup.md): branch
+   protection with the `gate`, `kani`, `lean`, `fuzz` and `mutants` checks, code-owner review, the
+   merge queue, and a separate identity for agents. A private repository on a free plan can't
+   enforce any of it; that page says what to do instead.
 
 ## Tools
 
@@ -87,7 +95,7 @@ cargo install --locked kani-verifier && cargo kani setup   # optional locally; C
 ## Commands
 
 ```bash
-cargo xtask ci          # every gate; stop at the first failure
+cargo xtask ci          # every gate; stop at the first failure (--keep-going: run them all)
 cargo xtask evidence    # every gate; write target/evidence/evidence.json
 cargo xtask layers      # dependency direction and core purity
 cargo xtask tidy        # file size, lint-exception reasons, to-do markers, constant docs,
@@ -95,6 +103,7 @@ cargo xtask tidy        # file size, lint-exception reasons, to-do markers, cons
                         # plan paths, invisible characters, AGENTS.md length
 cargo xtask spec-evidence   # every invariant in specs/ names evidence that exists
 cargo xtask skill-eval  # decider-core eval: check the cases, grade this repository
+cargo xtask rename NAME # rename the example domain everywhere (a new project's first PR)
 cargo kani -p domain    # prove the core's obligations
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```

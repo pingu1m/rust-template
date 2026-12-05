@@ -163,7 +163,14 @@ about 2 minutes wall time because the jobs run in parallel.
 | `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) |
 | `package` | no | 20 | 1.9–2.0 min |
 | `aeneas` | no | 45 | about 5 min |
-| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | not measured yet: it first runs on the merge |
+| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes |
+| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`) | no | 30 | not measured yet; a cold cache builds the whole workspace once |
 
 `store-integration` and `package` run in parallel with the required jobs, so they add no wall time
-to a PR (measured on the two runs of the PR that added them, December 2026).
+to a PR (measured on the two runs of the PR that added them, December 2026). The whole-workspace
+`mutants` run after merge is kept whole on purpose: it is what lets `verified` vouch for every
+line, and the PR-time `mutants` job only sees the diff. The price is the lag above: a merge is
+deployable about 23 minutes after it lands. Shard that run (`cargo mutants --shard k/n` across a
+job matrix) when the lag starts to matter. `generated-project` runs on pushes to `main` and on PRs
+that change what Copier reads or the gate checks (`copier.yml`, `*.jinja`, `docs/`, `plans/`,
+`AGENTS.md`, `xtask/`).

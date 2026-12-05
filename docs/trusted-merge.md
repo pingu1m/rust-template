@@ -5,6 +5,24 @@ relation declaration and the lane-D paths (behind CODEOWNERS and the agent's `as
 permissions, tested by `xtask/src/agent_settings.rs`) are in the template. The merge controller,
 lanes, routing rules, audits and metrics below are to **build**, in shadow mode first.
 
+## Private repositories on a free plan
+
+Everything on this page that blocks a merge server-side (required checks, code-owner review, the
+merge queue, a protected `verified`) needs rulesets, and GitHub refuses rulesets and branch
+protection on a private repository on a free plan (`HTTP 403 Upgrade to GitHub Pro or make this
+repository public`). There, a red PR merges like a green one, and nobody needs `--admin`: in a test
+project a spec PR merged with a red `gate` and turned `main` red until the next PR. CI still runs
+and reports, and `verify-main` still refuses to move `verified` past a red commit, which is the
+one guard that holds. The options:
+
+- **Make the repository public:** every rule here works, free.
+- **A paid plan** (GitHub Pro, Team or Enterprise): every rule here works on a private repository.
+- **Stay private and free, and treat CI results as advisory:** give the merge credential only to a
+  bot or merge controller that merges a PR when every required job passed (the evidence bundle
+  records them), take merge rights away from agents, agree that people don't merge red, and treat a
+  red `verify-main` as an incident (revert first). This is a convention, not enforcement: anyone
+  with write access can still merge.
+
 ## The goal and its honest limit
 
 Aim for **evidence-qualified automation**, not "AI-approved code". Humans approve meaning; machines

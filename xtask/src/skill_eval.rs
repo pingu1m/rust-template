@@ -204,7 +204,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        case_problems, check, code_on_line, error_codes, grade, harnesses_without_cover,
+        CASES, case_problems, check, code_on_line, error_codes, grade, harnesses_without_cover,
         parse_cases, uncovered_harnesses,
     };
 
@@ -253,10 +253,19 @@ mod tests {
             "#[kani::proof]\nfn vacuous() {}\n",
             "Self::NotOpen => \"not-open\",\n",
         );
+        let reference = scratch_workspace(
+            "reference",
+            "",
+            "Self::NotOpen => \"not-open\",\nSelf::Gone => \"reference-only\",\n",
+        );
+        let cases = reference.join(CASES);
+        fs::create_dir_all(cases.parent().expect("a parent")).expect("create eval folder");
+        fs::copy(repo_root().join(CASES), &cases).expect("copy the prompt set");
         let uncovered = harnesses_without_cover(&workspace);
         let codes = error_codes(&workspace);
-        let graded = grade(repo_root(), &workspace);
+        let graded = grade(&reference, &workspace);
         fs::remove_dir_all(&workspace).expect("remove scratch workspace");
+        fs::remove_dir_all(&reference).expect("remove scratch reference");
         assert_eq!(
             uncovered,
             Ok(vec![
@@ -269,7 +278,7 @@ mod tests {
         assert!(problems.contains("`replay-matches`"), "{problems}");
         assert!(problems.contains("`vacuous`"), "{problems}");
         assert!(
-            problems.contains("`insufficient-funds` was removed"),
+            problems.contains("`reference-only` was removed"),
             "{problems}"
         );
         assert!(!problems.contains("`not-open` was removed"), "{problems}");

@@ -1,0 +1,48 @@
+# Service level objectives for the ledger service. Placeholders: Google's defaults, not targets
+# measured on this service (docs/slo.md). Plain YAML; nothing reads it automatically yet.
+service: ledger
+owner: "@{{ owner }}"            # the owner of specs/ledger.md approves changes (docs/team.md)
+approved: null               # date the owner approved these values
+next_review: null            # date of the next review
+window: 28d                  # 4 weeks, rolling
+
+slis:
+  - name: availability
+    description: >-
+      Share of commands not answered with a failure code (invalid-request excluded, it is the
+      client's error). Domain rejections such as insufficient-funds are correct answers and count
+      as good (docs/operations.md#one-error-code-convention).
+    good: ledger.commands{outcome in (accepted, rejected)}
+    total: ledger.commands
+    objective: 0.999
+  - name: latency
+    description: >-
+      Share of commands answered within the threshold. The threshold is a placeholder: set it from
+      measurement once the service has traffic.
+    good: ledger.command span duration <= threshold_ms
+    total: ledger.command spans
+    threshold_ms: null
+    objective: 0.999
+
+# Multi-window burn-rate alerts for a 99.9% objective (SRE Workbook, "Alerting on SLOs"). An alert
+# fires only when both windows burn faster than the rate.
+burn_rate_alerts:
+  - severity: page
+    burn_rate: 14.4
+    long_window: 1h
+    short_window: 5m
+    budget_spent: 0.02
+  - severity: page
+    burn_rate: 6
+    long_window: 6h
+    short_window: 30m
+    budget_spent: 0.05
+  - severity: ticket
+    burn_rate: 1
+    long_window: 3d
+    short_window: 6h
+    budget_spent: 0.10
+
+# A new service has little traffic: one failure looks like a large burn. Until traffic is steady,
+# use synthetic traffic, or lengthen the window, before paging anyone (docs/slo.md).
+low_traffic_note: true

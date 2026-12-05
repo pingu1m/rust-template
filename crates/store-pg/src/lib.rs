@@ -27,7 +27,7 @@ use sqlx::PgPool;
 use sqlx::migrate::MigrateError;
 use tokio::runtime::Handle;
 
-pub use projection::{catch_up_summaries, load_summary, stream_ids};
+pub use projection::{PROJECTIONS, catch_up_summaries, load_summary, stream_ids};
 
 /// The SQLSTATE of a unique violation: another writer stored this stream version first.
 const UNIQUE_VIOLATION: &str = "23505";

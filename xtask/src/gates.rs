@@ -1,10 +1,17 @@
 //! The gates: every check CI runs, in one list, so local runs and CI can't drift apart.
 
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
 use crate::{layers, say, skill_eval, spec_evidence, tidy};
+
+/// The migration linter; CI's `store-integration` job runs the same pinned release.
+const SQUAWK: &str = "squawk";
+
+/// Where the store migrations live.
+const MIGRATIONS: &str = "migrations";
 
 /// Whether to stop at the first failing gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,24 +117,8 @@ const GATES: &[(&str, Check)] = &[
             env: &[],
         },
     ),
-    (
-        "replay-check",
-        Check::Program {
-            program: "cargo",
-            args: &[
-                "run",
-                "--quiet",
-                "--locked",
-                "--package",
-                "cli",
-                "--",
-                "replay-check",
-                "contracts/ledger",
-                "contracts/events/ledger/v1",
-            ],
-            env: &[],
-        },
-    ),
+    ("squawk", Check::Internal(lint_migrations)),
+    ("replay-check", Check::Internal(replay_check)),
     ("layers", Check::Internal(layers::check)),
     ("tidy", Check::Internal(tidy::check)),
     ("spec-evidence", Check::Internal(spec_evidence::check)),
@@ -175,27 +166,131 @@ pub(crate) fn verdict(results: &[GateResult]) -> Result<(), String> {
     }
 }
 
+/// Lints every migration with squawk when it is installed; says so plainly when it isn't.
+///
+/// # Errors
+///
+/// Returns an error when squawk finds a problem or can't read the migrations.
+fn lint_migrations(root: &Path) -> Result<(), String> {
+    let installed = Command::new(SQUAWK)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !installed {
+        say(
+            "squawk: skipped, not on PATH (CI's store-integration job runs it; to run it here: \
+             `pipx install squawk-cli==2.74.0`)",
+        );
+        return Ok(());
+    }
+    let mut migrations: Vec<String> = fs::read_dir(root.join(MIGRATIONS))
+        .map_err(|e| format!("read {MIGRATIONS}: {e}"))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .map(|path| path.display().to_string())
+        .collect();
+    migrations.sort();
+    // sqlx runs each migration in its own transaction, so squawk may assume one.
+    let mut arguments = vec!["--assume-in-transaction".to_owned()];
+    arguments.extend(migrations);
+    run_program(root, SQUAWK, &arguments, &[])
+}
+
+/// Runs `replay-check` on the contract scenarios and the event corpus of every spec that is not
+/// a draft: `contracts/<spec>/` and each version folder in `contracts/events/<spec>/`.
+///
+/// # Errors
+///
+/// Returns an error when a spec that is not a draft has no scenario folder, when there is
+/// nothing to check, or when replay-check fails.
+fn replay_check(root: &Path) -> Result<(), String> {
+    let mut arguments: Vec<String> = [
+        "run",
+        "--quiet",
+        "--locked",
+        "--package",
+        "cli",
+        "--",
+        "replay-check",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    arguments.extend(replay_check_paths(root)?);
+    run_program(root, "cargo", &arguments, &[])
+}
+
+/// The scenario and corpus folders of every spec that is not a draft, relative to `root`.
+///
+/// # Errors
+///
+/// Returns an error when `specs/` can't be read, a spec that is not a draft has no
+/// `contracts/<spec>/` folder, or no spec has anything to check.
+pub(crate) fn replay_check_paths(root: &Path) -> Result<Vec<String>, String> {
+    let mut paths = Vec::new();
+    for spec in spec_evidence::spec_files(&root.join("specs"))? {
+        let text =
+            fs::read_to_string(&spec).map_err(|e| format!("read {}: {e}", spec.display()))?;
+        if spec_evidence::is_draft(&text) {
+            continue;
+        }
+        let name = spec
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
+        let scenarios = format!("contracts/{name}");
+        if !root.join(&scenarios).is_dir() {
+            return Err(format!(
+                "specs/{name}.md is not a draft, so `{scenarios}/` must hold its scenarios"
+            ));
+        }
+        paths.push(scenarios);
+        let corpus = format!("contracts/events/{name}");
+        let mut versions: Vec<String> = fs::read_dir(root.join(&corpus))
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| format!("{corpus}/{}", entry.file_name().to_string_lossy()))
+            .collect();
+        versions.sort();
+        paths.extend(versions);
+    }
+    if paths.is_empty() {
+        return Err("no spec outside draft, so there is nothing to replay-check".to_owned());
+    }
+    Ok(paths)
+}
+
 fn run_one(root: &Path, check: &Check) -> Result<(), String> {
     match check {
         Check::Internal(function) => function(root),
         Check::Program { program, args, env } => {
-            let status = Command::new(program)
-                .args(*args)
-                .envs(env.iter().copied())
-                .current_dir(root)
-                .status()
-                .map_err(|error| {
-                    format!("could not start `{program}` ({error}); see README for tools")
-                })?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "`{program} {}` exited with {status}",
-                    args.join(" ")
-                ))
-            }
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+            run_program(root, program, &args, env)
         }
+    }
+}
+
+fn run_program(
+    root: &Path,
+    program: &str,
+    args: &[String],
+    env: &[(&str, &str)],
+) -> Result<(), String> {
+    let status = Command::new(program)
+        .args(args)
+        .envs(env.iter().copied())
+        .current_dir(root)
+        .status()
+        .map_err(|error| format!("could not start `{program}` ({error}); see README for tools"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "`{program} {}` exited with {status}",
+            args.join(" ")
+        ))
     }
 }
 
@@ -204,7 +299,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{Check, GATES, GateResult, Mode, run_all, run_one, verdict};
+    use super::{Check, GATES, GateResult, Mode, replay_check_paths, run_all, run_one, verdict};
 
     /// An empty folder outside any Cargo workspace, where every gate fails fast.
     fn empty_repo(name: &str) -> PathBuf {
@@ -261,6 +356,47 @@ mod tests {
         let expected: Vec<&str> = GATES.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, expected);
         assert!(!results[0].passed);
+    }
+
+    #[test]
+    fn replay_check_reads_the_folders_of_every_spec_that_is_not_a_draft() {
+        let root = empty_repo("replay-paths");
+        for dir in [
+            "specs",
+            "contracts/kept",
+            "contracts/events/kept/v1",
+            "contracts/events/kept/v2",
+            "contracts/planned",
+        ] {
+            fs::create_dir_all(root.join(dir)).expect("create folder");
+        }
+        fs::write(root.join("specs/kept.md"), "- **Status:** approved\n").expect("write spec");
+        fs::write(root.join("specs/planned.md"), "- **Status:** draft\n").expect("write spec");
+        fs::write(root.join("specs/_template.md"), "- **Status:** approved\n").expect("write");
+        let found = replay_check_paths(&root);
+        fs::write(root.join("specs/lost.md"), "- **Status:** approved\n").expect("write spec");
+        let missing = replay_check_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(
+            found,
+            Ok(vec![
+                "contracts/kept".to_owned(),
+                "contracts/events/kept/v1".to_owned(),
+                "contracts/events/kept/v2".to_owned(),
+            ])
+        );
+        let problem = missing.expect_err("an approved spec needs scenarios");
+        assert!(problem.contains("`contracts/lost/`"), "{problem}");
+    }
+
+    #[test]
+    fn replay_check_with_only_drafts_has_nothing_to_check_and_fails() {
+        let root = empty_repo("replay-drafts");
+        fs::create_dir_all(root.join("specs")).expect("create specs");
+        fs::write(root.join("specs/planned.md"), "- **Status:** draft\n").expect("write spec");
+        let found = replay_check_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert!(found.is_err(), "{found:?}");
     }
 
     fn refuse(_root: &Path) -> Result<(), String> {

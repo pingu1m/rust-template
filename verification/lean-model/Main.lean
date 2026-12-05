@@ -6,7 +6,8 @@ import LedgerModel.Model
 Reads commands on stdin, one per line, in the format of `contracts/ledger/*.scenario`
 (`<id> open | deposit N | withdraw N | close`), and prints each outcome the way both implementations
 spell it: `opened`, `deposited N`, `withdrew N`, `closed`, `no-op` or `error <code>`. A line
-`reset` starts a fresh account; any other line prints `invalid`.
+`---` starts a fresh account (no command can be spelled that way, whatever the domain); any other
+line prints `invalid`.
 -/
 
 open Ledger
@@ -39,7 +40,7 @@ partial def loop (stdin : IO.FS.Stream) (stdout : IO.FS.Stream) (account : Accou
   let line ← stdin.getLine
   if line.isEmpty then return
   let line := (line.replace "\n" "").replace "\r" ""
-  if line == "reset" then
+  if line == "---" then
     loop stdin stdout {}
   else
     match parseLine line with
