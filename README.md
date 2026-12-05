@@ -47,8 +47,8 @@ simulation), agent setup, and the research behind it.
 4. Rename crates if you like (folder name = crate name), then update `xtask/layers.toml` and the
    codemap in `ARCHITECTURE.md`.
 5. Configure GitHub as described in [`docs/repository-setup.md`](docs/repository-setup.md): branch
-   protection with the `gate`, `kani` and `lean` checks, code-owner review, the merge queue, and a separate
-   identity for agents.
+   protection with the `gate`, `kani`, `lean`, `fuzz` and `mutants` checks, code-owner review, the merge
+   queue, and a separate identity for agents.
 
 ## Tools
 

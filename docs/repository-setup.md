@@ -10,8 +10,8 @@ advisory.
 2. **Set ownership:** `repository` in `Cargo.toml`, the owner in `.github/CODEOWNERS` and `specs/`.
 3. **Branch protection on `main`** (a ruleset):
    - Require a pull request before merging.
-   - Require status checks: `gate`, `kani` and `lean` (add `mutants` and `fuzz` once PRs are
-     flowing; `aeneas (experimental)` stays advisory).
+   - Require status checks: `gate`, `kani`, `lean`, `fuzz` and `mutants` (`aeneas (experimental)`
+     stays advisory).
    - Require review from code owners.
    - Block force pushes and branch deletion.
    - Enable the **merge queue**; the CI workflow already runs on `merge_group`.
