@@ -1,0 +1,370 @@
+{% raw %}name: ci
+
+# Pushes to main run this workflow through verify-main.yml, which moves the `verified` branch
+# when every job here passes.
+on:
+  pull_request:
+  merge_group:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to a PR branch cancels the older run. On main every run gets a group of its own,
+# because GitHub cancels a pending run when a third joins the group, and each merge needs its run.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'latest' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  NEXTEST_PROFILE: ci
+
+jobs:
+  # Every gate, plus a signed evidence file bound to the exact commit (merge-queue candidate
+  # included). This is the job branch protection should require.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The binary, not gitleaks-action: pinned by checksum, and no licence key in an organization.
+      - name: Scan this change's commits for secrets (gitleaks)
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            merge_group) base="$QUEUE_BASE" ;;
+            *) base="$PUSH_BEFORE" ;;
+          esac
+          if git cat-file -e "${base}^{commit}" 2>/dev/null; then range="${base}..HEAD"; else range="-1"; fi
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 --log-opts="$range" .
+      - name: Install the pinned toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest,cargo-deny,cargo-machete,typos-cli,zizmor@1.33.1
+      - name: Audit the workflows (zizmor)
+        run: zizmor --offline .github/workflows
+      - name: Run every gate and write the evidence
+        run: cargo xtask evidence
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence
+          path: target/evidence/evidence.json
+          if-no-files-found: error
+      # GitHub offers artifact attestations only on public repositories (or organization plans),
+      # so this step is skipped on private personal repos; the evidence artifact is still uploaded.
+      - name: Sign the evidence (Sigstore-backed artifact attestation)
+        if: >-
+          !github.event.repository.private &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/evidence/evidence.json
+
+  # Diff-scoped mutation testing: do the tests catch a broken version of the changed code?
+  mutants:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The store-pg tests need a database; without one they are ignored and every store-pg mutant
+    # would count as caught.
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 15
+    # The query macros read the committed .sqlx/ cache; the tests use DATABASE_URL at run time.
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-mutants,cargo-nextest
+      - name: Mutants on the lines this PR changed
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff "origin/$BASE_REF...HEAD" > pr.diff
+{% endraw %}
+{% if formal_model %}
+          cargo mutants --in-diff pr.diff --test-tool nextest --timeout 120 --in-place --no-shuffle -- --run-ignored all -E 'not test(rust_core_agrees_with_the_lean_model) and not test(lean_model_meets_every_scenario)' --test-threads 1
+{% else %}
+          cargo mutants --in-diff pr.diff --test-tool nextest --timeout 120 --in-place --no-shuffle -- --run-ignored all --test-threads 1
+{% endif %}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants
+          path: mutants.out
+
+  # Kani proofs for the pure core: every input, not samples.
+  kani:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: model-checking/kani-github-action@69d357bade1eb7b32bc3fc3d5c3d173c5bfa5237 # v1
+        with:
+          # Function contracts and stubbing are still unstable Kani features.
+          args: -p domain -Z function-contracts -Z stubbing
+
+{% if formal_model %}
+  # The Lean reference model: build it, reject any `sorry` or non-standard axiom, check that every
+  # deliberately wrong model breaks a theorem, then check the compiled model against the approved
+  # scenarios and the Rust core against the model on 60,000 generated commands.
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install elan (the Lean toolchain manager), pinned to a release
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build the model, proofs and oracle
+        working-directory: verification/lean-model
+        run: |
+          set -o pipefail
+          lake build 2>&1 | tee build.log
+          if grep -q "declaration uses 'sorry'" build.log; then echo "a proof uses sorry" >&2; exit 1; fi
+      - name: Check the proofs use only standard axioms
+        working-directory: verification/lean-model
+        run: ../check-axioms.sh AxiomCheck.lean
+      - name: Spec mutation, every deliberately wrong model must break a theorem
+        run: verification/spec-mutants.sh
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest
+      - name: Differential test, Rust against the Lean model
+        run: cargo nextest run -p domain --run-ignored only lean_oracle
+
+{% endif %}
+{% raw %}  # Fuzz the ledger input parser (untrusted input) for a minute.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-fuzz
+      - name: Fuzz parse_command for 60 seconds
+        working-directory: fuzz
+        # The prebuilt cargo-fuzz is a musl binary and defaults to its own target; name ours.
+        run: cargo +nightly fuzz run parse_command --target x86_64-unknown-linux-gnu -- -max_total_time=60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
+
+  # The Postgres store against a real database: the migration lint, every migration from empty,
+  # the committed .sqlx query cache, the store laws, the simulation, the projection read rule and
+  # the HTTP routes over Postgres, then replay-check on every stream the tests stored. Not a
+  # required check yet; its result goes into the evidence bundle.
+  store-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # sqlx runs each migration in its own transaction, so squawk may assume one.
+      - name: Lint the migrations (squawk)
+        run: pipx run --spec squawk-cli==2.74.0 squawk --assume-in-transaction migrations/*.sql
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest
+      # Postgres only, so no TLS stack; rust-cache keeps ~/.cargo/bin, so later runs skip the build.
+      - name: Install sqlx-cli
+        run: command -v sqlx || cargo install sqlx-cli@0.9.1 --locked --no-default-features --features postgres
+      - name: Apply every migration to an empty database
+        run: sqlx migrate run --source migrations
+      - name: The committed .sqlx query cache matches the queries
+        run: cargo sqlx prepare --workspace --check
+      # One test at a time: the projection tests read a checkpoint every test shares.
+      - name: Store laws, simulation, projection read rule and HTTP routes against Postgres
+        run: cargo nextest run --locked -p store-pg -p http-api --run-ignored only --test-threads 1
+      - name: replay-check every stream in the database
+        run: cargo run --locked -p http-api -- replay-check --database-url "$DATABASE_URL"
+
+  # The service image: built from the Dockerfile with provenance (mode=max) and an SBOM, the build
+  # time pinned to the commit time. Not pushed anywhere; the OCI archive is uploaded and attested.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Pin the image's timestamps to the commit time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Build the image with provenance and an SBOM
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          provenance: mode=max
+          sbom: true
+          tags: ledger-http:${{ github.sha }}
+          outputs: type=oci,dest=${{ runner.temp }}/image.oci.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.oci.tar
+          retention-days: 7
+          if-no-files-found: error
+      - name: Sign the image archive (Sigstore-backed artifact attestation)
+        if: >-
+          !github.event.repository.private &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/image.oci.tar
+
+  # One record of every required job for this commit: each job's result plus the gate evidence,
+  # signed. Not a required check itself; it reports on the required ones and on the two jobs that
+  # are not required yet (store-integration, package). `mutants` runs only on pull requests, so the
+  # bundle names it only there.
+  evidence-bundle:
+    needs:
+      - gate
+      - kani
+{% endraw %}
+{% if formal_model %}
+      - lean
+{% endif %}
+{% raw %}      - fuzz
+      - mutants
+      - store-integration
+      - package
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-cyclonedx@0.5.10
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: evidence
+          path: target/evidence
+      - name: Merge every required job's result with the gate evidence
+        env:
+          GATE: ${{ needs.gate.result }}
+          KANI: ${{ needs.kani.result }}
+{% endraw %}
+{% if formal_model %}
+{% raw %}          LEAN: ${{ needs.lean.result }}
+{% endraw %}
+{% endif %}
+{% raw %}          FUZZ: ${{ needs.fuzz.result }}
+          STORE_INTEGRATION: ${{ needs.store-integration.result }}
+          PACKAGE: ${{ needs.package.result }}
+          MUTANTS: ${{ github.event_name == 'pull_request' && format('mutants={0}', needs.mutants.result) || '' }}
+        run: >-
+          cargo xtask evidence-bundle "gate=$GATE" "kani=$KANI" "fuzz=$FUZZ"
+{% endraw %}
+{% if formal_model %}
+          "lean=$LEAN"
+{% endif %}
+          "store-integration=$STORE_INTEGRATION" "package=$PACKAGE" $MUTANTS
+      # cargo-cyclonedx writes one BOM per crate and defaults to spec 1.3; the shipped binary is
+      # the `cli` crate, so its BOM (every crate it links) is the one attested.
+      - name: Write the SBOM (CycloneDX 1.5) of the shipped binary
+        run: |
+          cargo cyclonedx --format json --spec-version 1.5 --all
+          cp crates/cli/cli.cdx.json target/evidence/sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evidence-bundle
+          path: |
+            target/evidence/bundle.json
+            target/evidence/sbom.cdx.json
+          if-no-files-found: error
+      - name: Sign the bundle (Sigstore-backed artifact attestation)
+        if: >-
+          !github.event.repository.private &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: target/evidence/bundle.json
+      - name: Attest the SBOM against the bundle (SLSA Build L2 with the provenance above)
+        if: >-
+          !github.event.repository.private &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: target/evidence/bundle.json
+          sbom-path: target/evidence/sbom.cdx.json

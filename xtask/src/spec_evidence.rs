@@ -68,7 +68,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     }
     if found.problems.is_empty() {
         say(&format!(
-            "spec-evidence: ok ({} invariants, {} pending)",
+            "spec-evidence: ok ({} rows, {} pending)",
             found.invariants,
             found.pending.len()
         ));
@@ -99,7 +99,7 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
         // Every domain is event-sourced, so every spec must promise that replay reproduces state.
         if !rows.iter().any(|(id, _)| id == REQUIRED_INVARIANT) {
             found.problems.push(format!(
-                "{shown}: missing the `{REQUIRED_INVARIANT}` invariant (every domain is event-sourced)"
+                "{shown}: missing the `{REQUIRED_INVARIANT}` row (every domain is event-sourced)"
             ));
         }
         let strictness = if is_draft(&text) {
@@ -113,11 +113,11 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
             if names.is_empty() {
                 found
                     .problems
-                    .push(format!("{shown}: invariant `{id}` names no evidence"));
+                    .push(format!("{shown}: row `{id}` names no evidence"));
             }
             for name in names {
                 cite(&mut citations, &name, &shown);
-                let cited = format!("{shown}: invariant `{id}` cites `{name}`");
+                let cited = format!("{shown}: row `{id}` cites `{name}`");
                 found.judge(&cited, occurrences(root, &declared, &name), strictness);
             }
         }
@@ -336,7 +336,7 @@ mod tests {
                     | `no-evidence` | y | a person checks |\n";
         let problems = run("bad", rows).expect_err("two invariants lack evidence");
         assert!(
-            problems.contains("`cited-ghost` cites `no_such_test`"),
+            problems.contains("row `cited-ghost` cites `no_such_test`"),
             "{problems}"
         );
         assert!(
@@ -388,8 +388,8 @@ mod tests {
         assert_eq!(
             draft.pending,
             [
-                "specs/demo.md: invariant `planned` cites `not_written_yet`, which does not exist yet",
-                "specs/demo.md: invariant `planned` cites `contracts/demo/new.scenario`, which does not exist yet",
+                "specs/demo.md: row `planned` cites `not_written_yet`, which does not exist yet",
+                "specs/demo.md: row `planned` cites `contracts/demo/new.scenario`, which does not exist yet",
             ]
         );
         assert_eq!(draft_check, Ok(()));

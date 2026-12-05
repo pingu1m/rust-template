@@ -60,8 +60,11 @@ pub(crate) fn check(root: &Path) -> Vec<String> {
         .filter(|(status, path)| !(*status == "D" && allowed.iter().any(|kept| kept == path)))
         .filter(|(status, path)| !(*status == "M" && only_grew(root, &base, path)))
         .map(|(status, path)| {
-            let verb = if status == "D" { "deleted" } else { "modified" };
-            format!("{path}: {verb}; this folder is append-only, so add a new file instead")
+            if status == "D" {
+                format!("{path}: deleted; this folder is append-only, so add a new file instead (the owner can allow a one-time deletion by listing the file in {BOOTSTRAP_ALLOWANCE})")
+            } else {
+                format!("{path}: modified; this folder is append-only, so add a new file instead")
+            }
         })
         .collect()
 }
@@ -170,6 +173,14 @@ mod tests {
         for (problem, start) in problems.iter().zip(expected) {
             assert!(problem.starts_with(start), "{problems:?}");
         }
+        assert!(
+            problems[0].ends_with("listing the file in .github/append-only-bootstrap.txt)"),
+            "{problems:?}"
+        );
+        assert!(
+            !problems[1].contains("append-only-bootstrap"),
+            "{problems:?}"
+        );
     }
 
     #[test]

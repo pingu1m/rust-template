@@ -32,6 +32,9 @@
 /contracts/events/                 @pingu1m
 /contracts/api/                    @pingu1m
 /crates/domain/src/upcasting.rs    @pingu1m
-# Packaging (pinned base images) and template sync.
+# Packaging (pinned base images).
 /Dockerfile                        @pingu1m
-/copier.yml                        @pingu1m
+# Template only: paths Copier leaves out of a project. CODEOWNERS.jinja stops above this block.
+/copier.yml                                @pingu1m
+/.github/workflows/generated-project.yml   @pingu1m
+*.jinja                                    @pingu1m

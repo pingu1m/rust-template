@@ -57,8 +57,8 @@ yet; its result is in the evidence bundle.
 ## The watermark: "last fully verified"
 
 - **Built:** `.github/workflows/verify-main.yml` runs on every push to `main`. It calls the whole
-  `ci.yml` workflow (gate, `kani`, `lean`, `fuzz`, `store-integration`, `package` and the signed
-  evidence bundle) and runs `mutants` over the whole workspace, not just the diff.
+  `ci.yml` workflow (gate, `kani`, `lean` with the formal model, `fuzz`, `store-integration`,
+  `package` and the signed evidence bundle) and runs `mutants` over the whole workspace, not just the diff.
 - When every job passes, its last job fast-forwards `refs/heads/verified` to that SHA through the
   API with `force=false`, so the branch can only move forward to a commit that contains the
   previous verified one. On failure it doesn't move, descendants can't deploy, and the

@@ -5,14 +5,28 @@
 _min_copier_version: "9.19.1"
 _templates_suffix: ".jinja"
 _answers_file: .copier-answers.yml
-# `.github/CODEOWNERS`, `LICENSE` and `ops/slo.yaml` have a .jinja twin; Copier renders the twin and
-# skips the plain file (excluding the plain path would also drop the rendered one). `cargo xtask
-# tidy` checks each twin renders back to its plain file. `README.md.jinja` is the new project's own
-# README, not a copy of this one.
+# A line holding only a block tag (`{% if formal_model %}`, `{% endraw %}`) leaves nothing behind,
+# so a twin's conditional lines vanish cleanly.
+_envops:
+  keep_trailing_newline: true
+  trim_blocks: true
+  lstrip_blocks: true
+# Every twin (a plain file with a .jinja file beside it) is rendered by Copier, which skips the
+# plain file; excluding the plain path would also drop the rendered one. `cargo xtask tidy` checks
+# each twin renders back to its plain file with this repository's answers (formal_model true).
+# `README.md.jinja` is the new project's own README, not a copy of this one.
+# The formal-model paths must match `FORMAL_MODEL_PATHS` in xtask/src/template_copies.rs (tested).
 _exclude:
   - copier.yml
   - .git
   - target
+  - .github/workflows/generated-project.yml
+  - "{% if not formal_model %}verification/lean-model{% endif %}"
+  - "{% if not formal_model %}verification/aeneas{% endif %}"
+  - "{% if not formal_model %}verification/spec-mutants.sh{% endif %}"
+  - "{% if not formal_model %}verification/check-axioms.sh{% endif %}"
+  - "{% if not formal_model %}crates/domain/tests/it/lean_oracle.rs{% endif %}"
+  - "{% if not formal_model %}.github/workflows/aeneas.yml{% endif %}"
 
 project_name:
   type: str
@@ -25,3 +39,13 @@ owner:
   help: The GitHub user or team (without the @) who owns specs, contracts and gates.
   validator: >-
     {% if not owner or owner.startswith('@') or ' ' in owner %}Give a GitHub user or team, without the @{% endif %}
+
+# Off by default: the Lean model, its theorems, spec mutants, oracle tests, the `lean` CI job and
+# Aeneas cost a rewrite per domain and caught no code bug in our runs (docs/adr/0002).
+formal_model:
+  type: bool
+  default: false
+  help: >-
+    Add a Lean reference model with kernel-checked theorems? Worth it only for rules with an
+    objective, slow-changing spec where a mistake is expensive (money, parsers, crypto). See
+    docs/deeper-verification.md#should-this-be-proved

@@ -280,7 +280,14 @@ jobs:
   # are not required yet (store-integration, package). `mutants` runs only on pull requests, so the
   # bundle names it only there.
   evidence-bundle:
-    needs: [gate, kani, lean, fuzz, mutants, store-integration, package]
+    needs:
+      - gate
+      - kani
+      - lean
+      - fuzz
+      - mutants
+      - store-integration
+      - package
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -312,7 +319,8 @@ jobs:
           PACKAGE: ${{ needs.package.result }}
           MUTANTS: ${{ github.event_name == 'pull_request' && format('mutants={0}', needs.mutants.result) || '' }}
         run: >-
-          cargo xtask evidence-bundle "gate=$GATE" "kani=$KANI" "lean=$LEAN" "fuzz=$FUZZ"
+          cargo xtask evidence-bundle "gate=$GATE" "kani=$KANI" "fuzz=$FUZZ"
+          "lean=$LEAN"
           "store-integration=$STORE_INTEGRATION" "package=$PACKAGE" $MUTANTS
       # cargo-cyclonedx writes one BOM per crate and defaults to spec 1.3; the shipped binary is
       # the `cli` crate, so its BOM (every crate it links) is the one attested.

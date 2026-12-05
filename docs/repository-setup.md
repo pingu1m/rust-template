@@ -28,16 +28,19 @@ stays safe even when `main` goes red. The real options:
    ```
 
    Why the SSH URL and `HEAD`, and why never a local path:
-   [template-sync.md](template-sync.md#creating-a-project). It asks for `project_name` and `owner`
-   (no default: the template's author is never a project's owner) and fills in the CODEOWNERS,
-   `LICENSE` and `ops/slo.yaml` owner lines and the project README.
+   [template-sync.md](template-sync.md#creating-a-project). It asks for `project_name`, `owner`
+   (no default: the template's author is never a project's owner) and `formal_model` (default
+   false: no Lean model, no Aeneas; Kani stays on), and fills in the CODEOWNERS, `LICENSE` and
+   `ops/slo.yaml` owner lines and the project README. Answer `formal_model` true only for rules
+   that pass [Should this be proved?](deeper-verification.md#should-this-be-proved); you can turn
+   it on later ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)).
 2. **Set ownership:** `repository` in `Cargo.toml`, and the owner line of the example spec (the
    rename below keeps it; your own spec gets yours).
 3. **Branch protection on `main`** (a ruleset):
    - Require a pull request before merging.
-   - Require status checks: `gate`, `kani`, `lean`, `fuzz` and `mutants` (`aeneas (experimental)`
-     stays advisory; add `store-integration` once its run time is known; `package` and
-     `evidence-bundle` stay optional).
+   - Require status checks: `gate`, `kani`, `fuzz` and `mutants`, plus `lean` in a project with
+     the formal model (`aeneas (experimental)` stays advisory; add `store-integration` once its
+     run time is known; `package` and `evidence-bundle` stay optional).
    - Require review from code owners.
    - Block force pushes and branch deletion.
    - Enable the **merge queue**; the CI workflow already runs on `merge_group`. Starting values:
@@ -104,7 +107,8 @@ cargo xtask ci
 
 The tool replaces the name in all three spellings (`ledger`, `Ledger`, `LEDGER`) in every tracked
 file and moves every path that contains it: the spec, the scenarios, the event corpus, the API
-contract, the Lean model and oracle, the Aeneas proofs, the binaries (`<name>`, `<name>-http`), the
+contract, the Lean model and oracle and the Aeneas proofs (when the project has them), the
+binaries (`<name>`, `<name>-http`), the
 environment variables (`<NAME>_LISTEN`, `<NAME>_DATABASE_URL`), the telemetry names
 (`<name>.command`, `<name>.commands`, `<name>.invariant.violations`), the image tag in
 `.github/workflows/ci.yml`, `ops/slo.yaml`, the skill and its eval cases, and the docs. It leaves
@@ -142,8 +146,8 @@ on purpose).
 | The API contract | `contracts/api/<domain>.openapi.json` | Regenerate it: `cargo run -p http-api -- openapi > contracts/api/<domain>.openapi.json` |
 | The rejection codes | the code table in `docs/operations.md` | One row per error code. `cargo xtask skill-eval` compares codes with this repository's own `error.rs`, so it follows your domain |
 | Telemetry and SLOs | `crates/http-api/src/telemetry.rs` and `ops/slo.yaml` | Keep the metric names and the SLO in step |
-| The Lean model and oracle | `verification/lean-model/` and `crates/domain/tests/it/lean_oracle.rs` (the oracle's sequence separator is `---`; point `LEAN_ORACLE` at an oracle built elsewhere) | Model your rules, or drop Lean (below) |
-| Aeneas | `verification/aeneas/` and `extract-items.txt` in it (the Rust items it translates) | List your `decide` and `evolve` rules, then either regenerate the translation (`verification/aeneas/extract.sh`, or commit the file the `aeneas` job uploads when it is stale) and re-prove, or drop Aeneas (below) in the same series |
+| The Lean model and oracle (formal model only) | `verification/lean-model/` and `crates/domain/tests/it/lean_oracle.rs` (the oracle's sequence separator is `---`; point `LEAN_ORACLE` at an oracle built elsewhere) | Model your rules, or drop Lean (below) |
+| Aeneas (formal model only) | `verification/aeneas/` and `extract-items.txt` in it (the Rust items it translates) | List your `decide` and `evolve` rules, then either regenerate the translation (`verification/aeneas/extract.sh`, or commit the file the `aeneas` job uploads when it is stale) and re-prove, or drop Aeneas (below) in the same series |
 | The `replay-matches` requirement | `REQUIRED_INVARIANT` in `xtask/src/spec_evidence.rs` | Keep it (every domain is event-sourced); point your spec's `replay-matches` row at your replay property |
 | The skill eval | `.claude/skills/decider-core/SKILL.md` and its eval cases in `.claude/skills/decider-core/eval/cases.md` | Rewrite the cases for your domain's commands |
 | The issue form | `.github/ISSUE_TEMPLATE/change-request.yml` | Its `area` example uses placeholders; add your paths if you like |
@@ -169,7 +173,10 @@ or `FAILED` with the failed check, and one line per `kani::cover!` that says `SA
 
 **Dropping a verification layer you don't need.** Fewer layers is a legitimate choice for a domain
 where a wrong answer is cheap; it is a gate change, so the owner makes it in its own PR, and every
-spec row that names the dropped evidence needs new evidence first.
+spec row that names the dropped evidence needs new evidence first. A project generated with
+`formal_model` false already has no Lean model and no Aeneas; the Lean and Aeneas rows below are
+for a project that answered true, and adding them later is in
+[deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in).
 
 | Drop | Delete | CI job | Required check |
 |---|---|---|---|
