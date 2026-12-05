@@ -159,5 +159,11 @@ about 2 minutes wall time because the jobs run in parallel.
 | `kani` | yes | 30 | 0.5–0.8 min |
 | `lean` | yes | 20 | 0.6–0.8 min |
 | `fuzz` | yes | 15 | 1.8–2.0 min |
-| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs |
+| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) |
+| `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) |
+| `package` | no | 20 | 1.9–2.0 min |
 | `aeneas` | no | 45 | about 5 min |
+| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | not measured yet: it first runs on the merge |
+
+`store-integration` and `package` run in parallel with the required jobs, so they add no wall time
+to a PR (measured on the two runs of the PR that added them, December 2026).
