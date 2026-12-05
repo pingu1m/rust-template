@@ -235,6 +235,18 @@ mod tests {
     }
 
     #[test]
+    fn a_repository_without_the_prompt_set_fails() {
+        let root = scratch_workspace("no-cases", "", "");
+        let checked = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch workspace");
+        let problem = checked.expect_err("no prompt set");
+        assert!(
+            problem.starts_with("read .claude/skills/decider-core/eval/cases.md"),
+            "{problem}"
+        );
+    }
+
+    #[test]
     fn a_workspace_missing_covers_codes_and_specs_fails() {
         let workspace = scratch_workspace(
             "grade",
