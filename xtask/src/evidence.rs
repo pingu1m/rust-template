@@ -138,9 +138,11 @@ pub(crate) fn quote(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::path::Path;
+    use std::process::Command;
 
-    use super::render;
+    use super::{quote, render, tool_version};
     use crate::gates::GateResult;
 
     #[test]
@@ -170,6 +172,63 @@ mod tests {
         assert!(
             failed.trim_end().ends_with("\"result\": \"failed\"\n}"),
             "{failed}"
+        );
+    }
+
+    #[test]
+    fn the_evidence_records_a_dirty_tree_every_gate_and_each_policy_path() {
+        let root = std::env::temp_dir().join(format!("xtask-evidence-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("create scratch repo");
+        let initialised = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .expect("run git init");
+        assert!(initialised.success());
+        let results = [
+            GateResult {
+                name: "fmt",
+                passed: true,
+                seconds: 0.5,
+            },
+            GateResult {
+                name: "clippy",
+                passed: false,
+                seconds: 1.0,
+            },
+        ];
+        let clean = render(&root, &results, &Ok(()));
+        fs::write(root.join("new.txt"), "untracked\n").expect("write untracked file");
+        let dirty = render(&root, &results, &Ok(()));
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert!(clean.contains("\"dirty\": false"), "{clean}");
+        assert!(dirty.contains("\"dirty\": true"), "{dirty}");
+        assert!(
+            clean.contains("\"policy\": { \"contracts\": \"\", \"specs\": \"\","),
+            "{clean}"
+        );
+        assert!(
+            clean.contains(
+                "{ \"name\": \"fmt\", \"result\": \"passed\", \"seconds\": 0.5 },\n    \
+                 { \"name\": \"clippy\", \"result\": \"failed\", \"seconds\": 1.0 }\n  ],"
+            ),
+            "{clean}"
+        );
+        assert!(clean.contains("\"rustc\": \"rustc "), "{clean}");
+    }
+
+    #[test]
+    fn a_tool_version_is_its_version_line() {
+        assert!(tool_version("rustc").starts_with("rustc "));
+        assert!(tool_version("cargo").starts_with("cargo "));
+        assert_eq!(tool_version("no-such-program-for-xtask"), "");
+    }
+
+    #[test]
+    fn quoting_escapes_quotes_backslashes_and_control_characters() {
+        assert_eq!(
+            quote("a\"b\\c\nd\te\u{1}"),
+            "\"a\\\"b\\\\c\\nd\\u0009e\\u0001\""
         );
     }
 }

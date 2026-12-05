@@ -198,3 +198,107 @@ fn run_one(root: &Path, check: &Check) -> Result<(), String> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::{Check, GATES, GateResult, Mode, run_all, run_one, verdict};
+
+    /// An empty folder outside any Cargo workspace, where every gate fails fast.
+    fn empty_repo(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("xtask-gates-{name}-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("create scratch repo");
+        root
+    }
+
+    fn passed(name: &'static str) -> GateResult {
+        GateResult {
+            name,
+            passed: true,
+            seconds: 0.0,
+        }
+    }
+
+    fn failed(name: &'static str) -> GateResult {
+        GateResult {
+            passed: false,
+            ..passed(name)
+        }
+    }
+
+    #[test]
+    fn the_verdict_names_every_failed_gate() {
+        let results = [
+            passed("fmt"),
+            failed("clippy"),
+            passed("test"),
+            failed("tidy"),
+        ];
+        assert_eq!(
+            verdict(&results),
+            Err("failed gates: clippy, tidy".to_owned())
+        );
+        assert_eq!(verdict(&[passed("fmt")]), Ok(()));
+    }
+
+    #[test]
+    fn ci_mode_stops_at_the_first_failure() {
+        let root = empty_repo("stop");
+        let results = run_all(&root, Mode::StopAtFirstFailure);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let names: Vec<(&str, bool)> = results.iter().map(|r| (r.name, r.passed)).collect();
+        assert_eq!(names, [("fmt", false)]);
+    }
+
+    #[test]
+    fn evidence_mode_runs_every_gate_in_order() {
+        let root = empty_repo("everything");
+        let results = run_all(&root, Mode::RunEverything);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let names: Vec<&str> = results.iter().map(|r| r.name).collect();
+        let expected: Vec<&str> = GATES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, expected);
+        assert!(!results[0].passed);
+    }
+
+    fn refuse(_root: &Path) -> Result<(), String> {
+        Err("refused".to_owned())
+    }
+
+    #[test]
+    fn a_gate_fails_when_its_check_fails() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(
+            run_one(root, &Check::Internal(refuse)),
+            Err("refused".to_owned())
+        );
+        let failing = Check::Program {
+            program: "cargo",
+            args: &["no-such-subcommand"],
+            env: &[],
+        };
+        let message = run_one(root, &failing).expect_err("an unknown cargo command fails");
+        assert!(
+            message.starts_with("`cargo no-such-subcommand` exited with"),
+            "{message}"
+        );
+        let missing = Check::Program {
+            program: "no-such-program-for-xtask",
+            args: &[],
+            env: &[],
+        };
+        let message = run_one(root, &missing).expect_err("a missing program fails");
+        assert!(
+            message.starts_with("could not start `no-such-program-for-xtask`"),
+            "{message}"
+        );
+        let passing = Check::Program {
+            program: "cargo",
+            args: &["--version"],
+            env: &[],
+        };
+        assert_eq!(run_one(root, &passing), Ok(()));
+    }
+}

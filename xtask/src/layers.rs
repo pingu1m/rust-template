@@ -160,7 +160,9 @@ fn dependencies(root: &Path, crate_name: &str, depth: Depth) -> Result<Vec<Strin
 mod tests {
     use std::path::Path;
 
-    use super::{Depth, check, dependencies, parse, violations};
+    use std::fs;
+
+    use super::{Depth, check, dependencies, parse, violations, workspace_crates};
 
     /// A small policy: two crates share layer 1, so same-layer dependencies can be tested.
     const POLICY: &str =
@@ -214,5 +216,19 @@ mod tests {
     #[test]
     fn a_repository_without_a_policy_fails() {
         assert!(check(Path::new("/nonexistent")).is_err());
+    }
+
+    #[test]
+    fn the_workspace_crates_are_the_folders_with_a_manifest() {
+        let root = std::env::temp_dir().join(format!("xtask-layers-crates-{}", std::process::id()));
+        for dir in ["crates/beta", "crates/alpha", "crates/notes"] {
+            fs::create_dir_all(root.join(dir)).expect("create crate folder");
+        }
+        for manifest in ["crates/beta/Cargo.toml", "crates/alpha/Cargo.toml"] {
+            fs::write(root.join(manifest), "").expect("write manifest");
+        }
+        let crates = workspace_crates(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(crates, Ok(names(&["alpha", "beta"])));
     }
 }

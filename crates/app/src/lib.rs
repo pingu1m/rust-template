@@ -207,6 +207,28 @@ mod tests {
     }
 
     #[test]
+    fn every_handle_error_has_a_stable_message() {
+        let corrupt = domain::ReplayError::UnexpectedEvent {
+            event: domain::Event::Opened {
+                at: CommandId::new(1),
+            },
+        };
+        let messages = [
+            HandleError::Rejected(DomainError::NotOpen).to_string(),
+            HandleError::Corrupt(corrupt).to_string(),
+            HandleError::Store(StoreError::Unavailable("down".to_owned())).to_string(),
+        ];
+        assert_eq!(
+            messages,
+            [
+                "rejected: not-open",
+                "corrupt history: unexpected Opened { at: CommandId(1) }",
+                "store: store unavailable: down",
+            ]
+        );
+    }
+
+    #[test]
     fn every_store_error_has_a_code_and_a_message() {
         let unreadable = domain::UpcastError {
             event_type: "Frozen".to_owned(),

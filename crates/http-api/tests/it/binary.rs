@@ -95,6 +95,9 @@ fn serve_answers_on_ledger_listen_and_stops_cleanly_on_sigterm() {
     let response = get(&address, "/accounts/acct-1");
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains(r#""status":"unopened""#), "{response}");
+    // A server that stopped on its own after the first request refuses or drops this one.
+    let second = get(&address, "/accounts/acct-1");
+    assert!(second.starts_with("HTTP/1.1 200"), "{second}");
     let killed = Command::new("kill")
         .args(["-TERM", &server.id().to_string()])
         .status()

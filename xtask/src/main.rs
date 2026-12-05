@@ -48,26 +48,13 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let command = arguments.first().cloned().unwrap_or_default();
     let rest = arguments.get(1..).unwrap_or_default();
-    let root = workspace_root();
-    let outcome = match command.as_str() {
-        "ci" => gates::verdict(&gates::run_all(&root, gates::Mode::StopAtFirstFailure)),
-        "evidence" => evidence::write(&root),
-        "evidence-bundle" => bundle::write(&root, rest),
-        "skill-eval" => {
-            let workspace = rest.first().map_or_else(|| root.clone(), PathBuf::from);
-            skill_eval::grade(&root, &workspace)
-        }
-        "layers" => layers::check(&root),
-        "tidy" => tidy::check(&root),
-        "spec-evidence" => spec_evidence::check(&root),
-        _ => {
-            let _ignored = write!(io::stdout(), "{HELP}");
-            return if command.is_empty() || command == "--help" {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            };
-        }
+    let Some(outcome) = run(&command, rest, &workspace_root()) else {
+        let _ignored = write!(io::stdout(), "{HELP}");
+        return if command.is_empty() || command == "--help" {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -76,6 +63,26 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Runs one command against the repository at `root`, or returns `None` for an unknown command.
+fn run(command: &str, rest: &[String], root: &Path) -> Option<Result<(), String>> {
+    let outcome = match command {
+        "ci" => gates::verdict(&gates::run_all(root, gates::Mode::StopAtFirstFailure)),
+        "evidence" => evidence::write(root),
+        "evidence-bundle" => bundle::write(root, rest),
+        "skill-eval" => {
+            let workspace = rest
+                .first()
+                .map_or_else(|| root.to_path_buf(), PathBuf::from);
+            skill_eval::grade(root, &workspace)
+        }
+        "layers" => layers::check(root),
+        "tidy" => tidy::check(root),
+        "spec-evidence" => spec_evidence::check(root),
+        _ => return None,
+    };
+    Some(outcome)
 }
 
 /// The workspace root: the parent of this crate's manifest directory.
@@ -87,4 +94,70 @@ fn workspace_root() -> PathBuf {
 /// Prints one progress line to stdout; progress output that fails to print is not an error.
 fn say(line: &str) {
     let _ignored = writeln!(io::stdout(), "{line}");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use super::run;
+
+    /// An empty folder outside any Cargo workspace, where every gate fails fast.
+    fn empty_repo(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("xtask-run-{name}-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("create scratch repo");
+        root
+    }
+
+    #[test]
+    fn ci_stops_at_the_first_failing_gate() {
+        let root = empty_repo("ci");
+        let outcome = run("ci", &[], &root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(outcome, Some(Err("failed gates: fmt".to_owned())));
+    }
+
+    #[test]
+    fn evidence_runs_every_gate_and_writes_the_record() {
+        let root = empty_repo("evidence");
+        let outcome = run("evidence", &[], &root);
+        let record = fs::read_to_string(root.join("target/evidence/evidence.json"));
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let message = outcome
+            .expect("a known command")
+            .expect_err("every gate fails");
+        assert!(
+            message.starts_with("failed gates: fmt, clippy, test,"),
+            "{message}"
+        );
+        let record = record.expect("the evidence file is written");
+        assert!(record.contains("\"name\": \"skill-eval\""), "{record}");
+        assert!(
+            record.trim_end().ends_with("\"result\": \"failed\"\n}"),
+            "{record}"
+        );
+    }
+
+    #[test]
+    fn each_check_command_runs_its_own_check() {
+        let root = empty_repo("checks");
+        let layers = run("layers", &[], &root);
+        let tidy = run("tidy", &[], &root);
+        let spec_evidence = run("spec-evidence", &[], &root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let error = |outcome: Option<Result<(), String>>| {
+            outcome
+                .expect("a known command")
+                .expect_err("an empty repo fails")
+        };
+        assert!(error(layers).starts_with("read layers.toml:"));
+        assert!(error(tidy).starts_with("read "));
+        assert!(error(spec_evidence).starts_with("read "));
+    }
+
+    #[test]
+    fn an_unknown_command_runs_nothing() {
+        assert_eq!(run("no-such-command", &[], Path::new("/nonexistent")), None);
+    }
 }

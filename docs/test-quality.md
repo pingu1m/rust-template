@@ -30,8 +30,9 @@ characterization tests before a refactor) are in [code-quality.md](code-quality.
 - **Missed and timed-out mutants fail the job;** a timeout is not a kill. Unviable mutants (ones
   that don't compile) are reported but don't fail it.
 - **Exclusions carry a reason.** `.cargo/mutants.toml` excludes the Kani harnesses (Kani checks
-  them, the test suite can't) and `evidence::write` (it runs the whole gate; CI checks it by
-  uploading the file). Each exclusion has its reason as a comment, and the file is owner-reviewed.
+  them, the test suite can't). Each exclusion has its reason as a comment, and the file is
+  owner-reviewed. The gate tooling itself has no exclusions: its tests run the gates in an empty
+  scratch folder, where every gate fails in milliseconds.
 - **Equivalent mutants are handled by hand.** cargo-mutants does not detect them. Rewrite the code
   so the mutant is no longer equivalent, or exclude it in `.cargo/mutants.toml` with the reason.
 

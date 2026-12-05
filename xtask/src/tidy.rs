@@ -313,8 +313,9 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        AGENTS_MAX_LINES, check, check_agents_length, check_doc_paths, check_file, doc_paths,
-        is_commented_out_code, is_history_comment,
+        AGENTS_MAX_LINES, ALLOW_ATTRIBUTE, INNER_ALLOW_ATTRIBUTE, MAX_PRODUCTION_LINES,
+        TASK_MARKER, check, check_agents_length, check_doc_paths, check_file, check_required_lines,
+        doc_paths, is_commented_out_code, is_constant_item, is_history_comment,
     };
 
     #[test]
@@ -446,5 +447,106 @@ mod tests {
         );
         assert!(!problems.contains("built.rs"), "{problems}");
         assert!(!problems.contains("notes.txt"), "{problems}");
+    }
+
+    #[test]
+    fn a_file_longer_than_the_limit_before_its_tests_fails() {
+        let at_limit = "fn f() {}\n".repeat(MAX_PRODUCTION_LINES);
+        let over = "fn f() {}\n".repeat(MAX_PRODUCTION_LINES + 1);
+        let long_tests = format!("fn f() {{}}\n#[cfg(test)]\n{over}");
+        assert_eq!(check_file("demo.rs", &at_limit), Vec::<String>::new());
+        assert_eq!(check_file("demo.rs", &long_tests), Vec::<String>::new());
+        let problems = check_file("demo.rs", &format!("{over}#[cfg(test)]\n"));
+        assert_eq!(
+            problems,
+            ["demo.rs: 801 lines before tests (max 800); split it"]
+        );
+    }
+
+    #[test]
+    fn a_lint_exception_needs_a_reason() {
+        let outer = format!("{ALLOW_ATTRIBUTE}dead_code)]\nfn f() {{}}\n");
+        let inner = format!("{INNER_ALLOW_ATTRIBUTE}dead_code)]\n");
+        let explained = format!("{ALLOW_ATTRIBUTE}dead_code, reason = \"kept for the demo\")]\n");
+        for text in [&outer, &inner] {
+            let problems = check_file("demo.rs", text);
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(
+                problems[0].starts_with("demo.rs:1: lint exception without a reason"),
+                "{problems:?}"
+            );
+        }
+        assert_eq!(check_file("demo.rs", &explained), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_to_do_marker_needs_an_issue_number() {
+        let bare = format!("fn f() {{}} // {TASK_MARKER}: later\n");
+        let numbered = format!("fn f() {{}} // {TASK_MARKER}(#12): later\n");
+        let problems = check_file("demo.rs", &bare);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("demo.rs:1: to-do marker without an issue number"));
+        assert_eq!(check_file("demo.rs", &numbered), Vec::<String>::new());
+    }
+
+    #[test]
+    fn constant_items_are_recognised() {
+        for line in [
+            "const LIMIT: usize = 1;",
+            "    pub const LIMIT: usize = 1;",
+            "pub(crate) static NAMES: &[&str] = &[];",
+            "const _: () = ();",
+        ] {
+            assert!(is_constant_item(line), "{line}");
+        }
+        for line in [
+            "pub(crate) const fn helper() {}",
+            "const fn helper() {}",
+            "const lower: u8 = 1;",
+            "let limit = LIMIT;",
+            "pub fn constant() {}",
+        ] {
+            assert!(!is_constant_item(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_constant_needs_a_doc_line_above_its_attributes() {
+        let documented =
+            "/// The limit.\n#[expect(dead_code, reason = \"demo\")]\nconst LIMIT: u8 = 1;\n";
+        assert_eq!(check_file("demo.rs", documented), Vec::<String>::new());
+        for text in [
+            "const LIMIT: u8 = 1;\n",
+            "fn f() {}\n#[expect(dead_code, reason = \"demo\")]\nconst LIMIT: u8 = 1;\n",
+        ] {
+            let problems = check_file("demo.rs", text);
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(
+                problems[0].contains(": constant without a `///` doc line"),
+                "{problems:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_required_line_fails() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-required-{}", std::process::id()));
+        fs::create_dir_all(root.join("crates/domain/src")).expect("create crate");
+        let lib = root.join("crates/domain/src/lib.rs");
+        fs::write(
+            &lib,
+            "//! Core.\n  #![no_std]\n#![deny(clippy::arithmetic_side_effects, clippy::indexing_slicing)]\n",
+        )
+        .expect("write lib.rs");
+        let complete = check_required_lines(&root);
+        fs::write(&lib, "//! Core.\n#![no_std]\n").expect("write lib.rs");
+        let incomplete = check_required_lines(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(complete, Vec::<String>::new());
+        assert_eq!(incomplete.len(), 1, "{incomplete:?}");
+        assert!(
+            incomplete[0].starts_with("crates/domain/src/lib.rs: missing `#![deny("),
+            "{incomplete:?}"
+        );
     }
 }
