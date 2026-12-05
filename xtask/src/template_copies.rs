@@ -434,7 +434,10 @@ mod tests {
 
     #[test]
     fn copier_excludes_exactly_the_formal_model_paths_and_they_exist_here() {
-        let settings = fs::read_to_string(repo_root().join("copier.yml")).expect("copier.yml");
+        // A project made with Copier has no copier.yml and nothing to compare.
+        let Ok(settings) = fs::read_to_string(repo_root().join("copier.yml")) else {
+            return;
+        };
         assert_eq!(formal_model_exclusions(&settings), FORMAL_MODEL_PATHS);
         let always = excluded_paths(&settings);
         for path in TEMPLATE_ONLY_PATHS {
