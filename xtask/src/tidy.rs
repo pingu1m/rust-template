@@ -257,7 +257,11 @@ fn plain_comment(line: &str) -> Option<&str> {
     (!comment.starts_with('/') && !comment.starts_with('!')).then_some(comment)
 }
 
-fn collect_files(dir: &Path, extension: &str, files: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(crate) fn collect_files(
+    dir: &Path,
+    extension: &str,
+    files: &mut Vec<PathBuf>,
+) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     for entry in entries {
         let path = entry

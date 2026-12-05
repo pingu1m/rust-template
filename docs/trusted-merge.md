@@ -1,6 +1,7 @@
 # Trusted merge: most PRs on evidence, few on people
 
-**Status:** the evidence file, the gates and the PR relation declaration are in the template. The
+**Status:** the evidence file, the evidence bundle of every required job, the gates and the PR
+relation declaration are in the template. The
 merge controller, lanes, audits and metrics below are to **build**, in shadow mode first.
 
 ## The goal and its honest limit
@@ -85,7 +86,8 @@ Risk scores allocate attention; they never authorize a merge. Meta's diff risk m
 
 ## The full evidence bundle
 
-The template writes `rust-pr-evidence/v1-lite`. The controller's target schema adds intent, scope,
+The template writes `rust-pr-evidence/v1-lite` for the gate and `rust-pr-evidence-bundle/v1-lite`
+for every required job (see [verification-stack.md](verification-stack.md)). The controller's target schema adds intent, scope,
 obligations and provenance:
 
 ```json

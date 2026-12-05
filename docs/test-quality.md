@@ -1,0 +1,84 @@
+# Test quality
+
+**Status:** every check in the table below is in the template. The open questions at the end are
+not answered yet.
+
+How this template tells a strong test from a weak one when agents write most of the tests, and the
+research behind each choice. Sources are in [sources.md](sources.md#test-quality-see-test-qualitymd).
+The general testing rules (expected values from the spec, behavior through the public interface,
+characterization tests before a refactor) are in [code-quality.md](code-quality.md#tests).
+
+## The rules in short
+
+| Weakness | What catches it here | Strength |
+|---|---|---|
+| An assertion that can't fail (`assert!(true)`, `assert_eq!(x, x)`) | clippy `assertions_on_constants` and `eq_op`, in the gate | Blocks the merge |
+| A mock in a test of the pure core | `domain` is pure, so there is nothing to mock, and the workspace has no mock crate (adding one is a dependency change the owner approves) | Blocks the merge |
+| A test that runs the code but would not notice it breaking | cargo-mutants on the lines a PR changes (`mutants` job) | Blocks the merge |
+| An expected value copied from what the code does today | Expected values come from the spec and the contract scenarios; Kani checks `decide` against a transcription of the spec table; mutation testing | Review, then mutation |
+| A Kani proof that passes because its assumptions rule out every input | `kani::cover!` on both the accepted and the rejected path of every harness; `cargo xtask skill-eval` fails a `#[kani::proof]` harness without one | Blocks the merge |
+| A property whose inputs never reach the edge | Generated command sequences mix every command kind, with amounts from 0 (the `zero-amount` edge) to 999 against balances built from the same range, so overdrafts and exact-balance withdrawals occur | Review |
+| A simulation too weak to see a race | `the_simulation_catches_a_store_that_loses_updates` | Blocks the merge |
+| A spec invariant nothing checks | `cargo xtask spec-evidence`: every invariant names a test, harness or contract that exists | Blocks the merge |
+| Coverage as a target | Not used as a gate | — |
+
+## Mutation testing: cargo-mutants on the diff
+
+- **Scoped to the change.** The `mutants` job runs `cargo mutants --in-diff` on the PR's diff
+  against its base, so only mutants on changed lines run, with nextest and a 120-second timeout per
+  mutant. A few minutes on a small diff ([ci-budget.md](ci-budget.md)).
+- **Missed and timed-out mutants fail the job;** a timeout is not a kill. Unviable mutants (ones
+  that don't compile) are reported but don't fail it.
+- **Exclusions carry a reason.** `.cargo/mutants.toml` excludes the Kani harnesses (Kani checks
+  them, the test suite can't) and `evidence::write` (it runs the whole gate; CI checks it by
+  uploading the file). Each exclusion has its reason as a comment, and the file is owner-reviewed.
+- **Equivalent mutants are handled by hand.** cargo-mutants does not detect them. Rewrite the code
+  so the mutant is no longer equivalent, or exclude it in `.cargo/mutants.toml` with the reason.
+
+## Coverage is not a gate
+
+The largest study of the question (Inozemtseva and Holmes, ICSE 2014: 31,000 suites over five Java
+systems) found only a low to moderate correlation between coverage and fault detection once the
+number of tests is controlled for. Coverage shows what is untested; it says nothing about whether
+the tests that run would notice a fault, which is exactly how an agent's weak tests reach 100%. That
+is why this template gates on mutation of the changed code and not on a coverage number.
+
+## Proofs and properties
+
+- **Kani proves; proptest samples.** The per-command laws are proved for every input
+  (`crates/domain/src/proofs.rs`); sequence laws (replay, retry, conservation, close is final) are
+  sampled by proptest over generated histories. The spec says which is which.
+- **A proof needs a cover.** A Kani harness whose `kani::assume` rules out every input passes
+  without checking anything. `kani::cover!` makes Kani report whether each named path is reachable,
+  so an unreachable path shows up as a failed cover.
+- **Failures replay.** proptest saves the seed of every failure under `proptest-regressions/` and
+  reruns it first; commit those files.
+- **No retries.** The nextest `ci` profile never retries a failed test: a flaky test is a bug to
+  fix (`.config/nextest.toml`).
+
+## What studies say about LLM-written tests
+
+- **Oracles follow the code, not the intent.** Asked for an assertion, GPT-3.5 tracked what the code
+  actually did; on buggy code its accuracy fell by 8–9 points (24 Java projects, arXiv 2410.21136).
+  A test generated from buggy code locks the bug in. Write expected values from the spec first.
+- **Agents mock more.** Across 2,168 TypeScript, JavaScript and Python repositories in 2025, 36% of
+  agent commits that changed tests added mocks, against 26% for other commits (Hora and Robbes, MSR
+  2026; correlational, fault detection not measured).
+- **Agent mocks run, but are not faithful.** On MockBench (165 tasks from Java and Python projects),
+  coding agents produced far more executable mocks than plain LLMs but no better behavior fidelity
+  or interaction-fault detection (preprint, October 2026).
+- **Assertion counts are a weak signal.** In a study of LLM-written Java tests, 92.8–99% showed
+  "assertion roulette" (several unexplained assertions), a style smell that says little about
+  whether a test can fail (arXiv 2410.10628). So the template checks only what is cheap and certain
+  and leaves strength to mutation testing.
+
+None of these studies is on Rust; the lessons are about how models write oracles, not the language.
+
+## Open questions
+
+- Measured diff-scoped cargo-mutants run times and equivalent-mutant rates on a larger Rust
+  codebase.
+- What mutation-score threshold suits agent-written code (this template requires no missed mutants
+  on changed lines, which works while the core is small).
+- Whether late-2026 frontier models still write implementation-following oracles in Rust, and
+  whether instructions in agent config reduce it.

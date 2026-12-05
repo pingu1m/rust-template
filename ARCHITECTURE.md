@@ -26,5 +26,7 @@ proofs), so humans review specifications instead of diffs.
 ## Evidence
 
 `cargo xtask evidence` writes `target/evidence/evidence.json`: the commit and tree, toolchain,
-lockfile, the git ids of the human-owned policy files, and every gate's result. CI uploads it and
-signs it with a GitHub artifact attestation.
+lockfile, the git ids of the human-owned policy files, and every gate's result. In CI, the last job
+runs `cargo xtask evidence-bundle` to merge that file with the results of `kani`, `lean`, `fuzz` and
+`mutants` into `target/evidence/bundle.json`. CI uploads both and signs them with GitHub artifact
+attestations.

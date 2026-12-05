@@ -4,12 +4,17 @@
 //!   anyone says "done".
 //! - `cargo xtask evidence` runs every gate without stopping and writes
 //!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
+//! - `cargo xtask evidence-bundle name=result ...` merges every required CI job's result with the
+//!   gate evidence into `target/evidence/bundle.json`.
 //! - `cargo xtask layers` and `cargo xtask tidy` run the two structural checks on their own.
+//! - `cargo xtask skill-eval [WORKSPACE]` grades a workspace against the `decider-core` skill eval.
 
 mod agent_settings;
+mod bundle;
 mod evidence;
 mod gates;
 mod layers;
+mod skill_eval;
 mod spec_evidence;
 mod tidy;
 
@@ -24,18 +29,29 @@ usage: cargo xtask <command>
 commands:
   ci             run every gate, stop at the first failure
   evidence       run every gate, write target/evidence/evidence.json
+  evidence-bundle NAME=RESULT...
+                 merge CI job results and the gate evidence into target/evidence/bundle.json
   layers         check crate dependencies against xtask/layers.toml
+  skill-eval [WORKSPACE]
+                 check the decider-core eval cases and grade WORKSPACE (default: this repository)
   spec-evidence  check every invariant in specs/ names evidence that exists
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
                  history and commented-out comments, required lines and doc paths
 ";
 
 fn main() -> ExitCode {
-    let command = std::env::args().nth(1).unwrap_or_default();
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let command = arguments.first().cloned().unwrap_or_default();
+    let rest = arguments.get(1..).unwrap_or_default();
     let root = workspace_root();
     let outcome = match command.as_str() {
         "ci" => gates::verdict(&gates::run_all(&root, gates::Mode::StopAtFirstFailure)),
         "evidence" => evidence::write(&root),
+        "evidence-bundle" => bundle::write(&root, rest),
+        "skill-eval" => {
+            let workspace = rest.first().map_or_else(|| root.clone(), PathBuf::from);
+            skill_eval::grade(&root, &workspace)
+        }
         "layers" => layers::check(&root),
         "tidy" => tidy::check(&root),
         "spec-evidence" => spec_evidence::check(&root),

@@ -59,11 +59,20 @@ Report every proof outcome as one of `proved`, `bounded-only`, `counterexample`,
 ## The evidence file
 
 `cargo xtask evidence` writes `target/evidence/evidence.json` (`rust-pr-evidence/v1-lite`): commit,
-tree, dirty flag, toolchain versions, `Cargo.lock` id, the git ids of `contracts/`, `specs/`,
-`xtask/layers.toml`, `deny.toml` and `Cargo.toml`, and every gate's result and time. CI uploads it
-and, on public repositories, signs it with a GitHub artifact attestation. A merge controller checks
-this file rather than trusting a green badge; see [trusted-merge.md](trusted-merge.md) for the full
-schema it grows into.
+tree, dirty flag, toolchain versions, `Cargo.lock` id, the git ids of the policy paths (intent:
+`contracts/`, `specs/`, `verification/`; gates: `xtask/`, `fuzz/`, `clippy.toml`, `_typos.toml`,
+`.config/nextest.toml`, `.cargo/`; agent harness: `.claude/settings.json`; CI:
+`.github/workflows/`; supply chain: `rust-toolchain.toml`, `deny.toml`, `Cargo.toml`), and every
+gate's result and time.
+
+The `gate` job writes only that file. The last CI job, `evidence-bundle`, waits for `gate`, `kani`,
+`lean`, `fuzz` and (on pull requests) `mutants`, and runs `cargo xtask evidence-bundle` to write
+`target/evidence/bundle.json` (`rust-pr-evidence-bundle/v1-lite`): the commit, each required job's
+result, and the gate evidence embedded whole. It passes only when every listed job succeeded. CI
+uploads both files and, on public repositories, signs both with a GitHub artifact attestation. A
+merge controller checks the bundle rather than trusting a green badge; see
+[trusted-merge.md](trusted-merge.md) for the full schema it grows into. `evidence-bundle` is not a
+required check; the five required checks keep their names.
 
 ## Known gaps
 

@@ -1,8 +1,9 @@
 //! `cargo xtask evidence`: run every gate and write a machine-readable record of the result.
 //!
 //! The record binds the results to the exact commit, toolchain, lockfile and human-owned policy
-//! files (contracts, specs, layers, deny) by their git object ids. CI uploads it and signs it with
-//! an artifact attestation; a merge bot checks it instead of trusting a green badge.
+//! files (intent, gate code and configuration, the agent harness, CI and the supply chain) by their
+//! git object ids. CI uploads it and signs it with an artifact attestation; a merge bot checks it
+//! instead of trusting a green badge. `cargo xtask evidence-bundle` adds the other required jobs.
 //! The format is a small subset of the `rust-pr-evidence/v1` schema described in the README.
 
 use std::fmt::Write as _;
@@ -13,11 +14,23 @@ use std::process::Command;
 use crate::gates::{self, GateResult, Mode};
 use crate::say;
 
-/// Policy paths whose exact content the evidence records.
+/// Paths whose exact content the evidence records: intent, the gates and their configuration, the
+/// agent harness, CI and the supply chain.
 const POLICY_PATHS: &[&str] = &[
     "contracts",
     "specs",
+    "verification",
+    "fuzz",
+    "xtask",
     "xtask/layers.toml",
+    "clippy.toml",
+    "_typos.toml",
+    ".config/nextest.toml",
+    ".cargo/config.toml",
+    ".cargo/mutants.toml",
+    ".claude/settings.json",
+    ".github/workflows",
+    "rust-toolchain.toml",
     "deny.toml",
     "Cargo.toml",
 ];
@@ -81,7 +94,7 @@ fn render(root: &Path, results: &[GateResult], verdict: &Result<(), String>) -> 
 }
 
 /// Runs git and returns trimmed stdout, or an empty string when git fails.
-fn git(root: &Path, args: &[&str]) -> String {
+pub(crate) fn git(root: &Path, args: &[&str]) -> String {
     Command::new("git")
         .args(args)
         .current_dir(root)
@@ -101,7 +114,7 @@ fn tool_version(program: &str) -> String {
 }
 
 /// Quotes a string as JSON.
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
     quoted.push('"');
     for character in text.chars() {

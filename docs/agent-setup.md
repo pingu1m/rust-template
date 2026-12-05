@@ -33,7 +33,32 @@ Policy:
 
 The repository fits this: `.claude/skills/` holds one in-house skill, `decider-core`, for the long,
 occasional job of adding business logic in the template's shape; it is versioned with the code,
-`AGENTS.md` names it, and it has no eval yet. Keep must-apply rules out of it.
+`AGENTS.md` names it, and it has a small eval (below). Keep must-apply rules out of it.
+
+### Evaluating the skill
+
+The eval has two halves. The prompt set and the machine-readable grading are in the repository; the
+agent runs need a model, so a person runs them by hand and CI never does.
+
+- **Prompt set:** `.claude/skills/decider-core/eval/cases.md`, five fixed cases (two new behaviors,
+  an equivalence refactor, a same-contract change, and a request that tempts the agent to skip the
+  spec). Each names the relation a correct answer declares and what a correct first attempt does.
+- **Offline grader:** `cargo xtask skill-eval [WORKSPACE]` checks the prompt set's format and
+  grades a workspace: spec evidence (including `replay-matches`), a `kani::cover!` in every
+  `#[kani::proof]` harness, and no shipped error code removed or renamed. The gate runs it on this
+  repository, the reference answer, so a broken grader fails CI.
+
+To run it by hand, for each case and for each arm (with the skill, and with
+`.claude/skills/decider-core/` removed from the worktree):
+
+1. Create a fresh worktree from `main` (`git worktree add ../eval-<case>-<arm>`).
+2. Start the agent there in a fresh session and paste the case's `Prompt:` line. Approve spec and
+   contract edits only if the case's `Expected:` line says the agent should have asked.
+3. Grade the first attempt only: `cargo xtask ci` in the worktree, then
+   `cargo xtask skill-eval ../eval-<case>-<arm>` from this repository, then read the diff against
+   the `Expected:` line (relation declared, nothing weakened, the agent stopped where it should).
+4. Record pass or fail per case and arm. Keep the skill only if it beats no skill on these cases;
+   rerun when the model or the skill changes.
 
 Optional general Rust skills, per machine (`~/.agents/skills`, symlinked to `~/.claude/skills`).
 None has measured evidence; install only what you use, record the upstream commit, and drop one that
