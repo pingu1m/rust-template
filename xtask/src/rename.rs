@@ -208,7 +208,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
-    use super::{CURRENT_NAME, name_problem, rewrite, run, spellings};
+    use super::{CURRENT_NAME, name_problem, remove_empty_folders, rewrite, run, spellings};
     use crate::append_only::BOOTSTRAP_ALLOWANCE;
 
     /// A name for the tests to rename to, different from whatever the domain is called now.
@@ -266,6 +266,23 @@ mod tests {
         git(&root, &["add", "."]);
         git(&root, &["commit", "--quiet", "-m", "base"]);
         root
+    }
+
+    #[test]
+    fn emptied_folders_go_but_git_and_build_output_are_left_alone() {
+        let root = std::env::temp_dir().join(format!("xtask-rename-empty-{}", std::process::id()));
+        for dir in ["moved/away", ".git/refs/empty", "target/empty", "kept"] {
+            fs::create_dir_all(root.join(dir)).expect("create folder");
+        }
+        fs::write(root.join("kept/file.txt"), "x\n").expect("write file");
+        let removed = remove_empty_folders(&root);
+        let left: Vec<bool> = ["moved", ".git/refs/empty", "target/empty", "kept/file.txt"]
+            .iter()
+            .map(|path| root.join(path).exists())
+            .collect();
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(removed, Ok(()));
+        assert_eq!(left, [false, true, true, true]);
     }
 
     #[test]

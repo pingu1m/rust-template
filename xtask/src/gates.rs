@@ -40,6 +40,8 @@ enum Check {
     },
     /// One of the checks implemented in this crate.
     Internal(fn(&Path) -> Result<(), String>),
+    /// The migration linter, run on every migration when the program is installed.
+    MigrationLint { program: &'static str },
 }
 
 /// Every gate, in the order CI runs them; local runs and CI share this one list.
@@ -117,7 +119,7 @@ const GATES: &[(&str, Check)] = &[
             env: &[],
         },
     ),
-    ("squawk", Check::Internal(lint_migrations)),
+    ("squawk", Check::MigrationLint { program: SQUAWK }),
     ("replay-check", Check::Internal(replay_check)),
     ("layers", Check::Internal(layers::check)),
     ("tidy", Check::Internal(tidy::check)),
@@ -166,13 +168,13 @@ pub(crate) fn verdict(results: &[GateResult]) -> Result<(), String> {
     }
 }
 
-/// Lints every migration with squawk when it is installed; says so plainly when it isn't.
+/// Lints every migration with `squawk` when it is installed; says so plainly when it isn't.
 ///
 /// # Errors
 ///
 /// Returns an error when squawk finds a problem or can't read the migrations.
-fn lint_migrations(root: &Path) -> Result<(), String> {
-    let installed = Command::new(SQUAWK)
+fn lint_migrations(root: &Path, squawk: &str) -> Result<(), String> {
+    let installed = Command::new(squawk)
         .arg("--version")
         .output()
         .is_ok_and(|output| output.status.success());
@@ -194,7 +196,7 @@ fn lint_migrations(root: &Path) -> Result<(), String> {
     // sqlx runs each migration in its own transaction, so squawk may assume one.
     let mut arguments = vec!["--assume-in-transaction".to_owned()];
     arguments.extend(migrations);
-    run_program(root, SQUAWK, &arguments, &[])
+    run_program(root, squawk, &arguments, &[])
 }
 
 /// Runs `replay-check` on the contract scenarios and the event corpus of every spec that is not
@@ -265,6 +267,7 @@ pub(crate) fn replay_check_paths(root: &Path) -> Result<Vec<String>, String> {
 fn run_one(root: &Path, check: &Check) -> Result<(), String> {
     match check {
         Check::Internal(function) => function(root),
+        Check::MigrationLint { program } => lint_migrations(root, program),
         Check::Program { program, args, env } => {
             let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
             run_program(root, program, &args, env)
@@ -299,7 +302,9 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{Check, GATES, GateResult, Mode, replay_check_paths, run_all, run_one, verdict};
+    use super::{
+        Check, GATES, GateResult, Mode, replay_check, replay_check_paths, run_all, run_one, verdict,
+    };
 
     /// An empty folder outside any Cargo workspace, where every gate fails fast.
     fn empty_repo(name: &str) -> PathBuf {
@@ -395,8 +400,50 @@ mod tests {
         fs::create_dir_all(root.join("specs")).expect("create specs");
         fs::write(root.join("specs/planned.md"), "- **Status:** draft\n").expect("write spec");
         let found = replay_check_paths(&root);
+        let gate = replay_check(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         assert!(found.is_err(), "{found:?}");
+        assert_eq!(gate, Err(found.expect_err("nothing to check")));
+    }
+
+    #[test]
+    fn squawk_lints_every_migration_and_is_skipped_only_when_missing() {
+        let root = empty_repo("squawk");
+        fs::create_dir_all(root.join("migrations")).expect("create migrations");
+        fs::write(root.join("migrations/0001_a.sql"), "SELECT 1;\n").expect("write");
+        fs::write(root.join("migrations/notes.txt"), "not SQL\n").expect("write");
+        let linter = root.join("fake-squawk");
+        let script = "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\n\
+                      echo \"$@\" > \"$(dirname \"$0\")/arguments\"\n\
+                      case \"$*\" in *notes.txt*) exit 1 ;; *0001_a.sql*) exit 0 ;; esac\nexit 1\n";
+        fs::write(&linter, script).expect("write fake squawk");
+        let made_executable = std::process::Command::new("chmod")
+            .args(["+x", &linter.display().to_string()])
+            .status()
+            .is_ok_and(|status| status.success());
+        let linter: &'static str = Box::leak(linter.display().to_string().into_boxed_str());
+        let lint = |program: &'static str| run_one(&root, &Check::MigrationLint { program });
+        let passing = lint(linter);
+        let arguments = fs::read_to_string(root.join("arguments")).unwrap_or_default();
+        fs::write(root.join("migrations/0002_b.sql"), "DROP TABLE x;\n").expect("write");
+        fs::write(
+            root.join("fake-squawk"),
+            "#!/bin/sh\n[ \"$1\" = --version ] && exit 0\nexit 1\n",
+        )
+        .expect("write failing squawk");
+        let failing = lint(linter);
+        let missing = lint("no-such-squawk-for-xtask");
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert!(made_executable);
+        assert_eq!(passing, Ok(()));
+        assert!(
+            arguments.starts_with("--assume-in-transaction "),
+            "{arguments}"
+        );
+        assert!(arguments.contains("0001_a.sql"), "{arguments}");
+        assert!(!arguments.contains("notes.txt"), "{arguments}");
+        assert!(failing.is_err(), "{failing:?}");
+        assert_eq!(missing, Ok(()));
     }
 
     fn refuse(_root: &Path) -> Result<(), String> {

@@ -112,7 +112,7 @@ mod tests {
     use std::path::Path;
     use std::process::Command;
 
-    use super::{BOOTSTRAP_ALLOWANCE, check, grew_at_the_end, is_history};
+    use super::{BOOTSTRAP_ALLOWANCE, bootstrap_allowance, check, grew_at_the_end, is_history};
 
     #[test]
     fn a_growing_file_may_only_gain_entries_at_its_end() {
@@ -170,6 +170,23 @@ mod tests {
         for (problem, start) in problems.iter().zip(expected) {
             assert!(problem.starts_with(start), "{problems:?}");
         }
+    }
+
+    #[test]
+    fn the_allowance_skips_comments_and_blank_lines() {
+        let root =
+            std::env::temp_dir().join(format!("xtask-append-allowance-{}", std::process::id()));
+        fs::create_dir_all(root.join(".github")).expect("create .github");
+        let without_file = bootstrap_allowance(&root);
+        fs::write(
+            root.join(BOOTSTRAP_ALLOWANCE),
+            "# owner-approved\n\n  migrations/0001.sql  \n",
+        )
+        .expect("write allowance");
+        let listed = bootstrap_allowance(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(without_file, Vec::<String>::new());
+        assert_eq!(listed, ["migrations/0001.sql"]);
     }
 
     #[test]

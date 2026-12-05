@@ -196,6 +196,15 @@ mod tests {
     }
 
     #[test]
+    fn rename_is_a_command_that_needs_a_name() {
+        let outcome = run("rename", &[], Path::new("/nonexistent"));
+        assert_eq!(
+            outcome,
+            Some(Err("usage: cargo xtask rename NAME".to_owned()))
+        );
+    }
+
+    #[test]
     fn an_unknown_command_runs_nothing() {
         assert_eq!(run("no-such-command", &[], Path::new("/nonexistent")), None);
     }
