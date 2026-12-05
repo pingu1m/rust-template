@@ -48,6 +48,24 @@ industry figures are self-reported or observational, so treat them as directiona
 - **Scott Wlaschin, Domain Modeling Made Functional;** Alexis King, "Parse, don't validate";
   the decider pattern (Jérémie Chassaing).
 
+## Event sourcing (see functional-patterns.md)
+
+- **The decider** (Chassaing, 2021): decide, evolve, initial state, terminal; optimistic append
+  with an expected version; snapshots as an optimisation for long streams. https://thinkbeforecoding.com/post/2021/12/17/functional-event-sourcing-decider
+- **Overeem, Spoor, Jansen, Brinkkemper**, "An Empirical Characterization of Event Sourced Systems
+  and Their Schema Evolution — Lessons from Industry", JSS 178 (2021): 19 systems, 25 engineers,
+  five challenges. https://arxiv.org/abs/2104.01146
+
+## Test quality (see test-quality.md)
+
+- **cargo-mutants in-diff:** https://mutants.rs/in-diff.html
+- **Inozemtseva and Holmes, ICSE 2014:** coverage is not strongly correlated with suite
+  effectiveness once size is controlled (31,000 suites, five Java systems). https://cs.ubc.ca/~rtholmes/papers/icse_2014_inozemtseva.pdf
+- **Hora and Robbes, MSR 2026:** agents add mocks in 36% of test-changing commits against 26%. https://arxiv.org/abs/2602.00409
+- **MockBench** (preprint, Oct 2026): agent mocks are executable but not more faithful. https://arxiv.org/pdf/2610.14629
+- **LLM oracles follow the implementation** (GPT-3.5, 24 Java projects): https://arxiv.org/html/2410.21136v1
+- **Test smells in LLM-written tests** (assertion roulette in 92.8–99%): https://arxiv.org/html/2410.10628v2
+
 ## CI and supply chain
 
 - **Kani solver tuning:** https://model-checking.github.io/kani-verifier-blog/2023/08/03/turbocharging-rust-code-verification.html

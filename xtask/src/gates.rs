@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-use crate::{layers, say, spec_evidence, tidy};
+use crate::{layers, say, skill_eval, spec_evidence, tidy};
 
 /// Whether to stop at the first failing gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,6 +113,7 @@ const GATES: &[(&str, Check)] = &[
     ("layers", Check::Internal(layers::check)),
     ("tidy", Check::Internal(tidy::check)),
     ("spec-evidence", Check::Internal(spec_evidence::check)),
+    ("skill-eval", Check::Internal(skill_eval::check)),
 ];
 
 /// Runs the gates and returns the result of every gate that ran.

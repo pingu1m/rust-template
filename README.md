@@ -3,7 +3,10 @@
 A starting point for Rust projects where most code is written by AI agents and most changes should
 merge on machine-checked evidence instead of a human reading the diff.
 
-It is a small, working workspace (an example ledger) that already has the whole setup:
+It is a small, working workspace (an example ledger) that already has the whole setup. It has two
+siblings with the same spec, contract scenarios and evidence idea:
+[`pingu1m/python-template`](https://github.com/pingu1m/python-template) and
+[`pingu1m/typescript-frontend-template`](https://github.com/pingu1m/typescript-frontend-template).
 
 - **A pure functional core** (`crates/domain`): `decide` and `evolve`, no I/O, total functions,
   wrong states unrepresentable, stable error codes.
@@ -14,19 +17,34 @@ It is a small, working workspace (an example ledger) that already has the whole 
 - **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs with
   `kani::cover!` against vacuous proofs, diff-scoped mutation testing.
 - **One gate:** `cargo xtask ci` runs fmt, clippy (`-D warnings`, pedantic + agent guardrails),
-  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, layer rules, tidy rules and
-  spec evidence (every invariant names a test, proof or contract that exists). CI also runs Kani,
+  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, layer rules, tidy rules, spec
+  evidence (every invariant names a test, proof or contract that exists) and the offline half of
+  the `decider-core` skill eval. CI also runs Kani,
   the Lean model with its differential test, a fuzz run, diff-scoped mutation testing and, when the
   core changes, the experimental Aeneas job.
 - **An evidence file:** `cargo xtask evidence` writes `target/evidence/evidence.json`, binding gate
-  results to the commit, toolchain, lockfile and policy files; CI signs it with an artifact
-  attestation.
+  results to the commit, toolchain, lockfile and policy files. The last CI job merges it with the
+  results of every required job into `target/evidence/bundle.json`; CI signs both with artifact
+  attestations.
 - **Agent setup:** `AGENTS.md` (short index), `CLAUDE.md` (imports it), `.claude/settings.json`
   (permissions plus hooks: check after every edit, clippy and tests before stopping; edits to
   contracts, specs and gate config ask the owner first, and edits to the toolchain, supply-chain
   and CI files are denied).
 - **Supply chain:** crates.io only, licence allow-list, advisories, a 3-day publish-age cooldown ready to enable (commented in `.cargo/config.toml` until the pinned Cargo supports it),
   `--locked` everywhere.
+
+## Which template?
+
+| You are building | Start from |
+|---|---|
+| A backend or library where proofs pay off: money, permissions, protocols, anything where a wrong answer is expensive | **rust-template** (this one): Kani proofs, a Lean model and Aeneas on top of properties and mutation testing |
+| A backend or library in Python, or a team that works in Python | [python-template](https://github.com/pingu1m/python-template): Hypothesis, CrossHair, mutmut and a Lean oracle |
+| A browser frontend | [typescript-frontend-template](https://github.com/pingu1m/typescript-frontend-template): the same decider core in TypeScript, XState flows, Playwright and axe, Stryker |
+| A backend plus a frontend | Two repositories, one backend template and the frontend template. Keep the `contracts/` scenarios the same in both, so both sides are checked against one set of approved examples |
+
+All three are event-sourced, keep a pure core behind a thin shell, and put the spec and contracts
+under human ownership. None of them is a deployable service yet (see the lifecycle map in
+[`docs/README.md`](docs/README.md)).
 
 ## The engineering manual
 
@@ -38,6 +56,10 @@ configure, the CI budget, delivery metrics
 simulation), agent setup, and the research behind it.
 
 ## Use it for a new project
+
+New to the repository? Start with [`docs/onboarding.md`](docs/onboarding.md). The full checklist,
+including every file that encodes the example ledger, is in
+[`docs/repository-setup.md`](docs/repository-setup.md#starting-a-new-project).
 
 1. On GitHub, **Use this template → Create a new repository**, then clone it.
 2. Set `repository` in `Cargo.toml` and the owner in `.github/CODEOWNERS` and `specs/`.
@@ -68,6 +90,7 @@ cargo xtask layers      # dependency direction and core purity
 cargo xtask tidy        # file size, lint-exception reasons, to-do markers, constant docs,
                         # history and commented-out comments, required lines, doc paths
 cargo xtask spec-evidence   # every invariant in specs/ names evidence that exists
+cargo xtask skill-eval  # decider-core eval: check the cases, grade this repository
 cargo kani -p domain    # prove the core's obligations
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```

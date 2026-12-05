@@ -133,6 +133,31 @@ The research behind this template recommends these too; add them when a project 
   shaped for.
 - **Persistent data structures** for cheap branching. These are relevant to agent search, not to
   this ledger.
+- **Snapshots**, only when a stream gets long. Chassaing calls reloading every event "perfectly
+  reasonable for short streams" (under about 100 events). A snapshot is state at a version, and
+  it goes stale whenever the state's shape changes, so it needs a version and an upcast too.
+- **Upcasting** when an event's shape changes: keep stored events immutable and convert old
+  versions as they are read. In Rust that is a versioned wire enum per event (`EventV1`,
+  `EventV2`) with a total `From<EventV1> for EventV2`, decoded at the store boundary in the shell,
+  so `evolve` only ever sees the current `Event`. The in-memory store keeps `Event` values and
+  never serializes them, so the ledger needs neither yet.
+
+## Event-sourcing pitfalls reported from production
+
+The best evidence is a grounded-theory study of 19 event-sourced systems and 25 engineers (Overeem
+et al., *Journal of Systems and Software*, 2021). The lessons are about the pattern, not the
+language. Its five challenges, and where this template stands:
+
+| Reported challenge | Here |
+|---|---|
+| Evolving events (12 engineers use upcasters; loading slows as upcasters stack up, and a store of many schemas is harder to analyse; rewriting events in place breaks immutability) | not needed yet; when it is, upcast on read as above and give each upcaster a property test that replays a corpus of old events through the upcaster and `replay` and compares the result with the state the old code produced |
+| Rebuilding projections is slow (10 engineers) | no projection yet; when one is added, make it a separate fold with its own stored position, so it can be rebuilt alone, and make each projection independent for the same reason |
+| Steep learning curve | the `decider-core` skill and this page |
+| Lack of mature tooling | the core needs none: the store is the `EventStore` trait |
+| Personal data in an immutable log | out of scope; the study's systems anonymise and rewrite events, or keep personal data in a separate store |
+
+Practitioner reports (opinion, not measurement) add: projections must tolerate the same event
+twice, and snapshots must be regenerated when the aggregate's shape changes.
 
 ## Two things that are not FP techniques but make the FP pay off
 

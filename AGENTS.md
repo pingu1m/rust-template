@@ -10,7 +10,7 @@ point. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the codemap and
 ```bash
 cargo xtask ci          # every gate CI runs; must pass before you say "done"
 cargo xtask evidence    # the same gates, plus target/evidence/evidence.json
-cargo xtask --help      # the single checks: layers, tidy
+cargo xtask --help      # the single checks: layers, tidy, spec-evidence, skill-eval
 ```
 
 Run the full gate once per feature or milestone, not after every edit.
@@ -33,6 +33,7 @@ Use `rustc --explain <code>` for an unfamiliar error.
 | change a ledger rule | it's a spec change: update `specs/`, `contracts/`, the Lean model in `verification/lean-model/` and, if installed, rerun `verification/aeneas/extract.sh` (all owner-approved) |
 | change `crates/cli`'s parser | `cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60` |
 | add a crate | add it to `xtask/layers.toml` and the codemap in `ARCHITECTURE.md`; then `cargo xtask layers` |
+| change the `decider-core` skill or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |
 | change public docs | `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` |
 
