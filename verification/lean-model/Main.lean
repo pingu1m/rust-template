@@ -4,8 +4,8 @@ import LedgerModel.Model
 # The oracle
 
 Reads commands on stdin, one per line, in the format of `contracts/ledger/*.scenario`
-(`<id> open | deposit N | withdraw N | close`), and prints each outcome the way the Rust contract
-runner spells it: `opened`, `deposited N`, `withdrew N`, `closed`, `no-op` or `error <code>`. A line
+(`<id> open | deposit N | withdraw N | close`), and prints each outcome the way both implementations
+spell it: `opened`, `deposited N`, `withdrew N`, `closed`, `no-op` or `error <code>`. A line
 `reset` starts a fresh account; any other line prints `invalid`.
 -/
 

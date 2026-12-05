@@ -9,3 +9,4 @@ import LedgerModel.Proofs
 #print axioms Ledger.closed_is_final
 #print axioms Ledger.applied_command_is_no_op
 #print axioms Ledger.zero_amount_is_rejected
+#print axioms Ledger.decide_matches_the_spec

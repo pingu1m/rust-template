@@ -4,8 +4,9 @@ import LedgerModel.Model
 # Proofs about the reference model
 
 Each theorem is a law from `specs/ledger.md`, proved for every input by Lean's kernel. These are
-facts about the model; the Rust implementation is tied to the model by differential testing
-(`crates/domain/tests/it/lean_oracle.rs`), which is evidence, not proof.
+facts about the model; the implementation is tied to the model by differential testing
+(`crates/domain/tests/it/lean_oracle.rs` in the Rust template, `tests/core/test_lean_oracle.py` in
+the Python template), which is evidence, not proof.
 -/
 
 namespace Ledger
@@ -101,5 +102,35 @@ theorem zero_amount_is_rejected (status : Status) (id : Nat) (event : Event) :
     decide status ⟨id, .deposit 0⟩ ≠ .accepted event ∧
       decide status ⟨id, .withdraw 0⟩ ≠ .accepted event := by
   cases status <;> simp [decide]
+
+/-- The contract table of `specs/ledger.md`, written row by row from the spec and deliberately not
+from `decide`: a command is accepted exactly when its "Allowed when" column holds, and otherwise
+rejected with the code from its "Rejected with" column that applies, the account's state first, then
+the amount. The balance cap is the spec's `2^64 - 1`, not `maxAmount`. -/
+def contractTable (status : Status) (command : Command) : Outcome :=
+  match command.kind, status with
+  | .openAccount, .unopened => .accepted (.opened command.id)
+  | .openAccount, .opened _ => .rejected "already-open"
+  | .openAccount, .closed => .rejected "account-closed"
+  | _, .unopened => .rejected "not-open"
+  | _, .closed => .rejected "account-closed"
+  | .deposit n, .opened balance =>
+    if 0 < n ∧ balance + n ≤ 2 ^ 64 - 1 then .accepted (.deposited command.id n)
+    else if n = 0 then .rejected "zero-amount"
+    else .rejected "balance-overflow"
+  | .withdraw n, .opened balance =>
+    if 0 < n ∧ n ≤ balance then .accepted (.withdrew command.id n)
+    else if n = 0 then .rejected "zero-amount"
+    else .rejected "insufficient-funds"
+  | .close, .opened balance =>
+    if balance = 0 then .accepted (.closed command.id) else .rejected "non-zero-balance"
+
+/-- `decide-matches-spec`: for every status and every command, the rules give exactly the outcome
+of the contract table, each acceptance and each rejection code included. -/
+theorem decide_matches_the_spec (status : Status) (command : Command) :
+    decide status command = contractTable status command := by
+  rcases command with ⟨id, kind⟩
+  cases status <;> cases kind <;> simp only [decide, contractTable, maxAmount, gt_iff_lt]
+  all_goals (repeat' split) <;> first | rfl | (exfalso; omega)
 
 end Ledger
