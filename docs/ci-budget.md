@@ -93,6 +93,9 @@ Google, Meta, Uber, BMW, GitHub and Shopify all run three stages (study, self-re
 | Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` runs on `pull_request` only |
 | Full post-merge run | Catches what selection missed; a failure triggers a revert | `push` to main reruns `ci`; Aeneas (advisory) runs weekly and when the core changes; the "last fully verified" marker above gates deploy |
 
+`ci.yml` cancels a superseded run on a PR branch, but never on `main`: every merge gets its own
+post-merge run, so a failure points at one merge and bisection has a finished run on each side.
+
 ### Levers, in order of size
 
 - **Test selection** is the biggest lever once the suite is big (the Meta figures above). It is
