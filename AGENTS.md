@@ -163,6 +163,8 @@ not allowed (use an enum that names both cases).
 - `deny.toml`, `rust-toolchain.toml`, `.cargo/config.toml`, `xtask/layers.toml`, `.github/`.
 - Merging PRs and changing repository settings (`gh pr merge`, `gh repo edit` are denied).
 - Never weaken a gate, a property, a contract or a proof to make a change pass.
+- Never edit shipped code, a reference rule (the Kani reference, the Lean model) or an assumption
+  just to make a proof pass; say in the PR which inputs now behave differently.
 
 ## Git
 

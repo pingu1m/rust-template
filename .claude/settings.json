@@ -42,6 +42,8 @@
       "Write(./.claude/**)",
       "Edit(./verification/**)",
       "Write(./verification/**)",
+      "Edit(./crates/domain/src/proofs.rs)",
+      "Write(./crates/domain/src/proofs.rs)",
       "Edit(./AGENTS.md)",
       "Write(./AGENTS.md)",
       "Edit(./CLAUDE.md)",

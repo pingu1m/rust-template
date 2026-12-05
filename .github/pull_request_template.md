@@ -15,6 +15,9 @@ Human reviewer: <!-- someone other than the launcher; "none" only in lanes A–C
 - [ ] **bug fix**: unchanged outside the defect; a failing test was added first
 - [ ] **new behavior**: changes `specs/` and `contracts/` (owner review required)
 
+Code changed to make a proof or check pass? Which inputs behave differently:
+<!-- "no", or the inputs whose outcome changed -->
+
 ## Evidence
 
 - [ ] `cargo xtask ci` passes locally

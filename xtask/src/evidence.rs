@@ -20,6 +20,7 @@ const POLICY_PATHS: &[&str] = &[
     "contracts",
     "specs",
     "verification",
+    "crates/domain/src/proofs.rs",
     "fuzz",
     "xtask",
     "xtask/layers.toml",

@@ -5,13 +5,20 @@
 //! identical outcomes, line by line. It ties the Rust code to the proved model by testing, not by
 //! proof (the Cedar pattern).
 //!
+//! A second test feeds every human-approved scenario in `contracts/ledger/*.scenario` to the
+//! oracle and requires the scenario's expected outcomes, so the model is checked against the
+//! approved examples and not only against the Rust code: if both shared a misreading of the spec,
+//! the differential test would agree with itself.
+//!
 //! Ignored by default because it needs the oracle built: `cd verification/lean-model && lake build`,
 //! then `cargo nextest run -p domain --run-ignored only lean_oracle`. CI's `lean` job does both.
 
+use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command as Process, Stdio};
 
+use crate::contracts::{scenario_files, scenario_lines};
 use domain::{Account, Amount, Command, CommandId, CommandKind, decide, describe, evolve};
 
 /// How many sequences, and commands per sequence, to compare.
@@ -78,6 +85,30 @@ fn oracle_path() -> PathBuf {
     )
 }
 
+/// Runs the compiled Lean oracle on `input` and returns its output lines.
+fn run_oracle(input: &str) -> Vec<String> {
+    let mut oracle = Process::new(oracle_path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the Lean oracle is built (see this file's docs)");
+    // Write from another thread: writing everything before reading would deadlock once both
+    // pipe buffers fill.
+    let mut stdin = oracle.stdin.take().expect("stdin is piped");
+    let to_write = input.to_owned();
+    let writer = std::thread::spawn(move || stdin.write_all(to_write.as_bytes()));
+    let output = oracle.wait_with_output().expect("the oracle finishes");
+    writer
+        .join()
+        .expect("the writer thread finishes")
+        .expect("the oracle reads its input");
+    String::from_utf8(output.stdout)
+        .expect("the oracle prints UTF-8")
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
 #[ignore = "needs the Lean oracle built; run by CI's lean job"]
 fn rust_core_agrees_with_the_lean_model() {
@@ -98,23 +129,7 @@ fn rust_core_agrees_with_the_lean_model() {
             }
         }
     }
-    let mut oracle = Process::new(oracle_path())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("the Lean oracle is built (see this file's docs)");
-    // Write from another thread: writing everything before reading would deadlock once both
-    // pipe buffers fill.
-    let mut stdin = oracle.stdin.take().expect("stdin is piped");
-    let to_write = input.clone();
-    let writer = std::thread::spawn(move || stdin.write_all(to_write.as_bytes()));
-    let output = oracle.wait_with_output().expect("the oracle finishes");
-    writer
-        .join()
-        .expect("the writer thread finishes")
-        .expect("the oracle reads its input");
-    let actual = String::from_utf8(output.stdout).expect("the oracle prints UTF-8");
-    let actual: Vec<&str> = actual.lines().collect();
+    let actual = run_oracle(&input);
     assert_eq!(
         actual.len(),
         expected.len(),
@@ -127,5 +142,36 @@ fn rust_core_agrees_with_the_lean_model() {
             "command {index} `{}`: Rust and Lean disagree",
             commands[index]
         );
+    }
+}
+
+#[test]
+#[ignore = "needs the Lean oracle built; run by CI's lean job"]
+fn lean_model_meets_every_scenario() {
+    for path in scenario_files() {
+        let text = fs::read_to_string(&path).expect("scenario file is readable");
+        let lines = scenario_lines(&text);
+        let mut input = String::new();
+        for line in &lines {
+            input.push_str(line.command);
+            input.push('\n');
+        }
+        let actual = run_oracle(&input);
+        assert_eq!(
+            actual.len(),
+            lines.len(),
+            "{}: the oracle answers every command",
+            path.display()
+        );
+        for (line, lean) in lines.iter().zip(&actual) {
+            assert_eq!(
+                lean,
+                line.expected,
+                "{}:{}: the Lean model answers `{}` with `{lean}`",
+                path.display(),
+                line.number,
+                line.command
+            );
+        }
     }
 }

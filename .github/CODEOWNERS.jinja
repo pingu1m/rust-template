@@ -24,6 +24,8 @@
 /clippy.toml           @{{ owner }}
 /crates/*/Cargo.toml   @{{ owner }}
 /verification/          @{{ owner }}
+# What the Kani proofs are checked against: the reference `expected` and the harness assumptions.
+/crates/domain/src/proofs.rs   @{{ owner }}
 /fuzz/                  @{{ owner }}
 # Stored history and the API contract: an edit here rewrites the past or breaks clients.
 /migrations/                       @{{ owner }}
