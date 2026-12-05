@@ -3,7 +3,8 @@
 //! Claude Code checks `Edit` and `Write` separately, so a path denied only for `Edit` can still be
 //! overwritten whole. These tests keep the two lists in step, every no-go path in `AGENTS.md`
 //! behind both, and every lane-D path in `docs/trusted-merge.md` behind CODEOWNERS and an `ask` or
-//! `deny` entry for both tools.
+//! `deny` entry for both tools. A project made with Copier doesn't have the template-only paths
+//! (`copier.yml`), so its CODEOWNERS doesn't name them.
 
 #[cfg(test)]
 mod tests {
@@ -109,9 +110,13 @@ mod tests {
         guards.extend(permission_list(&settings, "deny"));
         let codeowners = read(".github/CODEOWNERS");
         let paths = lane_d_paths(&read("docs/trusted-merge.md"));
+        let left_in_the_template = crate::template_copies::paths_left_in_the_template(&repo_root());
         assert!(paths.contains(&".mcp.json".to_owned()), "{paths:?}");
         for path in paths {
-            assert!(owned(&codeowners, &path), "CODEOWNERS lacks {path}");
+            assert!(
+                owned(&codeowners, &path) || left_in_the_template.contains(&path.as_str()),
+                "CODEOWNERS lacks {path}"
+            );
             for tool in ["Edit", "Write"] {
                 assert!(
                     guarded(&guards, tool, &path),

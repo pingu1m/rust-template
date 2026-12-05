@@ -12,9 +12,9 @@
 //!   [`is_commented_out_code`]). AI tools copy defective commented-out code into new code (FSE 2026,
 //!   "Comment Traps"); deleted code lives in git history.
 //! - Every backticked repository path in `AGENTS.md`, `docs/` and `plans/` exists (see
-//!   [`doc_paths`]), so a rename can't leave the docs pointing at nothing. In a project generated
-//!   without the formal model, the docs may name its paths, which then point at the template
-//!   ([`template_copies::FORMAL_MODEL_PATHS`]).
+//!   [`doc_paths`]), so a rename can't leave the docs pointing at nothing. In a project made with
+//!   Copier, the docs may name the paths it left in the template (the template-only paths, and the
+//!   formal-model paths when it answered false; [`template_copies::paths_left_in_the_template`]).
 //! - `AGENTS.md` stays at most [`AGENTS_MAX_LINES`] lines: rules an agent wouldn't infer, not a tour.
 //! - No tracked or new text file holds a zero-width or bidirectional control character (see
 //!   [`crate::hidden_chars`]).
@@ -149,11 +149,7 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
             collect_files(&root.join(dir), "md", &mut docs)?;
         }
     }
-    let template_only = if template_copies::has_no_formal_model(root) {
-        template_copies::FORMAL_MODEL_PATHS
-    } else {
-        &[]
-    };
+    let template_only = template_copies::paths_left_in_the_template(root);
     let mut problems = Vec::new();
     for doc in &docs {
         let text = fs::read_to_string(doc).map_err(|e| format!("read {}: {e}", doc.display()))?;
@@ -400,14 +396,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_project_without_the_formal_model_may_name_its_paths() {
+    fn a_generated_project_may_name_the_paths_it_left_in_the_template() {
         let root = std::env::temp_dir().join(format!("xtask-tidy-formal-{}", std::process::id()));
         fs::create_dir_all(root.join("verification")).expect("create verification");
         fs::create_dir_all(root.join("crates")).expect("create crates");
+        fs::create_dir_all(root.join(".github")).expect("create .github");
         fs::write(
             root.join("AGENTS.md"),
             "`verification/lean-model/` `verification/spec-mutants.sh` `verification/gone.md` \
-             `crates/domain/tests/it/lean_oracle.rs`\n",
+             `crates/domain/tests/it/lean_oracle.rs` `.github/workflows/generated-project.yml`\n",
         )
         .expect("write AGENTS.md");
         let without_answers = check_doc_paths(&root);
@@ -416,7 +413,7 @@ mod tests {
         fs::write(root.join(".copier-answers.yml"), "formal_model: false\n").expect("write");
         let without_model = check_doc_paths(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
-        assert_eq!(without_answers.expect("readable docs").len(), 4);
+        assert_eq!(without_answers.expect("readable docs").len(), 5);
         assert_eq!(with_model.expect("readable docs").len(), 4);
         let without_model = without_model.expect("readable docs");
         assert_eq!(without_model.len(), 1, "{without_model:?}");

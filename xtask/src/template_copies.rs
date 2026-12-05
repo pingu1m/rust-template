@@ -51,6 +51,10 @@ const OTHER_TEMPLATES: &[&str] = &["README.md.jinja", "{{_copier_conf.answers_fi
 const TEMPLATE_ANSWERS: &[(&str, &str)] =
     &[("owner", "pingu1m"), ("project_name", "rust-template")];
 
+/// The paths no project gets: `copier.yml` excludes them always (tested), and in a project the docs
+/// may name them, because they point at the template.
+const TEMPLATE_ONLY_PATHS: &[&str] = &["copier.yml", ".github/workflows/generated-project.yml"];
+
 /// The paths a project generated with `formal_model` false doesn't get: the Lean model and
 /// Aeneas. `copier.yml` excludes exactly these (tested), and tidy lets that project's docs name
 /// them, because they point at the template.
@@ -116,10 +120,21 @@ pub(crate) fn check(root: &Path) -> Vec<String> {
     problems
 }
 
-/// Whether this is a project generated without the formal model.
-pub(crate) fn has_no_formal_model(root: &Path) -> bool {
-    fs::read_to_string(root.join(ANSWERS_FILE))
-        .is_ok_and(|text| text.lines().any(|line| line.trim() == NO_FORMAL_MODEL))
+/// The paths a project made with Copier doesn't have because they stay in the template: the
+/// template-only paths, and the formal-model paths when it answered `formal_model` false. Empty in
+/// the template itself and in a folder Copier didn't make.
+pub(crate) fn paths_left_in_the_template(root: &Path) -> Vec<&'static str> {
+    let Ok(answers) = fs::read_to_string(root.join(ANSWERS_FILE)) else {
+        return Vec::new();
+    };
+    if root.join(SETTINGS).exists() {
+        return Vec::new();
+    }
+    let mut paths = TEMPLATE_ONLY_PATHS.to_vec();
+    if answers.lines().any(|line| line.trim() == NO_FORMAL_MODEL) {
+        paths.extend_from_slice(FORMAL_MODEL_PATHS);
+    }
+    paths
 }
 
 /// The CODEOWNERS text up to its template-only block, which projects don't get.
@@ -263,8 +278,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        COPIES, FORMAL_MODEL_PATHS, check, excluded_paths, has_no_formal_model, relative_links,
-        render,
+        COPIES, FORMAL_MODEL_PATHS, TEMPLATE_ONLY_PATHS, check, excluded_paths,
+        paths_left_in_the_template, relative_links, render,
     };
 
     /// The paths `copier.yml` excludes only when `formal_model` is false.
@@ -385,19 +400,25 @@ mod tests {
     }
 
     #[test]
-    fn only_a_project_answered_false_has_no_formal_model() {
+    fn only_a_generated_project_leaves_paths_in_the_template() {
         let root =
             std::env::temp_dir().join(format!("xtask-copies-answers-{}", std::process::id()));
         fs::create_dir_all(&root).expect("create root");
-        let without_answers = has_no_formal_model(&root);
+        let without_answers = paths_left_in_the_template(&root);
         fs::write(root.join(".copier-answers.yml"), "formal_model: true\n").expect("write");
-        let with_model = has_no_formal_model(&root);
+        let with_model = paths_left_in_the_template(&root);
         fs::write(root.join(".copier-answers.yml"), "formal_model: false\n").expect("write");
-        let without_model = has_no_formal_model(&root);
+        let without_model = paths_left_in_the_template(&root);
+        fs::write(root.join("copier.yml"), "").expect("write");
+        let in_the_template = paths_left_in_the_template(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
-        assert!(!without_answers);
-        assert!(!with_model);
-        assert!(without_model);
+        assert_eq!(without_answers, Vec::<&str>::new());
+        assert_eq!(with_model, TEMPLATE_ONLY_PATHS);
+        assert_eq!(
+            without_model,
+            [TEMPLATE_ONLY_PATHS, FORMAL_MODEL_PATHS].concat()
+        );
+        assert_eq!(in_the_template, Vec::<&str>::new());
     }
 
     fn repo_root() -> &'static Path {
@@ -415,7 +436,11 @@ mod tests {
     fn copier_excludes_exactly_the_formal_model_paths_and_they_exist_here() {
         let settings = fs::read_to_string(repo_root().join("copier.yml")).expect("copier.yml");
         assert_eq!(formal_model_exclusions(&settings), FORMAL_MODEL_PATHS);
-        for path in FORMAL_MODEL_PATHS {
+        let always = excluded_paths(&settings);
+        for path in TEMPLATE_ONLY_PATHS {
+            assert!(always.contains(&(*path).to_owned()), "{path}");
+        }
+        for path in FORMAL_MODEL_PATHS.iter().chain(TEMPLATE_ONLY_PATHS) {
             assert!(repo_root().join(path).exists(), "{path}");
         }
     }
