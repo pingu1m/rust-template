@@ -20,9 +20,33 @@ publish = false
 # Property-based tests; a dev-dependency only. No default features: no file persistence of failures.
 proptest = { version = "1", default-features = false, features = ["std"] }
 
+# The service shell: every crate below stays out of `domain` (`xtask/layers.toml`).
+# JSON for stored payloads, the corpus and HTTP bodies.
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+# The Postgres event store: no TLS feature, so no second crypto stack; `migrate` embeds migrations/.
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "json"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+# The HTTP shell and its generated OpenAPI contract.
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio", "matched-path"] }
+utoipa = { version = "=6.0.0", features = ["axum_extras"] }
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+http-body-util = "=0.1.5"
+# Telemetry, a matched set: JSON logs always on the `tracing` API, OTLP only when configured.
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json", "std", "registry"] }
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace", "metrics"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "metrics"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client"] }
+tracing-opentelemetry = { version = "=0.34.0", default-features = false }
+
 # The workspace's own crates, so a path changes in one place.
 domain = { path = "crates/domain" }
 app = { path = "crates/app" }
+cli = { path = "crates/cli" }
+store-laws = { path = "crates/store-laws" }
+store-pg = { path = "crates/store-pg" }
+http-api = { path = "crates/http-api" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,8 @@
+target
+.git
+fuzz/target
+fuzz/artifacts
+fuzz/corpus
+mutants.out
+verification/lean-model/.lake
+verification/aeneas/.lake

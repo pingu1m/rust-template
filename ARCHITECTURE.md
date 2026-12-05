@@ -5,11 +5,17 @@
 | Crate | Layer | Job (one sentence) | Must not depend on |
 |---|---:|---|---|
 | `crates/domain` | 1 | The pure decision core: commands in, events out, state folded from events. | Any other workspace crate; any I/O, runtime, clock, randomness or storage crate |
-| `crates/app` | 2 | The imperative shell: load history, ask the core, append events. Owns every effect. | `cli` |
-| `crates/cli` | 3 | A thin binary (`ledger`) over `app`. | — |
+| `crates/app` | 2 | The imperative shell: the `EventStore` port, the in-memory store, and `handle` (load history, ask the core, append events). | Any database, HTTP or telemetry crate |
+| `crates/store-laws` | 3 | The laws every `EventStore` obeys and the concurrency simulation, as functions any store's tests call. | `store-pg`, `cli`, `http-api` |
+| `crates/store-pg` | 3 | The PostgreSQL `EventStore` (`sqlx`) and the account summary projection with its checkpoint. | `cli`, `http-api` |
+| `crates/cli` | 4 | A thin binary (`ledger`) over `app`, and `replay-check` on scenario and corpus files. | `store-pg` (the fuzz target builds `cli`) |
+| `crates/http-api` | 4 | The HTTP service (`ledger-http`): two endpoints, the API contract, telemetry, and `replay-check` against Postgres. | — |
 | `xtask` | — | The project's tooling: gates, layer and tidy checks, evidence. | Anything outside std |
 
-Layers are enforced by `cargo xtask layers` from `xtask/layers.toml`.
+Layers are enforced by `cargo xtask layers` from `xtask/layers.toml`. Contracts the code must keep:
+`contracts/ledger/` (scenarios), `contracts/events/` (the golden event corpus) and
+`contracts/api/ledger.openapi.json` (the HTTP API, shared with the Python and TypeScript
+templates); the schema is `migrations/`.
 
 ## Where non-event-sourced code goes
 

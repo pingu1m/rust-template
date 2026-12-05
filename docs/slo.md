@@ -1,7 +1,9 @@
 # SLOs and alerts
 
-**Status:** documented only; the template is not a deployed service yet. These are the starting
-values to copy when it is. Copy Google's defaults; don't invent your own (official: SRE Workbook).
+**Status:** the values below are written down in `ops/slo.yaml` as placeholders, with the two SLIs
+over the telemetry the service emits ([operations.md](operations.md)). Nothing evaluates them yet:
+the template is not a deployed service, so no alert exists. Copy Google's defaults; don't invent
+your own (official: SRE Workbook).
 
 ## The SLO document
 
@@ -14,8 +16,8 @@ values to copy when it is. Copy Google's defaults; don't invent your own (offici
 | Approval date, next review | dates |
 | Rationale | why this target; current performance is a starting point only if you have no other information |
 
-Keep it as plain YAML in the repository next to this page when you write it (OpenSLO is a
-vendor-neutral format if you want a schema; read once).
+It is plain YAML in `ops/slo.yaml` (OpenSLO is a vendor-neutral format if you want a schema; read
+once).
 
 ## Burn-rate alerts (99.9% SLO)
 

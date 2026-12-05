@@ -12,9 +12,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command as Process, Stdio};
 
-use domain::{Account, Amount, Command, CommandId, CommandKind, decide, evolve};
-
-use crate::contracts::describe;
+use domain::{Account, Amount, Command, CommandId, CommandKind, decide, describe, evolve};
 
 /// How many sequences, and commands per sequence, to compare.
 const SEQUENCES: usize = 2_000;

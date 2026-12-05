@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO account_summaries (stream_id, position, deposited, withdrawn, closed)\n         VALUES ($1, $2, $3::text::numeric, $4::text::numeric, $5)\n         ON CONFLICT (stream_id) DO UPDATE SET position = EXCLUDED.position,\n           deposited = EXCLUDED.deposited, withdrawn = EXCLUDED.withdrawn, closed = EXCLUDED.closed",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa10c5d752731f81c3531d56d0ae4cb3e8a8fa12730c49e2d0e0d18a1b2d531b"
+}

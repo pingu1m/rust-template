@@ -1,0 +1,83 @@
+name: verify-main
+
+# The watermark: every merge to main runs the whole CI workflow (gate, kani, lean, fuzz,
+# store-integration, package and the evidence bundle) plus mutation testing over the workspace,
+# and only when all of it passes does `refs/heads/verified` move to that commit. A deploy takes
+# `verified`, never `main` (docs/release.md).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+  # Pull requests mutate only the lines they change; main gets the whole workspace.
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # The store-pg tests need a database; without one they are ignored and every store-pg mutant
+    # would count as caught.
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-mutants,cargo-nextest
+      - name: Mutants over the whole workspace
+        run: cargo mutants --workspace --test-tool nextest --timeout 120 --in-place --no-shuffle -- --run-ignored all -E 'not test(rust_core_agrees_with_the_lean_model)' --test-threads 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mutants-main
+          path: mutants.out
+
+  # Fast-forward only. Runs for successive merges may overlap and finish out of order, so a run
+  # whose commit the watermark already contains leaves it alone, and the API's force=false refuses
+  # any move that is not a fast-forward.
+  mark-verified:
+    needs: [ci, mutants]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Move refs/heads/verified to this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          current=$(gh api "repos/$REPO/git/ref/heads/verified" --jq .object.sha 2> /dev/null || true)
+          if [ -z "$current" ]; then
+            gh api --method POST "repos/$REPO/git/refs" -f ref=refs/heads/verified -f sha="$SHA"
+          else
+            relation=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
+            case "$relation" in
+              ahead) gh api --method PATCH "repos/$REPO/git/refs/heads/verified" -f sha="$SHA" -F force=false ;;
+              identical | behind) echo "verified ($current) already contains $SHA" ;;
+              *) echo "::error::$SHA and verified ($current) have diverged"; exit 1 ;;
+            esac
+          fi
+          echo "verified -> $(gh api "repos/$REPO/git/ref/heads/verified" --jq .object.sha)" >> "$GITHUB_STEP_SUMMARY"

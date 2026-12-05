@@ -2,14 +2,33 @@
 //!
 //! Input lines look like `1 open`, `2 deposit 100`, `3 withdraw 30`, `4 close`. The program keeps
 //! the history in memory; it exists to show a thin binary on top of the `app` shell.
+//!
+//! `ledger replay-check PATH...` re-checks the spec's invariants on scenario and corpus files
+//! instead (see `cli::replay_check`).
 
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
 use app::{InMemoryStore, handle};
 use cli::parse_command;
+use cli::replay_check::{file_reports, render};
+
+/// The usage line printed when `replay-check` gets no paths.
+const REPLAY_CHECK_USAGE: &str =
+    "usage: ledger replay-check PATH... (scenario files, corpus files or folders)";
+
+/// The exit code for a command line the program does not understand, as `sysexits.h` has it.
+const USAGE_ERROR: u8 = 64;
 
 fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(("replay-check", paths)) = arguments
+        .split_first()
+        .map(|(first, rest)| (first.as_str(), rest))
+    {
+        return replay_check(paths);
+    }
     match run(io::stdin().lock(), io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -17,6 +36,25 @@ fn main() -> ExitCode {
             let _ignored = writeln!(io::stderr(), "ledger: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn replay_check(paths: &[String]) -> ExitCode {
+    if paths.is_empty() {
+        let _ignored = writeln!(io::stderr(), "{REPLAY_CHECK_USAGE}");
+        return ExitCode::from(USAGE_ERROR);
+    }
+    let reports: Vec<_> = paths
+        .iter()
+        .flat_map(|path| file_reports(Path::new(path)))
+        .collect();
+    let (text, passed) = render(&reports);
+    // Output that fails to print still leaves the exit code to tell the verdict.
+    let _ignored = write!(io::stdout(), "{text}");
+    if passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 

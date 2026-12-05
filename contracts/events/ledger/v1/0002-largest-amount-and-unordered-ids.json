@@ -1,0 +1,8 @@
+{
+  "stream_id": "account-2",
+  "events": [
+    { "stream_version": 1, "event_type": "AccountOpened", "event_version": 1, "payload": { "at": 7 } },
+    { "stream_version": 2, "event_type": "Deposited", "event_version": 1, "payload": { "at": 2, "amount": 18446744073709551615 } },
+    { "stream_version": 3, "event_type": "Withdrew", "event_version": 1, "payload": { "at": 18446744073709551615, "amount": 1 } }
+  ]
+}

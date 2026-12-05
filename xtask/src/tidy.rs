@@ -16,11 +16,13 @@
 //! - `AGENTS.md` stays at most [`AGENTS_MAX_LINES`] lines: rules an agent wouldn't infer, not a tour.
 //! - No tracked or new text file holds a zero-width or bidirectional control character (see
 //!   [`crate::hidden_chars`]).
+//! - The golden event corpus and the migrations are append-only (see [`crate::append_only`]).
+//! - Each Copier template copy renders back to its file (see [`crate::template_copies`]).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{hidden_chars, say};
+use crate::{append_only, hidden_chars, say, template_copies};
 
 /// The largest a file may grow before it must be split (house standard: split above ~800).
 const MAX_PRODUCTION_LINES: usize = 800;
@@ -103,6 +105,8 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     problems.extend(check_agents_length(root));
     problems.extend(check_doc_paths(root)?);
     problems.extend(hidden_chars::check(root));
+    problems.extend(append_only::check(root));
+    problems.extend(template_copies::check(root));
     if problems.is_empty() {
         say(&format!("tidy: ok ({} files)", files.len()));
         Ok(())

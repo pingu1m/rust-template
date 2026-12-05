@@ -1,0 +1,247 @@
+{
+  "components": {
+    "schemas": {
+      "AccountStatus": {
+        "enum": [
+          "unopened",
+          "open",
+          "closed"
+        ],
+        "type": "string"
+      },
+      "AccountView": {
+        "additionalProperties": false,
+        "description": "An account's current state, replayed from its events.",
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/Unsigned64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AccountStatus"
+          },
+          "version": {
+            "description": "How many events the account's stream holds.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "status",
+          "balance",
+          "version"
+        ],
+        "type": "object"
+      },
+      "CommandName": {
+        "enum": [
+          "open",
+          "deposit",
+          "withdraw",
+          "close"
+        ],
+        "type": "string"
+      },
+      "CommandRequest": {
+        "additionalProperties": false,
+        "description": "A command for one account. `amount` is required for deposit and withdraw, else absent.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Unsigned64",
+            "description": "Minor units, e.g. cents."
+          },
+          "command": {
+            "$ref": "#/components/schemas/CommandName"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Unsigned64",
+            "description": "Client-chosen idempotency key, unique per account."
+          }
+        },
+        "required": [
+          "id",
+          "command"
+        ],
+        "type": "object"
+      },
+      "CommandResult": {
+        "additionalProperties": false,
+        "description": "An accepted command (or a safe retry) and its outcome in the contract vocabulary.",
+        "properties": {
+          "command_id": {
+            "$ref": "#/components/schemas/Unsigned64"
+          },
+          "outcome": {
+            "description": "`opened`, `deposited N`, `withdrew N`, `closed` or `no-op`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command_id",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "ErrorBody": {
+        "additionalProperties": false,
+        "description": "Why a request was refused or failed. `code` is stable; `message` is for people.",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Unsigned64": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    }
+  },
+  "info": {
+    "summary": "An event-sourced example ledger.",
+    "title": "ledger",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/accounts/{account_id}": {
+      "get": {
+        "operationId": "getAccount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request is malformed: `invalid-request`."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`corrupt-history` or `unreadable-event`."
+          }
+        },
+        "summary": "Read an account's current state"
+      }
+    },
+    "/accounts/{account_id}/commands": {
+      "post": {
+        "operationId": "submitCommand",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request is malformed: `invalid-request`."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Another writer appended first: `conflict`."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The ledger's rules refuse the command."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "`corrupt-history` or `unreadable-event`."
+          }
+        },
+        "summary": "Submit a command to an account"
+      }
+    }
+  }
+}

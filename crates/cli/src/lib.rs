@@ -3,6 +3,11 @@
 //! Lines look like `1 open`, `2 deposit 100`, `3 withdraw 30`, `4 close`. The parser handles
 //! untrusted input, so it is fuzzed (`fuzz/fuzz_targets/parse_command.rs`): it must never panic,
 //! and rendering a parsed command and parsing it again must give the same command.
+//!
+//! [`replay_check`] is the `ledger replay-check` subcommand: the spec's invariants, re-checked on
+//! recorded histories.
+
+pub mod replay_check;
 
 use domain::{Amount, Command, CommandId, CommandKind};
 

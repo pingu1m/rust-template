@@ -1,10 +1,11 @@
 # Release and deploy
 
-**Status:** not built, except the signed evidence bundle and SBOM. The template ships no artifact
-and deploys nowhere; it is a CLI with an in-memory store. Everything below is the **recommended
-next step**, in the order to build it, once the service shell and a real store exist
-([persistence.md](persistence.md)). Merge on evidence, release separately: that principle is in
-[trusted-merge.md](trusted-merge.md#after-merge).
+**Status:** built: the signed evidence bundle and SBOM, a container image (`Dockerfile`) built
+with provenance and an SBOM by the `package` CI job, and the verified watermark
+(`.github/workflows/verify-main.yml`). Not built, and the **recommended next step** in this order:
+a deploy target and `deploy.yml`, release PRs for published crates, feature flags (none exists
+yet), canary and rollback, and deploy events. Merge on evidence, release separately: that
+principle is in [trusted-merge.md](trusted-merge.md#after-merge).
 
 ## What the evidence says
 
@@ -38,20 +39,32 @@ attestations alone give **SLSA Build L2**; L3 needs the build in a reusable work
 cite SLSA v1.2, the current version). Attestations work on public repositories; private ones
 depend on the GitHub plan.
 
-**Next step:** a multi-stage `Dockerfile` (base image pinned by digest) and a `package` job on push
-to `main` using `docker/build-push-action` with `provenance: mode=max`, `sbom: true` and
-`SOURCE_DATE_EPOCH` set to the commit time; nothing secret as a build argument, because public
-provenance records build-argument values (official: Docker). Attest the image with the same
-bundle, and verify the attestation before anything deploys.
+**The image:** a multi-stage `Dockerfile`: the build stage is the pinned Rust toolchain image and
+builds `ledger-http` with `SQLX_OFFLINE=true` (the committed `.sqlx/` cache, so no database), and
+the runtime stage is distroless `cc-debian12:nonroot`, running as the non-root user. Both base
+images are pinned by digest. The `package` job builds it on every CI run with
+`docker/build-push-action`, `provenance: mode=max`, `sbom: true` and `SOURCE_DATE_EPOCH` set to the
+commit time, writes it as an OCI archive (uploaded as the `image` artifact, pushed nowhere) and
+attests the archive where the evidence bundle is attested. Nothing secret goes in a build
+argument, because public provenance records build-argument values (official: Docker). Verify the
+attestation before anything deploys:
+`gh attestation verify ledger-http.oci.tar --repo OWNER/REPO`. `package` is not a required check
+yet; its result is in the evidence bundle.
 
 ## The watermark: "last fully verified"
 
-- A `verify-main.yml` workflow on push to `main` runs every deep job (`kani`, `lean`, `fuzz`,
-  `mutants` over the whole workspace) and bundles the results with the evidence.
-- On success the CI app alone fast-forwards a protected `verified` branch to that SHA. On failure
-  it doesn't move, descendants can't deploy, and the revert-first rule applies
-  ([delivery-metrics.md](delivery-metrics.md#roll-back-or-fix-forward)).
-- `deploy.yml` runs on `workflow_run` of `verify-main` with `conclusion == success`, checks out the
+- **Built:** `.github/workflows/verify-main.yml` runs on every push to `main`. It calls the whole
+  `ci.yml` workflow (gate, `kani`, `lean`, `fuzz`, `store-integration`, `package` and the signed
+  evidence bundle) and runs `mutants` over the whole workspace, not just the diff.
+- When every job passes, its last job fast-forwards `refs/heads/verified` to that SHA through the
+  API with `force=false`, so the branch can only move forward to a commit that contains the
+  previous verified one. On failure it doesn't move, descendants can't deploy, and the
+  revert-first rule applies ([delivery-metrics.md](delivery-metrics.md#roll-back-or-fix-forward)).
+  Runs for successive merges are never cancelled; when they finish out of order, a run whose
+  commit `verified` already contains leaves it where it is.
+- **A deploy takes `verified`, never `main`.** Protect the `verified` branch so only the workflow's
+  token can push it (a repository setting, [repository-setup.md](repository-setup.md)).
+- **Not built:** `deploy.yml` runs on `workflow_run` of `verify-main` with `conclusion == success`, checks out the
   `verified` SHA, verifies the attestation, and deploys through a GitHub environment `production`
   restricted to `verified`, with prevent-self-review on (official: GitHub environments).
 

@@ -3,9 +3,13 @@
 //! [`handle`] loads the history from an [`EventStore`], folds it with `domain::replay`, asks
 //! `domain::decide` for new events and appends them. Storage sits behind a trait, so tests and
 //! simulations use [`InMemoryStore`] and production can swap in a real backend without touching
-//! callers.
+//! callers. [`codec`] turns stored events into JSON and back for any store that keeps JSON, and
+//! [`corpus`] reads the golden corpus files.
 
-use domain::{Command, DomainError, Event, ReplayError, decide, replay};
+pub mod codec;
+pub mod corpus;
+
+use domain::{Command, DomainError, Event, ReplayError, UpcastError, decide, replay};
 
 /// Where an account's events are kept.
 pub trait EventStore {
@@ -28,7 +32,7 @@ pub trait EventStore {
 }
 
 /// Why the event store refused a read or a write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
     /// Another writer appended since the history was loaded.
     Conflict {
@@ -37,6 +41,22 @@ pub enum StoreError {
         /// The length the store actually has.
         actual: usize,
     },
+    /// A stored event has a type or version this core cannot read; the stream needs an upcaster.
+    Unreadable(UpcastError),
+    /// The store could not be reached or failed; the message is for people, not for matching.
+    Unavailable(String),
+}
+
+impl StoreError {
+    /// Returns a stable, machine-readable code for this error, in the core's error vocabulary.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Conflict { .. } => "conflict",
+            Self::Unreadable(error) => error.code(),
+            Self::Unavailable(_) => "store-unavailable",
+        }
+    }
 }
 
 impl core::fmt::Display for StoreError {
@@ -45,6 +65,8 @@ impl core::fmt::Display for StoreError {
             Self::Conflict { expected, actual } => {
                 write!(f, "conflict: expected {expected} events, found {actual}")
             }
+            Self::Unreadable(error) => write!(f, "{error}"),
+            Self::Unavailable(message) => write!(f, "store unavailable: {message}"),
         }
     }
 }
@@ -75,7 +97,7 @@ impl EventStore for InMemoryStore {
 }
 
 /// Why handling a command failed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HandleError {
     /// The core rejected the command.
     Rejected(DomainError),
@@ -100,6 +122,19 @@ impl From<ReplayError> for HandleError {
 impl From<StoreError> for HandleError {
     fn from(error: StoreError) -> Self {
         Self::Store(error)
+    }
+}
+
+impl HandleError {
+    /// Returns the stable code of the failure: the core's code for a rejection, otherwise the
+    /// shell's (`corrupt-history`, or the store's code).
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Rejected(error) => error.code(),
+            Self::Corrupt(_) => "corrupt-history",
+            Self::Store(error) => error.code(),
+        }
     }
 }
 
@@ -154,6 +189,53 @@ mod tests {
             Err(HandleError::Rejected(DomainError::InsufficientFunds { .. }))
         ));
         assert_eq!(store.load().expect("load succeeds").len(), 1);
+    }
+
+    #[test]
+    fn every_handle_error_has_the_code_of_its_cause() {
+        let corrupt = domain::ReplayError::UnexpectedEvent {
+            event: domain::Event::Opened {
+                at: CommandId::new(1),
+            },
+        };
+        let codes = [
+            HandleError::Rejected(DomainError::NotOpen).code(),
+            HandleError::Corrupt(corrupt).code(),
+            HandleError::Store(StoreError::Unavailable(String::new())).code(),
+        ];
+        assert_eq!(codes, ["not-open", "corrupt-history", "store-unavailable"]);
+    }
+
+    #[test]
+    fn every_store_error_has_a_code_and_a_message() {
+        let unreadable = domain::UpcastError {
+            event_type: "Frozen".to_owned(),
+            event_version: 1,
+        };
+        let cases = [
+            (
+                StoreError::Conflict {
+                    expected: 0,
+                    actual: 1,
+                },
+                "conflict",
+                "conflict: expected 0 events, found 1",
+            ),
+            (
+                StoreError::Unreadable(unreadable),
+                "unreadable-event",
+                "unreadable-event: Frozen version 1",
+            ),
+            (
+                StoreError::Unavailable("down".to_owned()),
+                "store-unavailable",
+                "store unavailable: down",
+            ),
+        ];
+        for (error, code, message) in cases {
+            assert_eq!(error.code(), code);
+            assert_eq!(error.to_string(), message);
+        }
     }
 
     #[test]
