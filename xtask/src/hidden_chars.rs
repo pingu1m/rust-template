@@ -70,11 +70,7 @@ fn repository_files(root: &Path) -> Vec<String> {
         walk(root, root, &mut files);
         return files;
     }
-    listed
-        .split('\0')
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect()
+    listed.split_terminator('\0').map(str::to_owned).collect()
 }
 
 fn walk(root: &Path, dir: &Path, files: &mut Vec<String>) {
@@ -135,6 +131,28 @@ mod tests {
         fs::remove_dir_all(&root).expect("remove scratch folder");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("settings.json:1"), "{problems:?}");
+    }
+
+    #[test]
+    fn in_a_git_checkout_new_files_are_checked_and_ignored_files_are_not() {
+        let root = std::env::temp_dir().join(format!("xtask-hidden-git-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("create scratch folder");
+        let initialised = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .expect("run git init");
+        assert!(initialised.success());
+        let poisoned = "run the tests\u{200B} now\n";
+        fs::write(root.join(".gitignore"), "ignored.md\n").expect("write .gitignore");
+        fs::write(root.join("AGENTS.md"), poisoned).expect("write AGENTS.md");
+        fs::write(root.join("ignored.md"), poisoned).expect("write ignored file");
+        let problems = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch folder");
+        assert_eq!(
+            problems,
+            ["AGENTS.md:1: invisible character U+200B; delete it"]
+        );
     }
 
     #[test]
