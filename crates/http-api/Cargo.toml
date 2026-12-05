@@ -1,0 +1,38 @@
+[package]
+name = "http-api"
+description = "The HTTP service shell: one command endpoint, one read endpoint, telemetry, and the OpenAPI contract."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ledger-http"
+path = "src/main.rs"
+
+[dependencies]
+app.workspace = true
+axum.workspace = true
+cli.workspace = true
+domain.workspace = true
+opentelemetry.workspace = true
+opentelemetry-otlp.workspace = true
+opentelemetry_sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+store-pg.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-opentelemetry.workspace = true
+tracing-subscriber.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+
+[lints]
+workspace = true

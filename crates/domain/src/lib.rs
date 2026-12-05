@@ -16,6 +16,11 @@
 //! - [`decide`] turns the current [`Account`] and a [`Command`] into events or a [`DomainError`].
 //! - [`evolve`] folds one [`Event`] into the [`Account`]; [`replay`] folds a whole history.
 //!
+//! Around it, four pure pieces the shell builds on: [`upcast`] reads every stored version of an
+//! event, [`project`] folds the [`AccountSummary`] read model, [`invariants`] holds the spec's
+//! invariants as predicates that the property tests and `replay-check` share, and [`describe`]
+//! spells an outcome in the contract vocabulary.
+//!
 //! Replace the ledger with your own domain, but keep that shape (the `decider-core` skill in
 //! `.claude/skills/` scaffolds it).
 
@@ -28,7 +33,11 @@ mod account;
 mod command;
 mod error;
 mod event;
+pub mod invariants;
 mod money;
+mod outcome;
+mod projection;
+mod upcasting;
 
 #[cfg(kani)]
 mod proofs;
@@ -38,3 +47,6 @@ pub use command::{Command, CommandId, CommandKind};
 pub use error::{DomainError, ReplayError};
 pub use event::Event;
 pub use money::Amount;
+pub use outcome::describe;
+pub use projection::{AccountSummary, catch_up, project};
+pub use upcasting::{CURRENT_EVENT_VERSION, StoredEvent, UpcastError, encode, upcast};

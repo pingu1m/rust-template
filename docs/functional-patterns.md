@@ -93,9 +93,10 @@ these laws cheap to state and to prove.
 
 ## 8. Effects behind traits, as substitutable interpreters
 
-Storage is the `EventStore` trait with an in-memory implementation. `handle` only loads, decides and
-appends, and uses an optimistic length check for concurrency. Tests and simulations run the real
-logic against the fake store.
+Storage is the `EventStore` trait with two implementations: `InMemoryStore` and the PostgreSQL
+`PgStore` (`crates/store-pg/`). `handle` only loads, decides and appends, and uses an optimistic
+length check for concurrency. One store-law suite (`crates/store-laws/`) and the concurrency
+simulation run against both, so the fake store is held to the same laws as the real one.
 
 ## How each technique is enforced
 
@@ -136,11 +137,6 @@ The research behind this template recommends these too; add them when a project 
 - **Snapshots**, only when a stream gets long. Chassaing calls reloading every event "perfectly
   reasonable for short streams" (under about 100 events). A snapshot is state at a version, and
   it goes stale whenever the state's shape changes, so it needs a version and an upcast too.
-- **Upcasting** when an event's shape changes: keep stored events immutable and convert old
-  versions as they are read. In Rust that is a versioned wire enum per event (`EventV1`,
-  `EventV2`) with a total `From<EventV1> for EventV2`, decoded at the store boundary in the shell,
-  so `evolve` only ever sees the current `Event`. The in-memory store keeps `Event` values and
-  never serializes them, so the ledger needs neither yet.
 
 ## Event-sourcing pitfalls reported from production
 
@@ -150,8 +146,8 @@ language. Its five challenges, and where this template stands:
 
 | Reported challenge | Here |
 |---|---|
-| Evolving events (12 engineers use upcasters; loading slows as upcasters stack up, and a store of many schemas is harder to analyse; rewriting events in place breaks immutability) | not needed yet; when it is, upcast on read as above and give each upcaster a property test that replays a corpus of old events through the upcaster and `replay` and compares the result with the state the old code produced |
-| Rebuilding projections is slow (10 engineers) | no projection yet; when one is added, make it a separate fold with its own stored position, so it can be rebuilt alone, and make each projection independent for the same reason |
+| Evolving events (12 engineers use upcasters; loading slows as upcasters stack up, and a store of many schemas is harder to analyse; rewriting events in place breaks immutability) | built: stored events carry an `event_version`, and the pure `domain::upcast` reads every known version on load, so `evolve` only ever sees the current `Event`; a golden corpus of old events (`contracts/events/ledger/v1/`) must replay to its recorded state, and `upcast(encode(e)) == e` is a property ([persistence.md](persistence.md#event-versioning-and-upcasters)) |
+| Rebuilding projections is slow (10 engineers) | the account summary is a separate fold (`domain::project`, `domain::catch_up`) with its own stored position, so it can be rebuilt alone; each projection stays independent for the same reason |
 | Steep learning curve | the `decider-core` skill and this page |
 | Lack of mature tooling | the core needs none: the store is the `EventStore` trait |
 | Personal data in an immutable log | out of scope; the study's systems anonymise and rewrite events, or keep personal data in a separate store |

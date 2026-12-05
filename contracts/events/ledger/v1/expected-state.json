@@ -1,0 +1,14 @@
+{
+  "0001-open-deposit-withdraw-close.json": {
+    "status": "closed",
+    "balance": 0,
+    "applied": [1, 3, 5, 8, 9],
+    "summary": { "position": 5, "deposited": 100, "withdrawn": 100, "closed": true }
+  },
+  "0002-largest-amount-and-unordered-ids.json": {
+    "status": "open",
+    "balance": 18446744073709551614,
+    "applied": [2, 7, 18446744073709551615],
+    "summary": { "position": 3, "deposited": 18446744073709551615, "withdrawn": 1, "closed": false }
+  }
+}

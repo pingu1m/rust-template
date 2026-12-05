@@ -1,9 +1,10 @@
 # CI budget
 
 **Status:** the template's CI runs the gate, Kani, the Lean model with its differential test, a
-60-second fuzz run, diff-scoped mutation testing and, when the core changes or weekly, the
-experimental Aeneas job. The budget
-rules, caching and deferred-check machinery below apply as volume grows.
+60-second fuzz run, diff-scoped mutation testing, the PostgreSQL `store-integration` job and the
+`package` image build and, when the core changes or weekly, the experimental Aeneas job. Every
+merge to `main` runs all of it again plus whole-workspace mutation testing (`verify-main.yml`). The
+budget rules, caching and deferred-check machinery below apply as volume grows.
 
 ## Targets (design targets, not benchmarks)
 
@@ -91,10 +92,11 @@ Google, Meta, Uber, BMW, GitHub and Shopify all run three stages (study, self-re
 |---|---|---|
 | Fast pre-merge gate | Selected checks on the PR | `pull_request`: `gate`, `kani`, `lean`, `fuzz`, `mutants`, all required by the ruleset |
 | Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` runs on `pull_request` only |
-| Full post-merge run | Catches what selection missed; a failure triggers a revert | `push` to main reruns `ci`; Aeneas (advisory) runs weekly and when the core changes; the "last fully verified" marker above gates deploy |
+| Full post-merge run | Catches what selection missed; a failure triggers a revert | `verify-main.yml` on `push` to main reruns `ci` and mutates the whole workspace, then moves the `verified` branch (the "last fully verified" marker above, which gates deploy); Aeneas (advisory) runs weekly and when the core changes |
 
-`ci.yml` cancels a superseded run on a PR branch, but never on `main`: every merge gets its own
-post-merge run, so a failure points at one merge and bisection has a finished run on each side.
+`ci.yml` cancels a superseded run on a PR branch; `verify-main.yml` never cancels: every merge
+gets its own post-merge run, so a failure points at one merge and bisection has a finished run on
+each side.
 
 ### Levers, in order of size
 
@@ -157,5 +159,11 @@ about 2 minutes wall time because the jobs run in parallel.
 | `kani` | yes | 30 | 0.5–0.8 min |
 | `lean` | yes | 20 | 0.6–0.8 min |
 | `fuzz` | yes | 15 | 1.8–2.0 min |
-| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs |
+| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) |
+| `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) |
+| `package` | no | 20 | 1.9–2.0 min |
 | `aeneas` | no | 45 | about 5 min |
+| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | not measured yet: it first runs on the merge |
+
+`store-integration` and `package` run in parallel with the required jobs, so they add no wall time
+to a PR (measured on the two runs of the PR that added them, December 2026).

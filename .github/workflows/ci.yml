@@ -1,16 +1,19 @@
 name: ci
 
+# Pushes to main run this workflow through verify-main.yml, which moves the `verified` branch
+# when every job here passes.
 on:
   pull_request:
   merge_group:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
 
+# A newer push to a PR branch cancels the older run. On main every run gets a group of its own,
+# because GitHub cancels a pending run when a third joins the group, and each merge needs its run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'latest' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -86,6 +89,21 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The store-pg tests need a database; without one they are ignored and every store-pg mutant
+    # would count as caught.
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 15
+    # The query macros read the committed .sqlx/ cache; the tests use DATABASE_URL at run time.
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +119,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           git diff "origin/$BASE_REF...HEAD" > pr.diff
-          cargo mutants --in-diff pr.diff --test-tool nextest --timeout 120 --in-place --no-shuffle
+          cargo mutants --in-diff pr.diff --test-tool nextest --timeout 120 --in-place --no-shuffle -- --run-ignored all -E 'not test(rust_core_agrees_with_the_lean_model)' --test-threads 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -173,11 +191,93 @@ jobs:
           name: fuzz-artifacts
           path: fuzz/artifacts
 
+  # The Postgres store against a real database: the migration lint, every migration from empty,
+  # the committed .sqlx query cache, the store laws, the simulation, the projection read rule and
+  # the HTTP routes over Postgres, then replay-check on every stream the tests stored. Not a
+  # required check yet; its result goes into the evidence bundle.
+  store-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # sqlx runs each migration in its own transaction, so squawk may assume one.
+      - name: Lint the migrations (squawk)
+        run: pipx run --spec squawk-cli==2.74.0 squawk --assume-in-transaction migrations/*.sql
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest
+      # Postgres only, so no TLS stack; rust-cache keeps ~/.cargo/bin, so later runs skip the build.
+      - name: Install sqlx-cli
+        run: command -v sqlx || cargo install sqlx-cli@0.9.1 --locked --no-default-features --features postgres
+      - name: Apply every migration to an empty database
+        run: sqlx migrate run --source migrations
+      - name: The committed .sqlx query cache matches the queries
+        run: cargo sqlx prepare --workspace --check
+      # One test at a time: the projection tests read a checkpoint every test shares.
+      - name: Store laws, simulation, projection read rule and HTTP routes against Postgres
+        run: cargo nextest run --locked -p store-pg -p http-api --run-ignored only --test-threads 1
+      - name: replay-check every stream in the database
+        run: cargo run --locked -p http-api -- replay-check --database-url "$DATABASE_URL"
+
+  # The service image: built from the Dockerfile with provenance (mode=max) and an SBOM, the build
+  # time pinned to the commit time. Not pushed anywhere; the OCI archive is uploaded and attested.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Pin the image's timestamps to the commit time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Build the image with provenance and an SBOM
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          provenance: mode=max
+          sbom: true
+          tags: ledger-http:${{ github.sha }}
+          outputs: type=oci,dest=${{ runner.temp }}/ledger-http.oci.tar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: ${{ runner.temp }}/ledger-http.oci.tar
+          retention-days: 7
+          if-no-files-found: error
+      - name: Sign the image archive (Sigstore-backed artifact attestation)
+        if: >-
+          !github.event.repository.private &&
+          (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/ledger-http.oci.tar
+
   # One record of every required job for this commit: each job's result plus the gate evidence,
-  # signed. Not a required check itself; it reports on the required ones. `mutants` runs only on
-  # pull requests, so the bundle names it only there.
+  # signed. Not a required check itself; it reports on the required ones and on the two jobs that
+  # are not required yet (store-integration, package). `mutants` runs only on pull requests, so the
+  # bundle names it only there.
   evidence-bundle:
-    needs: [gate, kani, lean, fuzz, mutants]
+    needs: [gate, kani, lean, fuzz, mutants, store-integration, package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -205,9 +305,12 @@ jobs:
           KANI: ${{ needs.kani.result }}
           LEAN: ${{ needs.lean.result }}
           FUZZ: ${{ needs.fuzz.result }}
+          STORE_INTEGRATION: ${{ needs.store-integration.result }}
+          PACKAGE: ${{ needs.package.result }}
           MUTANTS: ${{ github.event_name == 'pull_request' && format('mutants={0}', needs.mutants.result) || '' }}
         run: >-
-          cargo xtask evidence-bundle "gate=$GATE" "kani=$KANI" "lean=$LEAN" "fuzz=$FUZZ" $MUTANTS
+          cargo xtask evidence-bundle "gate=$GATE" "kani=$KANI" "lean=$LEAN" "fuzz=$FUZZ"
+          "store-integration=$STORE_INTEGRATION" "package=$PACKAGE" $MUTANTS
       # cargo-cyclonedx writes one BOM per crate and defaults to spec 1.3; the shipped binary is
       # the `cli` crate, so its BOM (every crate it links) is the one attested.
       - name: Write the SBOM (CycloneDX 1.5) of the shipped binary

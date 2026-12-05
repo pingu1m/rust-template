@@ -10,9 +10,11 @@ publish.workspace = true
 
 [dependencies]
 domain.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+store-laws.workspace = true
 
 [lints]
 workspace = true

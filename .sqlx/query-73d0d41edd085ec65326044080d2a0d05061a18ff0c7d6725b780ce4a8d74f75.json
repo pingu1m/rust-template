@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE projection_checkpoints\n             SET last_transaction_id = $1::text::xid8, last_position = $2 WHERE name = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "73d0d41edd085ec65326044080d2a0d05061a18ff0c7d6725b780ce4a8d74f75"
+}

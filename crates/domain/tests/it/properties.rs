@@ -3,7 +3,11 @@
 //! These are sampled evidence, not proofs; the Kani harnesses in `src/proofs.rs` prove the
 //! per-command obligations for all inputs.
 
-use domain::{Account, Amount, Command, CommandId, CommandKind, Event, decide, evolve, replay};
+use domain::invariants::{self, conserves_value, stored_summary_agrees, summary_matches_account};
+use domain::{
+    Account, AccountSummary, Amount, Command, CommandId, CommandKind, Event, catch_up, decide,
+    encode, evolve, replay, upcast,
+};
 use proptest::prelude::*;
 
 fn command_kind() -> impl Strategy<Value = CommandKind> {
@@ -55,17 +59,7 @@ proptest! {
     #[test]
     fn balance_is_deposits_minus_withdrawals(commands in commands()) {
         let (account, log) = run(&commands);
-        let mut deposited: u128 = 0;
-        let mut withdrawn: u128 = 0;
-        for event in &log {
-            match *event {
-                Event::Deposited { amount, .. } => deposited += u128::from(amount.minor_units()),
-                Event::Withdrew { amount, .. } => withdrawn += u128::from(amount.minor_units()),
-                Event::Opened { .. } | Event::Closed { .. } => {}
-            }
-        }
-        prop_assert!(withdrawn <= deposited);
-        prop_assert_eq!(u128::from(account.balance().minor_units()), deposited - withdrawn);
+        prop_assert!(conserves_value(&account, &log));
     }
 
     /// `idempotent-retry`: re-sending any command that produced events changes nothing.
@@ -81,8 +75,33 @@ proptest! {
     #[test]
     fn nothing_follows_a_close(commands in commands()) {
         let (_, log) = run(&commands);
-        if let Some(position) = log.iter().position(|e| matches!(e, Event::Closed { .. })) {
-            prop_assert_eq!(position, log.len() - 1);
+        prop_assert!(invariants::nothing_follows_a_close(&log));
+    }
+
+    /// `projection-matches-replay`: the summary of the whole log agrees with the replayed account.
+    #[test]
+    fn the_summary_matches_the_replayed_account(commands in commands()) {
+        let (account, log) = run(&commands);
+        let summary = catch_up(AccountSummary::default(), &log);
+        prop_assert!(summary_matches_account(&summary, &account, &log));
+    }
+
+    /// `projection-resumes`: stopping anywhere and catching up later gives the one-pass summary.
+    #[test]
+    fn a_summary_resumes_from_its_position(commands in commands(), cut in any::<prop::sample::Index>()) {
+        let (_, log) = run(&commands);
+        let stop = cut.index(log.len() + 1);
+        let partial = catch_up(AccountSummary::default(), &log[..stop]);
+        prop_assert!(stored_summary_agrees(&partial, &log));
+        prop_assert_eq!(catch_up(partial, &log), catch_up(AccountSummary::default(), &log));
+    }
+
+    /// `old-events-replay`: every event written today reads back as itself.
+    #[test]
+    fn upcasting_an_encoded_event_gives_it_back(commands in commands()) {
+        let (_, log) = run(&commands);
+        for event in &log {
+            prop_assert_eq!(upcast(&encode(event)), Ok(*event));
         }
     }
 }

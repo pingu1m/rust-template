@@ -10,6 +10,7 @@
 //! - `cargo xtask skill-eval [WORKSPACE]` grades a workspace against the `decider-core` skill eval.
 
 mod agent_settings;
+mod append_only;
 mod bundle;
 mod evidence;
 mod gates;
@@ -17,6 +18,7 @@ mod hidden_chars;
 mod layers;
 mod skill_eval;
 mod spec_evidence;
+mod template_copies;
 mod tidy;
 
 use std::io::{self, Write};
@@ -38,7 +40,8 @@ commands:
   spec-evidence  check every invariant in specs/ names evidence that exists
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
                  history and commented-out comments, required lines, doc and plan paths,
-                 the length of AGENTS.md and invisible characters in every text file
+                 the length of AGENTS.md, invisible characters in every text file, and
+                 append-only corpus and migration files, and Copier template copies
 ";
 
 fn main() -> ExitCode {

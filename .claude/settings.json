@@ -59,7 +59,19 @@
       "Edit(./renovate.json)",
       "Write(./renovate.json)",
       "Edit(./docs/adr/**)",
-      "Write(./docs/adr/**)"
+      "Write(./docs/adr/**)",
+      "Edit(./migrations/**)",
+      "Write(./migrations/**)",
+      "Edit(./contracts/events/**)",
+      "Write(./contracts/events/**)",
+      "Edit(./contracts/api/**)",
+      "Write(./contracts/api/**)",
+      "Edit(./crates/domain/src/upcasting.rs)",
+      "Write(./crates/domain/src/upcasting.rs)",
+      "Edit(./Dockerfile)",
+      "Write(./Dockerfile)",
+      "Edit(./copier.yml)",
+      "Write(./copier.yml)"
     ],
     "deny": [
       "Bash(cargo publish:*)",

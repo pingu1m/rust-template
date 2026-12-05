@@ -25,3 +25,11 @@
 /crates/*/Cargo.toml   @pingu1m
 /verification/          @pingu1m
 /fuzz/                  @pingu1m
+# Stored history and the API contract: an edit here rewrites the past or breaks clients.
+/migrations/                       @pingu1m
+/contracts/events/                 @pingu1m
+/contracts/api/                    @pingu1m
+/crates/domain/src/upcasting.rs    @pingu1m
+# Packaging (pinned base images) and template sync.
+/Dockerfile                        @pingu1m
+/copier.yml                        @pingu1m

@@ -10,8 +10,9 @@ siblings with the same spec, contract scenarios and evidence idea:
 
 - **A pure functional core** (`crates/domain`): `decide` and `evolve`, no I/O, total functions,
   wrong states unrepresentable, stable error codes.
-- **A thin imperative shell** (`crates/app`) that owns every effect behind traits, and a thin binary
-  (`crates/cli`).
+- **A thin imperative shell** (`crates/app`) that owns every effect behind traits, a thin binary
+  (`crates/cli`), a PostgreSQL event store (`crates/store-pg`) and a small HTTP service
+  (`crates/http-api`) with OTLP telemetry and the API contract (`contracts/api/`).
 - **Human-owned intent:** an approved spec package (`specs/ledger.md`) and executable acceptance
   scenarios (`contracts/`) that agents read but cannot change.
 - **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs with
@@ -43,8 +44,8 @@ siblings with the same spec, contract scenarios and evidence idea:
 | A backend plus a frontend | Two repositories, one backend template and the frontend template. Keep the `contracts/` scenarios the same in both, so both sides are checked against one set of approved examples |
 
 All three are event-sourced, keep a pure core behind a thin shell, and put the spec and contracts
-under human ownership. None of them is a deployable service yet (see the lifecycle map in
-[`docs/README.md`](docs/README.md)).
+under human ownership. The two backends serve the same HTTP API and build a container image, but
+none is deployed anywhere yet (see the lifecycle map in [`docs/README.md`](docs/README.md)).
 
 ## The engineering manual
 

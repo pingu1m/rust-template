@@ -56,6 +56,8 @@ Use `rustc --explain <code>` for an unfamiliar error.
 | change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani, the Lean differential test and Aeneas run in CI (local commands: `docs/deeper-verification.md`) |
 | change a ledger rule | it's a spec change: update `specs/`, `contracts/`, the Lean model in `verification/lean-model/` and, if installed, rerun `verification/aeneas/extract.sh` (all owner-approved) |
 | change `crates/cli`'s parser | `cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60` |
+| change a `sqlx` query in `crates/store-pg` | `cargo sqlx prepare --workspace` against a migrated database (`DATABASE_URL`), commit `.sqlx/`; the Postgres tests run with `--run-ignored only` (`docs/persistence.md`) |
+| change the HTTP API | `cargo run -p http-api -- openapi > contracts/api/ledger.openapi.json`: a contract change, so owner-approved |
 | add a crate | add it to `xtask/layers.toml` and the codemap in `ARCHITECTURE.md`; then `cargo xtask layers` |
 | change the `decider-core` skill or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |

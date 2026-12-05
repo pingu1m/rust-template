@@ -6,12 +6,17 @@ advisory.
 
 ## Checklist for a new project
 
-1. **Create from the template:** *Use this template → Create a new repository*.
-2. **Set ownership:** `repository` in `Cargo.toml`, the owner in `.github/CODEOWNERS` and `specs/`.
+1. **Create from the template with Copier**, not GitHub's template button, so the project can
+   receive template updates:
+   `uvx --from copier==9.19.1 copier copy gh:pingu1m/rust-template my-service`
+   ([template-sync.md](template-sync.md)). It asks for `project_name` and `owner` and fills in the
+   `CODEOWNERS` and README name lines.
+2. **Set ownership:** `repository` in `Cargo.toml`, and the owner in `specs/`.
 3. **Branch protection on `main`** (a ruleset):
    - Require a pull request before merging.
    - Require status checks: `gate`, `kani`, `lean`, `fuzz` and `mutants` (`aeneas (experimental)`
-     stays advisory).
+     stays advisory; add `store-integration` once its run time is known; `package` and
+     `evidence-bundle` stay optional).
    - Require review from code owners.
    - Block force pushes and branch deletion.
    - Enable the **merge queue**; the CI workflow already runs on `merge_group`. Starting values:
@@ -44,6 +49,9 @@ advisory.
 9. **Dependency updates:** install the Renovate GitHub App on the repository; it reads
    `renovate.json`. Renovate's own automerge goes through the merge queue, so lane-A patch bumps
    still pass every required check.
+10. **Protect the `verified` branch** with a ruleset: block force pushes and deletion, and allow
+    updates only from GitHub Actions, so only `verify-main.yml` moves it. Deploys read `verified`,
+    never `main` ([release.md](release.md#the-watermark-last-fully-verified)).
 
 ## Starting a new project
 
@@ -59,14 +67,20 @@ tidy names missing paths and required lines).
   property.
 - `contracts/ledger/basic.scenario` → `contracts/<domain>/`, with a runner like
   `crates/domain/tests/it/contracts.rs`.
-- The owner in `specs/<domain>.md` and every line of `.github/CODEOWNERS`; `repository` in
+- The owner in `specs/<domain>.md` (Copier filled in `.github/CODEOWNERS`); `repository` in
   `Cargo.toml`; the copyright line in `LICENSE`.
+- The store schema, corpus and API contract: `migrations/`, `contracts/events/ledger/` and
+  `contracts/api/ledger.openapi.json`. Replace the ledger's migration and corpus with your own in
+  the first commit, before anything is on `main` (after that, tidy keeps them append-only);
+  regenerate the contract with `cargo run -p http-api -- openapi > contracts/api/ledger.openapi.json`
+  and the query cache with `cargo sqlx prepare --workspace`.
 
 **The code and its evidence:**
 
-- `crates/domain/src/` (account, command, event, money, error), its properties in
-  `crates/domain/tests/it/properties.rs` and the shell's simulation in
-  `crates/app/tests/it/simulation.rs`.
+- `crates/domain/src/` (account, command, event, money, error, upcasting, projection,
+  invariants), its properties in `crates/domain/tests/it/properties.rs`, the store laws and
+  simulation in `crates/store-laws/`, the Postgres adapter in `crates/store-pg/`, and the HTTP
+  shell in `crates/http-api/`.
 - `crates/cli/` (the text parser) and its fuzz target `fuzz/fuzz_targets/parse_command.rs`.
 - `crates/domain/src/proofs.rs` (Kani harnesses).
 - `verification/lean-model/` and `crates/domain/tests/it/lean_oracle.rs` (the Lean model and the

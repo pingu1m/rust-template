@@ -1,0 +1,95 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT e.transaction_id::text AS \"transaction_id!\", e.global_position, e.stream_id,\n                  e.stream_version, e.event_type, e.event_version, e.payload\n           FROM events e JOIN projection_checkpoints c ON c.name = $1\n           WHERE (e.transaction_id, e.global_position) > (c.last_transaction_id, c.last_position)\n             AND e.transaction_id < pg_snapshot_xmin(pg_current_snapshot())\n           ORDER BY e.transaction_id, e.global_position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "transaction_id!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "global_position",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "global_position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "stream_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "stream_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "stream_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "stream_version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "event_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "event_version",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "event_version"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "payload",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "payload"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fff2b3ef0093378ba6df3a1775e3b8da018ddf92efe83956f45e686fc3569b48"
+}

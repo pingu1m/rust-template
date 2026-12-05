@@ -1,0 +1,35 @@
+# Human-owned paths: any change here needs the owner's review, whoever (or whatever) wrote it.
+/contracts/            @{{ owner }}
+/specs/                @{{ owner }}
+/Cargo.toml            @{{ owner }}
+/deny.toml             @{{ owner }}
+/rust-toolchain.toml   @{{ owner }}
+/.cargo/               @{{ owner }}
+/xtask/layers.toml     @{{ owner }}
+/.claude/              @{{ owner }}
+/.github/              @{{ owner }}
+/AGENTS.md             @{{ owner }}
+/CLAUDE.md             @{{ owner }}
+# Agent config and update-bot policy: the paths attacks arrive through (docs/security.md).
+/.mcp.json             @{{ owner }}
+/.codex/               @{{ owner }}
+/.gemini/              @{{ owner }}
+/.cursor/              @{{ owner }}
+/.vscode/              @{{ owner }}
+/renovate.json         @{{ owner }}
+# Accepted decisions: only a human sets an ADR to accepted.
+/docs/adr/             @{{ owner }}
+# The gates themselves: changing these could switch a guarantee off.
+/xtask/                @{{ owner }}
+/clippy.toml           @{{ owner }}
+/crates/*/Cargo.toml   @{{ owner }}
+/verification/          @{{ owner }}
+/fuzz/                  @{{ owner }}
+# Stored history and the API contract: an edit here rewrites the past or breaks clients.
+/migrations/                       @{{ owner }}
+/contracts/events/                 @{{ owner }}
+/contracts/api/                    @{{ owner }}
+/crates/domain/src/upcasting.rs    @{{ owner }}
+# Packaging (pinned base images) and template sync.
+/Dockerfile                        @{{ owner }}
+/copier.yml                        @{{ owner }}

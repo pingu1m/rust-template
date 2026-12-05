@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use domain::{Account, Amount, Command, CommandId, CommandKind, Event, decide, evolve};
+use domain::{Account, Amount, Command, CommandId, CommandKind, decide, describe, evolve};
 
 fn contracts_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/ledger")
@@ -26,24 +26,6 @@ fn parse_command(text: &str) -> Command {
         other => panic!("unknown command `{other}`"),
     };
     Command { id, kind }
-}
-
-/// Describes an outcome the way the scenario files spell it.
-pub(crate) fn describe(result: &Result<Vec<Event>, domain::DomainError>) -> String {
-    match result {
-        Err(error) => format!("error {}", error.code()),
-        Ok(events) if events.is_empty() => "no-op".to_owned(),
-        Ok(events) => events
-            .iter()
-            .map(|event| match *event {
-                Event::Opened { .. } => "opened".to_owned(),
-                Event::Deposited { amount, .. } => format!("deposited {amount}"),
-                Event::Withdrew { amount, .. } => format!("withdrew {amount}"),
-                Event::Closed { .. } => "closed".to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join(", "),
-    }
 }
 
 fn check_scenario(path: &Path) {
