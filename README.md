@@ -18,7 +18,8 @@ siblings with the same spec, contract scenarios and evidence idea:
 - **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs with
   `kani::cover!` against vacuous proofs, diff-scoped mutation testing.
 - **One gate:** `cargo xtask ci` runs fmt, clippy (`-D warnings`, pedantic + agent guardrails),
-  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, layer rules, tidy rules, spec
+  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, squawk (when installed),
+  replay-check, layer rules, tidy rules, spec
   evidence (every invariant names a test, proof or contract that exists) and the offline half of
   the `decider-core` skill eval. CI also runs Kani,
   the Lean model with its differential test, a fuzz run, diff-scoped mutation testing and, when the

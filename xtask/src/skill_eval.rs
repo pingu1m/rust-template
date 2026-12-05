@@ -62,8 +62,9 @@ pub(crate) fn grade(root: &Path, workspace: &Path) -> Result<(), String> {
     let text = fs::read_to_string(root.join(CASES)).map_err(|e| format!("read {CASES}: {e}"))?;
     let cases = parse_cases(&text);
     let mut problems = case_problems(&cases);
-    if let Err(message) = spec_evidence::check(workspace) {
-        problems.push(message);
+    match spec_evidence::review(workspace) {
+        Ok(found) => problems.extend(found.problems),
+        Err(message) => problems.push(message),
     }
     problems.extend(harnesses_without_cover(workspace)?);
     let reference_codes = error_codes(root)?;
