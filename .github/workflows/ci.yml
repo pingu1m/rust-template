@@ -100,8 +100,10 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s
           --health-retries 15
+    # The query macros read the committed .sqlx/ cache; the tests use DATABASE_URL at run time.
     env:
       DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      SQLX_OFFLINE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
