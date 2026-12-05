@@ -178,3 +178,23 @@ orval is the replacement path. A change to the file is lane D. **Not built:** oa
 breaking-change check against `main` (check the CLI flag first; it was not confirmed) and a shared
 fixture set (*contracts/api/fixtures/*: integers over 2^53, missing against null, unknown enum
 values, timestamps, error shapes). No protobuf until there is service-to-service RPC.
+
+### Calling the backend from the browser
+
+The service sends no CORS headers and the template ships no CORS setting: a browser page on
+another origin can't call it until you add one. When a frontend (for example one made from
+typescript-frontend-template) calls this service:
+
+- **The URL** is the frontend's build-time setting, read in the one place it builds services
+  (`VITE_API_URL` in the TypeScript template); it ships in the bundle, so it is never a secret.
+  This service only needs to listen where that URL points (`LEDGER_LISTEN`).
+- **One origin is the default.** Serve the built app and the API under the same origin (a reverse
+  proxy routes `/api/` to this service), so the browser sends no preflight and the service needs
+  no CORS rule; the frontend's URL is then the path prefix (`/api`).
+- **Two origins** need CORS headers for an allow-list of exact frontend origins, never `*` with
+  credentials (official: MDN, Fetch standard). Add it in `crates/http-api` as a layer on the
+  router, reading the allow-list from an environment variable that is empty by default, so a
+  service nobody configured still answers no cross-origin page. It is not built here: axum has no
+  CORS layer of its own, and `tower-http`'s would be a new dependency (an owner decision).
+- Calls from outside a browser (curl, a script, the tests) skip CORS entirely, so a working call
+  from them says nothing about the page; check it once from the built app in a browser.

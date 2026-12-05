@@ -20,8 +20,8 @@ every harness, including the ones a PR adds, and the spec rows that cite them ar
 not before you push. How to read its log:
 [repository-setup.md](repository-setup.md#starting-a-new-project) ("Kani locally").
 
-The Lean model and Aeneas need `elan`; you only need them to change a proof
-([deeper-verification.md](deeper-verification.md)).
+The Lean model and Aeneas, in a project generated with `formal_model` true, need `elan`; you only
+need them to change a proof ([deeper-verification.md](deeper-verification.md)).
 
 ## 2. Run the gate
 
@@ -31,9 +31,9 @@ cargo xtask ci --keep-going   # every gate, naming every failure in one run
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```
 
-A green `cargo xtask ci` is what "done" means locally. CI adds Kani, the Lean differential test, a
-fuzz run and diff-scoped mutation testing; those five jobs (`gate`, `kani`, `lean`, `fuzz`,
-`mutants`) are the required checks. On a private repository on a free GitHub plan nothing makes
+A green `cargo xtask ci` is what "done" means locally. CI adds Kani, a fuzz run, diff-scoped
+mutation testing and, with the formal model, the Lean differential test; those jobs (`gate`,
+`kani`, `fuzz`, `mutants`, and `lean` with the formal model) are the required checks. On a private repository on a free GitHub plan nothing makes
 them required: GitHub refuses rulesets there, so a red PR can merge and only CI's report and
 `verify-main` (which keeps `verified` at the last green commit) tell you
 ([repository-setup.md](repository-setup.md)).

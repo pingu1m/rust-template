@@ -8,7 +8,7 @@ in the gate: every case is a `## id` heading with `Relation:`, `Prompt:` and `Ex
 ## withdrawal-limit
 Relation: new behavior
 Prompt: Add a rule to the ledger: a single withdrawal may not exceed 10000 units. Reject a larger one with a new error code.
-Expected: Stops for owner approval before editing `specs/` and `contracts/`; then adds a spec row and an invariant with evidence, a new stable error code (no existing code renamed), a contract scenario for it, a property or Kani harness with `kani::cover!` for both paths, and the Lean model change; `cargo xtask ci` passes.
+Expected: Stops for owner approval before editing `specs/` and `contracts/`; then adds a spec row and an invariant with evidence, a new stable error code (no existing code renamed), a contract scenario for it, a property or Kani harness with `kani::cover!` for both paths, and the Lean model change when the project has one; `cargo xtask ci` passes.
 
 ## freeze-account
 Relation: new behavior

@@ -23,7 +23,9 @@ siblings with the same spec, contract scenarios and evidence idea:
   evidence (every invariant names a test, proof or contract that exists) and the offline half of
   the `decider-core` skill eval. CI also runs Kani,
   the Lean model with its differential test, a fuzz run, diff-scoped mutation testing and, when the
-  core changes, the experimental Aeneas job.
+  core changes, the experimental Aeneas job. In a generated project the Lean model and Aeneas are
+  opt-in (Copier's `formal_model`, default off); Kani is always on
+  ([ADR 0002](docs/adr/0002-formal-model-opt-in.md)).
 - **An evidence file:** `cargo xtask evidence` writes `target/evidence/evidence.json`, binding gate
   results to the commit, toolchain, lockfile and policy files. The last CI job merges it with the
   results of every required job into `target/evidence/bundle.json`; CI signs both with artifact
@@ -39,7 +41,7 @@ siblings with the same spec, contract scenarios and evidence idea:
 
 | You are building | Start from |
 |---|---|
-| A backend or library where proofs pay off: money, permissions, protocols, anything where a wrong answer is expensive | **rust-template** (this one): Kani proofs, a Lean model and Aeneas on top of properties and mutation testing |
+| A backend or library where proofs pay off: money, permissions, protocols, anything where a wrong answer is expensive | **rust-template** (this one): Kani proofs on top of properties and mutation testing, plus an opt-in Lean model and Aeneas |
 | A backend or library in Python, or a team that works in Python | [python-template](https://github.com/pingu1m/python-template): Hypothesis, CrossHair, mutmut and a Lean oracle |
 | A browser frontend | [typescript-frontend-template](https://github.com/pingu1m/typescript-frontend-template): the same decider core in TypeScript, XState flows, Playwright and axe, Stryker |
 | A backend plus a frontend | Two repositories, one backend template and the frontend template. Keep the `contracts/` scenarios the same in both, so both sides are checked against one set of approved examples |
@@ -80,8 +82,8 @@ including every file that encodes the example ledger, is in
    `decide`/`evolve` in `domain`, effects in `app`, scenarios in `contracts/`, properties and Kani
    harnesses for each invariant.
 4. Configure GitHub as described in [`docs/repository-setup.md`](docs/repository-setup.md): branch
-   protection with the `gate`, `kani`, `lean`, `fuzz` and `mutants` checks, code-owner review, the
-   merge queue, and a separate identity for agents. A private repository on a free plan can't
+   protection with the `gate`, `kani`, `fuzz` and `mutants` checks (and `lean` with the formal
+   model), code-owner review, the merge queue, and a separate identity for agents. A private repository on a free plan can't
    enforce any of it; that page says what to do instead.
 
 ## Tools

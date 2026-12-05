@@ -12,6 +12,7 @@
 mod agent_settings;
 mod append_only;
 mod bundle;
+mod contract_locks;
 mod evidence;
 mod gates;
 mod hidden_chars;
@@ -43,13 +44,14 @@ commands:
   layers         check crate dependencies against xtask/layers.toml
   skill-eval [WORKSPACE]
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
-  spec-evidence  check every invariant in specs/ names evidence that exists
+  spec-evidence  check every row of a spec's evidence table names evidence that exists
   rename NAME    rename the example domain (ledger) to NAME everywhere; see
                  docs/repository-setup.md
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
                  history and commented-out comments, required lines, doc and plan paths,
                  the length of AGENTS.md, invisible characters in every text file, and
-                 append-only corpus and migration files, and Copier template copies
+                 append-only corpus and migration files, Copier template copies, and
+                 contract copies against their locks
 ";
 
 fn main() -> ExitCode {

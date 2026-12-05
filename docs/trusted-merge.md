@@ -207,7 +207,7 @@ Links are in [sources.md](sources.md).
 
 | Rule | Why |
 |---|---|
-| Deterministic checks block: the required `gate`, `kani`, `lean`, `fuzz` and `mutants` jobs | They give the same answer every time and cost no reviewer time |
+| Deterministic checks block: the required `gate`, `kani`, `fuzz` and `mutants` jobs, and `lean` with the formal model | They give the same answer every time and cost no reviewer time |
 | At most **one** AI reviewer, posting comments only, **never a required check** | Developers accepted 36.4% of AI review comments they replied to (study) and adopted 16.6% of AI suggestions against 56.5% of human ones (study); as a required check that precision blocks hundreds of good PRs a day (opinion) |
 | Route humans to risky PRs by cheap metadata: paths and CODEOWNERS, size, file types, the hard exclusions above | Patch size and file types predicted the costliest agent PRs to review at AUC 0.84–0.96 (study; it predicts review cost, not defects). Start with rules, not a model |
 | AI security triage is a hint, not a gate | An LLM triaging Semgrep findings reached precision 0.14 at recall 0.72 (study) |

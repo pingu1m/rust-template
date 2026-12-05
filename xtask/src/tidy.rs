@@ -12,17 +12,21 @@
 //!   [`is_commented_out_code`]). AI tools copy defective commented-out code into new code (FSE 2026,
 //!   "Comment Traps"); deleted code lives in git history.
 //! - Every backticked repository path in `AGENTS.md`, `docs/` and `plans/` exists (see
-//!   [`doc_paths`]), so a rename can't leave the docs pointing at nothing.
+//!   [`doc_paths`]), so a rename can't leave the docs pointing at nothing. In a project made with
+//!   Copier, the docs may name the paths it left in the template (the template-only paths, and the
+//!   formal-model paths when it answered false; [`template_copies::paths_left_in_the_template`]).
 //! - `AGENTS.md` stays at most [`AGENTS_MAX_LINES`] lines: rules an agent wouldn't infer, not a tour.
 //! - No tracked or new text file holds a zero-width or bidirectional control character (see
 //!   [`crate::hidden_chars`]).
 //! - The golden event corpus and the migrations are append-only (see [`crate::append_only`]).
 //! - Each Copier template copy renders back to its file (see [`crate::template_copies`]).
+//! - Every contract copied from another repository matches its lock (see
+//!   [`crate::contract_locks`]).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{append_only, hidden_chars, say, template_copies};
+use crate::{append_only, contract_locks, hidden_chars, say, template_copies};
 
 /// The largest a file may grow before it must be split (house standard: split above ~800).
 const MAX_PRODUCTION_LINES: usize = 800;
@@ -107,6 +111,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     problems.extend(hidden_chars::check(root));
     problems.extend(append_only::check(root));
     problems.extend(template_copies::check(root));
+    problems.extend(contract_locks::check(root));
     if problems.is_empty() {
         say(&format!("tidy: ok ({} files)", files.len()));
         Ok(())
@@ -144,6 +149,7 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
             collect_files(&root.join(dir), "md", &mut docs)?;
         }
     }
+    let template_only = template_copies::paths_left_in_the_template(root);
     let mut problems = Vec::new();
     for doc in &docs {
         let text = fs::read_to_string(doc).map_err(|e| format!("read {}: {e}", doc.display()))?;
@@ -156,7 +162,13 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
                 .unwrap_or("");
             let names_repository =
                 !top.is_empty() && root.join(top).is_dir() && !GENERATED_DIRECTORIES.contains(&top);
-            if names_repository && !root.join(path.trim_end_matches('/')).exists() {
+            let path_in_template = template_only
+                .iter()
+                .any(|kept| path.trim_start_matches("./").starts_with(kept));
+            if names_repository
+                && !path_in_template
+                && !root.join(path.trim_end_matches('/')).exists()
+            {
                 problems.push(format!(
                     "{shown}: `{path}` does not exist; fix or drop the reference"
                 ));
@@ -381,6 +393,31 @@ mod tests {
         let problems = problems.expect("readable docs");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn a_generated_project_may_name_the_paths_it_left_in_the_template() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-formal-{}", std::process::id()));
+        fs::create_dir_all(root.join("verification")).expect("create verification");
+        fs::create_dir_all(root.join("crates")).expect("create crates");
+        fs::create_dir_all(root.join(".github")).expect("create .github");
+        fs::write(
+            root.join("AGENTS.md"),
+            "`verification/lean-model/` `verification/spec-mutants.sh` `verification/gone.md` \
+             `crates/domain/tests/it/lean_oracle.rs` `.github/workflows/generated-project.yml`\n",
+        )
+        .expect("write AGENTS.md");
+        let without_answers = check_doc_paths(&root);
+        fs::write(root.join(".copier-answers.yml"), "formal_model: true\n").expect("write");
+        let with_model = check_doc_paths(&root);
+        fs::write(root.join(".copier-answers.yml"), "formal_model: false\n").expect("write");
+        let without_model = check_doc_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(without_answers.expect("readable docs").len(), 5);
+        assert_eq!(with_model.expect("readable docs").len(), 4);
+        let without_model = without_model.expect("readable docs");
+        assert_eq!(without_model.len(), 1, "{without_model:?}");
+        assert!(without_model[0].contains("`verification/gone.md`"));
     }
 
     #[test]

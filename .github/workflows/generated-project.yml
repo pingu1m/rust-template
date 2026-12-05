@@ -1,8 +1,10 @@
 name: generated-project
 
-# A project freshly made from this commit with Copier must pass its own gate: the template's gate
-# can't see what Copier leaves out (copier.yml, the .jinja twins) or renders. Not a required check;
-# it runs when the files Copier reads or the gate checks change, and on every push to main.
+# A project freshly made from this commit with Copier must pass its own gate, once per
+# `formal_model` answer: the template's gate can't see what Copier leaves out (copier.yml, the
+# .jinja twins, the formal-model paths) or renders. Not a required check; it runs when the files
+# Copier reads or the gate checks change, and on every push to main. Copier leaves this workflow
+# out of projects.
 on:
   pull_request:
     paths:
@@ -11,6 +13,8 @@ on:
       - "docs/**"
       - "plans/**"
       - "AGENTS.md"
+      - "specs/**"
+      - "verification/**"
       - "xtask/**"
       - ".github/workflows/generated-project.yml"
   push:
@@ -33,6 +37,10 @@ jobs:
   generated-project:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        formal_model: [false, true]
     steps:
       # Full history: Copier clones the checkout and renders the commit at HEAD.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,20 +49,42 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Generate a project from this commit with Copier
+        env:
+          FORMAL_MODEL: ${{ matrix.formal_model }}
         run: |
           pipx run --spec copier==9.19.1 copier copy --defaults --vcs-ref HEAD \
             --data project_name=generated-project --data owner=example-owner \
-            template project
+            --data "formal_model=$FORMAL_MODEL" template project
           cd project
           git init --quiet
           git add .
           git -c user.name=ci -c user.email=ci@example.com commit --quiet -m "Generated project"
+      # Without the formal model nothing of it may reach the project: no file, no job, no spec row.
+      - name: The project has the formal model only when asked
+        working-directory: project
+        env:
+          FORMAL_MODEL: ${{ matrix.formal_model }}
+        run: |
+          leftovers=$(git ls-files | grep -i -E 'lean|aeneas|spec-mutants|check-axioms|generated-project' || true)
+          jobs=$(grep -n -E '^  (lean|aeneas):' .github/workflows/*.yml || true)
+          citations=$(grep -n -i 'lean' specs/*.md || true)
+          if [ "$FORMAL_MODEL" = "true" ]; then
+            test -d verification/lean-model && test -f .github/workflows/aeneas.yml && test -n "$jobs" && test -n "$citations"
+          elif [ -n "$leftovers$jobs$citations" ]; then
+            printf 'formal-model leftovers:\n%s\n%s\n%s\n' "$leftovers" "$jobs" "$citations" >&2
+            exit 1
+          fi
+          if git ls-files | grep -q -E '\.jinja$|^copier\.yml$|generated-project\.yml$'; then
+            echo "template-only files reached the project" >&2
+            exit 1
+          fi
       - name: Install the pinned toolchain from rust-toolchain.toml
         working-directory: project
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: project
+          key: formal-model-${{ matrix.formal_model }}
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest,cargo-deny,cargo-machete,typos-cli

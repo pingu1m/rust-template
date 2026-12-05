@@ -2,7 +2,9 @@
 
 **Status:** the template ships **running, CI-checked examples** of every technique below (see
 [Running examples](#running-examples)). Copy their shape when a component's risk justifies it.
-Concentrate deep proofs under small, stable, reused cores; never on fast-moving glue.
+Concentrate deep proofs under small, stable, reused cores; never on fast-moving glue. In a
+generated project the Lean model and Aeneas are **opt-in** (Copier's `formal_model`, default
+false) and Kani is always on ([The formal model is opt-in](#the-formal-model-is-opt-in)).
 
 ## Choose by risk
 
@@ -40,8 +42,9 @@ keep every disagreement as a regression fixture.
 Differential testing only covers what its generators produce. Cedar's generators emit only valid
 syntax trees, so it missed parser bugs, and a non-termination bug whose inputs were rare. Cedar
 runs its large differential campaigns daily, about 6 hours per target, off the per-PR path; a
-minimized corpus runs in regular CI (FSE 2024, arXiv 2407.01688; self-reported). This template's
-`lean` job is the per-PR part only: 60,000 generated commands from one generator.
+minimized corpus runs in regular CI (FSE 2024, arXiv 2407.01688; self-reported). The `lean` job
+(here, and in a project with the formal model) is the per-PR part only: 60,000 generated commands
+from one generator.
 
 ## Proofs and agents
 
@@ -76,6 +79,38 @@ Prove a component only if every answer is yes:
 If any answer is no, use tests, observability, feature flags and fast rollback instead. Proof is a
 scoping tool, not a coverage tool: pick the small core, prove it, test the rest.
 
+### The formal model is opt-in
+
+A project made with Copier gets the Lean model only when it answers `formal_model` true (default
+false; [ADR 0002](adr/0002-formal-model-opt-in.md)). The Lean model, its theorems, witnesses and
+spec mutants, the Lean oracle with its differential and scenario tests, the `lean` CI job and
+Aeneas all come with that answer and with nothing else. In our own runs Kani caught the one real
+code bug a proof found (refusing a withdrawal of the whole balance, which the property tests
+missed); the Lean model caught no code bug, and its value was showing the theorems were weaker than
+the spec (10 of 16 spec mutants survived before the spec-table theorem); the one real spec bug came
+from the simulation; and every new domain paid to rewrite the model, its theorems and its mutants.
+Cedar saw the same ratio (proofs 4 bugs, differential and property tests 21; study, self-reported).
+
+On in every project, whatever the answer: Kani on the core, including `decide_matches_the_spec`
+(the code against the spec table), mutation testing, the simulation,
+[TRUSTED-BASE.md](../verification/TRUSTED-BASE.md) for what the project has, human ownership of
+the reference rules, and the reward-hacking rules below.
+
+**Turning it on later**, when a rule passes every check in
+[Should this be proved?](#should-this-be-proved): re-run Copier with the answer changed, review the
+diff like any other, and model your own rules before the `lean` job can pass.
+
+```bash
+uvx --from 'copier==9.19.1' copier update --defaults --data formal_model=true --conflict rej
+```
+
+Or copy `verification/lean-model/`, `verification/spec-mutants.sh`, `verification/check-axioms.sh`,
+`crates/domain/tests/it/lean_oracle.rs` (and its `mod` line) and the `lean` job from
+[the template](https://github.com/pingu1m/rust-template) by hand; Aeneas is
+`verification/aeneas/` and `.github/workflows/aeneas.yml`. Either way it is a gate change, made by
+the owner in its own PR, with the `lean` check added to the required checks
+([repository-setup.md](repository-setup.md#checklist-for-a-new-project)).
+
 ### Design for verifiability
 
 - **Guard and proposer.** Let an unproven stage propose a value and a small proven guard clip it,
@@ -98,12 +133,13 @@ scoping tool, not a coverage tool: pick the small core, prove it, test the rest.
 An agent told to change code until a proof closes can rewrite the code into something that
 satisfies the proof trivially. So:
 
-- Never change shipped code, a reference rule (`expected` in `proofs.rs`, `Model.lean`) or an
-  assumption only to make a proof close.
+- Never change shipped code, a reference rule (`expected` in `proofs.rs`, and `Model.lean` when the
+  project has the formal model) or an assumption only to make a proof close.
 - A PR that changes core code and proofs together says which inputs now behave differently (the
   PR template asks). The contract scenarios and the golden event corpus must pass unchanged.
-- The checks on the checks: `kani::cover!` in every harness, witnesses for every Lean theorem with
-  hypotheses (`LedgerModel/Witnesses.lean`), spec mutants that every theorem set must kill
+- The checks on the checks: `kani::cover!` in every harness, mutation testing on the code and on
+  `xtask/`, and, with the formal model, witnesses for every Lean theorem with hypotheses
+  (`LedgerModel/Witnesses.lean`), spec mutants that every theorem set must kill
   (`verification/spec-mutants.sh`), and the Lean model run against the approved scenarios.
 
 ### What proofs cannot stop
@@ -124,31 +160,42 @@ wrong entry point are not proof-shaped. Key custody and agent access are in
 
 ## Running examples
 
-Each of these runs in CI on the example ledger. Copy the pattern for your own domain.
+Each of these runs in CI on the example ledger. Copy the pattern for your own domain. Every
+project has these:
 
 | Technique | Where | CI job | What it establishes |
 |---|---|---|---|
 | Kani laws | `crates/domain/src/proofs.rs` (`withdraw_conserves_value`, `deposit_conserves_value`, `accepted_events_always_replay`) | `kani` | The laws hold for every input |
 | Kani function contracts | `#[kani::ensures]` on `Amount::checked_add`/`checked_sub`; `proof_for_contract` proves them; `stub_verified` reuses them | `kani` | Compositional proof: callers rely on the proved contract, not the body |
 | Kani equivalence to a reference | `decide_matches_the_spec`: the rules equal `expected`, written straight from the spec table | `kani` | For every status and command, the code does what the table says |
+| Deterministic simulation | `crates/app/tests/it/simulation.rs` | `gate` | Under any interleaving of two clients: the history replays, no reported command is lost, none is applied twice |
+| Fuzzing | `fuzz/fuzz_targets/parse_command.rs` | `fuzz` | The input parser never panics and round-trips (about 13 million inputs in 30 s locally) |
+| Mutation testing | `cargo mutants --in-diff` | `mutants` (PRs) | The tests notice deliberate breakage in changed lines |
+
+The formal model, in this repository and in projects generated with `formal_model` true:
+
+| Technique | Where | CI job | What it establishes |
+|---|---|---|---|
 | Lean reference model | `verification/lean-model/` (model, 8 theorems, compiled oracle; the Python template carries the same directory) | `lean` | The spec's laws, kernel-checked, with only standard axioms: `withdraw_conserves`, `deposit_conserves`, `accepted_events_apply`, `balance_stays_in_range`, `closed_is_final`, `applied_command_is_no_op`, `zero_amount_is_rejected`, and `decide_matches_the_spec` (the model's `decide` equals the contract table, written separately as `contractTable`, for every status and command, every rejection code included) |
 | Lean witnesses | `verification/lean-model/LedgerModel/Witnesses.lean` | `lean` | Every theorem's hypotheses can hold, so no theorem is vacuous |
 | Spec mutation | `verification/spec-mutants.sh` (16 deliberately wrong models: wrong limits, wrong effects, changes after close, and each of the seven rejection codes swapped) | `lean` | Each wrong model breaks at least one theorem, so the theorems are strong enough to notice it |
 | Lean model against the scenarios | `lean_model_meets_every_scenario` in `crates/domain/tests/it/lean_oracle.rs` | `lean` | The model gives the approved outcome on every line of `contracts/ledger/*.scenario` |
 | Differential test against Lean | `crates/domain/tests/it/lean_oracle.rs` (60,000 generated commands) | `lean` | The Rust core agrees with the proved model on every sample (Cedar pattern; evidence, not proof) |
 | Aeneas → Lean on shipped code | `verification/aeneas/` (`extract.sh`, generated `Domain.lean`, `Proofs.lean`) | `aeneas (experimental)` | Kernel-checked theorems about the translated Rust itself (`checked_sub` exact; withdrawal accepts exactly when non-zero and covered) |
-| Deterministic simulation | `crates/app/tests/it/simulation.rs` | `gate` | Under any interleaving of two clients: the history replays, no reported command is lost, none is applied twice |
-| Fuzzing | `fuzz/fuzz_targets/parse_command.rs` | `fuzz` | The input parser never panics and round-trips (about 13 million inputs in 30 s locally) |
-| Mutation testing | `cargo mutants --in-diff` | `mutants` (PRs) | The tests notice deliberate breakage in changed lines |
 
 Local commands:
 
 ```bash
 cargo kani -p domain -Z function-contracts -Z stubbing
+cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60
+```
+
+With the formal model:
+
+```bash
 cd verification/lean-model && lake build && ../check-axioms.sh AxiomCheck.lean && cd ../..
 verification/spec-mutants.sh
 cargo nextest run -p domain --run-ignored only lean_oracle
-cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60
 AENEAS_DIR=/path/to/aeneas-release verification/aeneas/extract.sh --check   # after core changes
 ```
 

@@ -2,7 +2,9 @@
 
 **Status:** the template's CI runs the gate, Kani, the Lean model with its differential test, a
 60-second fuzz run, diff-scoped mutation testing, the PostgreSQL `store-integration` job and the
-`package` image build and, when the core changes or weekly, the experimental Aeneas job. Every
+`package` image build and, when the core changes or weekly, the experimental Aeneas job. A project
+generated with `formal_model` false (the default) has no `lean` or `aeneas` job; one generated
+with true has both ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)). Every
 merge to `main` runs all of it again plus whole-workspace mutation testing (`verify-main.yml`). The
 budget rules, caching and deferred-check machinery below apply as volume grows.
 
@@ -90,7 +92,7 @@ Google, Meta, Uber, BMW, GitHub and Shopify all run three stages (study, self-re
 
 | Stage | What it does | In this template |
 |---|---|---|
-| Fast pre-merge gate | Selected checks on the PR | `pull_request`: `gate`, `kani`, `lean`, `fuzz`, `mutants`, all required by the ruleset |
+| Fast pre-merge gate | Selected checks on the PR | `pull_request`: `gate`, `kani`, `lean` (formal model only), `fuzz`, `mutants`, all required by the ruleset |
 | Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` runs on `pull_request` only |
 | Full post-merge run | Catches what selection missed; a failure triggers a revert | `verify-main.yml` on `push` to main reruns `ci` and mutates the whole workspace, then moves the `verified` branch (the "last fully verified" marker above, which gates deploy); Aeneas (advisory) runs weekly and when the core changes |
 
@@ -123,7 +125,7 @@ appear, adopt this policy (Uber, Slack: study, self-reported; build no tooling b
 4. Bring it back automatically after N consecutive passes (N = 20 is our pick; no source publishes
    one).
 5. **Never quarantine critical tests:** the property tests, contract scenarios, Kani harnesses and
-   Lean differential test that `specs/` names as evidence.
+   (with the formal model) the Lean differential test that `specs/` names as evidence.
 
 ### Merge queue and revert, as volume grows
 
@@ -157,14 +159,14 @@ about 2 minutes wall time because the jobs run in parallel.
 |---|---|---:|---|
 | `gate` | yes | 20 | 0.4–0.9 min |
 | `kani` | yes | 30 | 0.5–0.8 min |
-| `lean` | yes | 20 | 0.6–0.8 min |
+| `lean` (formal model only) | yes | 20 | 0.6–0.8 min |
 | `fuzz` | yes | 15 | 1.8–2.0 min |
 | `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) |
 | `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) |
 | `package` | no | 20 | 1.9–2.0 min |
-| `aeneas` | no | 45 | about 5 min |
+| `aeneas` (formal model only) | no | 45 | about 5 min |
 | `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes |
-| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`) | no | 30 | not measured yet; a cold cache builds the whole workspace once |
+| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per `formal_model` answer) | no | 30 | not measured yet; a cold cache builds the whole workspace once per answer |
 
 `store-integration` and `package` run in parallel with the required jobs, so they add no wall time
 to a PR (measured on the two runs of the PR that added them, December 2026). The whole-workspace
@@ -173,4 +175,4 @@ line, and the PR-time `mutants` job only sees the diff. The price is the lag abo
 deployable about 23 minutes after it lands. Shard that run (`cargo mutants --shard k/n` across a
 job matrix) when the lag starts to matter. `generated-project` runs on pushes to `main` and on PRs
 that change what Copier reads or the gate checks (`copier.yml`, `*.jinja`, `docs/`, `plans/`,
-`AGENTS.md`, `xtask/`).
+`AGENTS.md`, `xtask/`, `specs/`, `verification/`).

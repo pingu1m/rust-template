@@ -15,24 +15,40 @@ docs).
 ## What is templated
 
 Only files ending in `.jinja` (`_templates_suffix: ".jinja"`); everything else is copied as it is,
-so this repository stays a runnable, gated project. Two questions:
+so this repository stays a runnable, gated project. Three questions:
 
 | Question | Default | Used in |
 |---|---|---|
 | `project_name` | the destination folder's name | the project README's title |
 | `owner` | none: you must answer | the owner lines of CODEOWNERS, `LICENSE` and `ops/slo.yaml`, and the project README |
+| `formal_model` | false | whether the project gets the Lean model and Aeneas: their folders, the Lean oracle test, the `lean` job, `aeneas.yml`, the spec's Lean row and the Lean parts of `AGENTS.md` and `verification/TRUSTED-BASE.md` ([ADR 0002](adr/0002-formal-model-opt-in.md)) |
 
 `owner` has no default on purpose: pressing Enter must not make the template's author the owner of
 a new project. The project README is its own short page (name, setup steps, commands, links),
 rendered from the README twin; this repository's `README.md` is the template's pitch and doesn't
-reach projects. CODEOWNERS, `LICENSE` and `ops/slo.yaml` each have a twin ending in `.jinja` next
-to them: Copier renders the twin to the plain file's path and skips the plain file. Each twin must
-render, with this repository's own answers, to its plain file byte for byte, and the README twin
-must start with the project name, link only to files that exist and never mention GitHub's
-template button; `cargo xtask tidy` checks all of it (`xtask/src/template_copies.rs`). Copier
-leaves out `copier.yml` and the twins, so in a project that check skips itself. Don't list a
-twinned path in `_exclude`: Copier matches exclusions against the rendered path, so that drops the
-rendered file too.
+reach projects. CODEOWNERS, `LICENSE`, `ops/slo.yaml`, `AGENTS.md`, `specs/ledger.md`,
+`verification/TRUSTED-BASE.md`, `ci.yml`, `verify-main.yml` and `crates/domain/tests/it/main.rs`
+each have a twin ending in `.jinja` next to them: Copier renders the twin to the plain file's path
+and skips the plain file. Each twin must render, with this repository's own answers
+(`formal_model` true), to its plain file byte for byte, every `.jinja` file must be one of the
+listed twins or Copier's own, and the README twin must start with the project name, link only to
+files that exist and never mention GitHub's template button; `cargo xtask tidy` checks all of it
+(`xtask/src/template_copies.rs`). Copier leaves out `copier.yml` and the twins, so in a project
+that check skips itself. Don't list a twinned path in `_exclude`: Copier matches exclusions
+against the rendered path, so that drops the rendered file too.
+
+A twin's answer-dependent lines sit between whole-line tags: `{% if formal_model %}`,
+`{% if not formal_model %}`, `{% else %}` and `{% endif %}`, each alone on its line, which
+`_envops` (`trim_blocks`, `lstrip_blocks`) removes without a trace. A stretch holding `${{ }}`
+(GitHub expressions) or other braces starts with `{% raw %}` at the start of its first line and
+ends with a `{% endraw %}` line. tidy's renderer understands exactly these forms; the
+`generated-project` workflow renders both answers with real Copier.
+
+`.github/CODEOWNERS` ends with a `# Template only` block (paths a project never gets, such as
+`copier.yml`, the twins and `generated-project.yml`); its twin stops before that block, and tidy
+fails if the twin names an excluded or `.jinja` path. In a project generated with `formal_model`
+false, tidy lets `docs/` name the formal-model paths, because they point at the template; the list
+is `FORMAL_MODEL_PATHS` in `xtask/src/template_copies.rs`, tested against `copier.yml`.
 
 The example domain's name (`ledger`) and every name made from it (the spec, scenarios, corpus, API
 contract, binaries, environment variables, telemetry, image tag, Lean model) are not templated, so
@@ -45,6 +61,9 @@ when you start ([repository-setup.md](repository-setup.md#starting-a-new-project
 ```bash
 uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
 ```
+
+Copier asks the three questions; to answer on the command line, add `--data owner=<you>` and
+`--data formal_model=false` (or `true`).
 
 - **The SSH URL, not `gh:pingu1m/rust-template`.** Copier expands `gh:` to an HTTPS URL, which
   fails for a private repository unless git has stored HTTPS credentials. The SSH URL uses your

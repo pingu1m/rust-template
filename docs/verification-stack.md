@@ -8,12 +8,16 @@ mistake, turn it into a check lower in this list rather than another sentence in
    7  Guidance          AGENTS.md · docs/ · decider-core skill · ADRs · example code
    6  Human ownership   specs/ + contracts/ (owner approves) · CODEOWNERS · PR relation declaration
    5  Agent harness     permissions (deny / ask) · hooks after every edit and before stopping
-   4  Behavior evidence unit tests · properties · contracts · Lean differential · simulation · fuzzing · mutation · spec-evidence
-   3  Proofs            Kani laws, contracts, spec equivalence · Lean model theorems · Aeneas (experimental)
+   4  Behavior evidence unit tests · properties · contracts · simulation · fuzzing · mutation · spec-evidence · Lean differential*
+   3  Proofs            Kani laws, contracts, spec equivalence · Lean model theorems* · Aeneas (experimental)*
    2  Lints + structure clippy -D warnings · xtask layers · xtask tidy · cargo-deny · machete · typos
    1  Types + compiler  no_std core · enums · newtypes · exhaustive match · Result
               ▼  strongest: impossible to get past
 ```
+
+\* The formal model: in this repository, and in a project only when Copier's `formal_model` is
+true (default false; [deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)).
+Every other layer is in every project.
 
 ## What each layer stops
 
@@ -34,7 +38,7 @@ mistake, turn it into a check lower in this list rather than another sentence in
 | Every edit (Claude Code hook) | `cargo fmt`, `cargo check` | under a second |
 | Agent tries to stop (hook) | clippy `-D warnings`, all tests | seconds |
 | End of a feature (developer or agent) | `cargo xtask ci`: all gates | seconds for small crates |
-| Push or PR (CI) | `gate` (all gates + evidence file + simulation), `kani`, `lean` (model, theorems, differential test), `fuzz` (60 s), `mutants` (PRs, changed lines), `aeneas` (experimental, when the core changes) | about a minute each |
+| Push or PR (CI) | `gate` (all gates + evidence file + simulation), `kani`, `fuzz` (60 s), `mutants` (PRs, changed lines); with the formal model also `lean` (model, theorems, differential test) and `aeneas` (experimental, when the core changes) | about a minute each |
 | Merge | CODEOWNERS review on protected paths; required checks; merge queue | human |
 | After merge (build it, see [trusted-merge.md](trusted-merge.md)) | random audits, deep verification queue, runtime monitors | async |
 
@@ -70,7 +74,7 @@ ownership: `.github/workflows/`, `.github/CODEOWNERS`; supply chain: `rust-toolc
 
 The `gate` job writes only that file, after scanning the change's commits for secrets (gitleaks)
 and auditing the workflows (zizmor). The last CI job, `evidence-bundle`, waits for `gate`, `kani`,
-`lean`, `fuzz` and (on pull requests) `mutants`, and runs `cargo xtask evidence-bundle` to write
+`lean` (formal model only), `fuzz` and (on pull requests) `mutants`, and runs `cargo xtask evidence-bundle` to write
 `target/evidence/bundle.json` (`rust-pr-evidence-bundle/v1-lite`): the commit, each required job's
 result, and the gate evidence embedded whole. It passes only when every listed job succeeded. The
 same job writes a CycloneDX 1.5 SBOM of the shipped `cli` binary (`cargo cyclonedx`) to
@@ -79,7 +83,7 @@ evidence files with a GitHub artifact attestation and attests the SBOM against t
 Build L2; [release.md](release.md#packaging-provenance-and-sbom)). A
 merge controller checks the bundle rather than trusting a green badge; see
 [trusted-merge.md](trusted-merge.md) for the full schema it grows into. `evidence-bundle` is not a
-required check; the five required checks keep their names.
+required check; the required checks keep their names.
 
 ## Known gaps
 

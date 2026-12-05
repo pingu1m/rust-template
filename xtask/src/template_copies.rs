@@ -1,11 +1,14 @@
 //! Part of `cargo xtask tidy`: each Copier template copy renders back to the file it copies, and
 //! the project README a new project gets is a page about that project.
 //!
-//! GitHub reads this repository's real `.github/CODEOWNERS`, `LICENSE` and `ops/slo.yaml`, while
-//! projects made with Copier get the rendered `.jinja` copies (Copier skips a file that has a
-//! `.jinja` twin). A copy differs from its file only in the templated owner lines, so rendering it
-//! with this repository's own answers ([`TEMPLATE_ANSWERS`]) must give the file back byte for
-//! byte; otherwise one of the two was edited alone.
+//! GitHub reads this repository's real files, while projects made with Copier get the rendered
+//! `.jinja` copies (Copier skips a file that has a `.jinja` twin). A copy differs from its file only
+//! in the templated owner lines and in the lines that depend on the `formal_model` answer, so
+//! rendering it with this repository's own answers ([`TEMPLATE_ANSWERS`], `formal_model` true)
+//! must give the file back byte for byte; otherwise one of the two was edited alone. A `.jinja`
+//! file that is neither a listed copy nor one of Copier's own files fails, so no copy goes
+//! unchecked. `.github/CODEOWNERS` ends with a block for template-only paths that its copy leaves
+//! out; the copy must name no path a project doesn't get.
 //!
 //! The project README (`README.md.jinja`) is its own short page, not a copy of this repository's
 //! README: it must render a title from `project_name`, every relative link in it must resolve, and
@@ -16,17 +19,65 @@
 use std::fs;
 use std::path::Path;
 
+use crate::tidy::collect_files;
+
 /// Each template copy and the file it must render back to.
 const COPIES: &[(&str, &str)] = &[
     (".github/CODEOWNERS.jinja", ".github/CODEOWNERS"),
     ("LICENSE.jinja", "LICENSE"),
     ("ops/slo.yaml.jinja", "ops/slo.yaml"),
+    ("AGENTS.md.jinja", "AGENTS.md"),
+    (".github/workflows/ci.yml.jinja", ".github/workflows/ci.yml"),
+    (
+        ".github/workflows/verify-main.yml.jinja",
+        ".github/workflows/verify-main.yml",
+    ),
+    ("specs/ledger.md.jinja", "specs/ledger.md"),
+    (
+        "verification/TRUSTED-BASE.md.jinja",
+        "verification/TRUSTED-BASE.md",
+    ),
+    (
+        "crates/domain/tests/it/main.rs.jinja",
+        "crates/domain/tests/it/main.rs",
+    ),
 ];
+
+/// The `.jinja` files that are Copier's own rather than copies of a file here.
+const OTHER_TEMPLATES: &[&str] = &["README.md.jinja", "{{_copier_conf.answers_file}}.jinja"];
 
 /// The answers this repository's own plain files are written with. `copier.yml` gives `owner`
 /// no default, so a new project can't inherit the template author as its code owner.
 const TEMPLATE_ANSWERS: &[(&str, &str)] =
     &[("owner", "pingu1m"), ("project_name", "rust-template")];
+
+/// The paths no project gets: `copier.yml` excludes them always (tested), and in a project the docs
+/// may name them, because they point at the template.
+const TEMPLATE_ONLY_PATHS: &[&str] = &["copier.yml", ".github/workflows/generated-project.yml"];
+
+/// The paths a project generated with `formal_model` false doesn't get: the Lean model and
+/// Aeneas. `copier.yml` excludes exactly these (tested), and tidy lets that project's docs name
+/// them, because they point at the template.
+pub(crate) const FORMAL_MODEL_PATHS: &[&str] = &[
+    "verification/lean-model",
+    "verification/aeneas",
+    "verification/spec-mutants.sh",
+    "verification/check-axioms.sh",
+    "crates/domain/tests/it/lean_oracle.rs",
+    ".github/workflows/aeneas.yml",
+];
+
+/// The line in a project's Copier answers that says it has no formal model.
+const NO_FORMAL_MODEL: &str = "formal_model: false";
+
+/// The file a project made with Copier records its answers in.
+const ANSWERS_FILE: &str = ".copier-answers.yml";
+
+/// The line that opens the template-only block at the end of `.github/CODEOWNERS`.
+const TEMPLATE_ONLY: &str = "# Template only";
+
+/// The CODEOWNERS file whose copy stops before [`TEMPLATE_ONLY`].
+const CODEOWNERS: &str = ".github/CODEOWNERS";
 
 /// The Copier settings file; a project made from the template doesn't have it.
 const SETTINGS: &str = "copier.yml";
@@ -37,8 +88,11 @@ const PROJECT_README: (&str, &str) = ("README.md.jinja", "# {{ project_name }}")
 /// Wording that sends people to GitHub's template button instead of Copier.
 const TEMPLATE_BUTTON: &str = "Use this template";
 
-/// One problem per copy that is missing or doesn't render back to its file, and per problem with
-/// the project README.
+/// The prefix that opens a raw section on a twin's line, so GitHub's `${{ }}` stays as it is.
+const RAW_START: &str = "{% raw %}";
+
+/// One problem per copy that is missing or doesn't render back to its file, per unlisted copy,
+/// and per problem with the project README.
 pub(crate) fn check(root: &Path) -> Vec<String> {
     if !root.join(SETTINGS).exists() {
         return Vec::new();
@@ -48,15 +102,110 @@ pub(crate) fn check(root: &Path) -> Vec<String> {
         .filter_map(|(copy, file)| {
             let template = fs::read_to_string(root.join(copy)).unwrap_or_default();
             let real = fs::read_to_string(root.join(file)).unwrap_or_default();
-            (template.is_empty() || render(&template) != real).then(|| {
+            let expected = if *file == CODEOWNERS {
+                before_template_only(&real)
+            } else {
+                real.as_str()
+            };
+            (template.is_empty() || render(&template) != expected).then(|| {
                 format!(
                     "{copy}: does not render to {file} with this repository's answers; edit both"
                 )
             })
         })
         .collect();
+    problems.extend(unlisted_copies(root));
+    problems.extend(codeowners_problems(root));
     problems.extend(readme_problems(root));
     problems
+}
+
+/// The paths a project made with Copier doesn't have because they stay in the template: the
+/// template-only paths, and the formal-model paths when it answered `formal_model` false. Empty in
+/// the template itself and in a folder Copier didn't make.
+pub(crate) fn paths_left_in_the_template(root: &Path) -> Vec<&'static str> {
+    let Ok(answers) = fs::read_to_string(root.join(ANSWERS_FILE)) else {
+        return Vec::new();
+    };
+    if root.join(SETTINGS).exists() {
+        return Vec::new();
+    }
+    let mut paths = TEMPLATE_ONLY_PATHS.to_vec();
+    if answers.lines().any(|line| line.trim() == NO_FORMAL_MODEL) {
+        paths.extend_from_slice(FORMAL_MODEL_PATHS);
+    }
+    paths
+}
+
+/// The CODEOWNERS text up to its template-only block, which projects don't get.
+fn before_template_only(text: &str) -> &str {
+    text.find(&format!("\n{TEMPLATE_ONLY}"))
+        .map_or(text, |end| text.get(..=end).unwrap_or(text))
+}
+
+/// Every `.jinja` file that is neither a listed copy nor one of Copier's own templates.
+fn unlisted_copies(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for dir in [".github", "crates", "ops", "specs", "verification", "docs"] {
+        if root.join(dir).is_dir() && collect_files(&root.join(dir), "jinja", &mut files).is_err() {
+            return vec![format!("{dir}: could not be read")];
+        }
+    }
+    if let Ok(entries) = fs::read_dir(root) {
+        files.extend(
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "jinja")),
+        );
+    }
+    let mut problems: Vec<String> = files
+        .iter()
+        .filter_map(|file| {
+            let shown = file.strip_prefix(root).unwrap_or(file).to_str()?.to_owned();
+            let known = COPIES.iter().any(|(copy, _)| *copy == shown)
+                || OTHER_TEMPLATES.contains(&shown.as_str());
+            (!known).then(|| {
+                format!("{shown}: a template copy tidy doesn't check; add it to COPIES in xtask/src/template_copies.rs")
+            })
+        })
+        .collect();
+    problems.sort();
+    problems
+}
+
+/// Paths the CODEOWNERS copy names that a project never gets: excluded or `.jinja` paths.
+fn codeowners_problems(root: &Path) -> Vec<String> {
+    let copy = fs::read_to_string(root.join(format!("{CODEOWNERS}.jinja"))).unwrap_or_default();
+    let settings = fs::read_to_string(root.join(SETTINGS)).unwrap_or_default();
+    let excluded = excluded_paths(&settings);
+    copy.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|pattern| {
+            let path = pattern.trim_matches('/');
+            Path::new(path).extension().is_some_and(|ext| ext == "jinja")
+                || excluded.iter().any(|gone| gone == path)
+        })
+        .map(|pattern| {
+            format!("{CODEOWNERS}.jinja: names `{pattern}`, which projects don't get; move it to the `{TEMPLATE_ONLY}` block of {CODEOWNERS}")
+        })
+        .collect()
+}
+
+/// Every path in `copier.yml`'s `_exclude` list, with any `{% if %}` wrapper removed.
+fn excluded_paths(settings: &str) -> Vec<String> {
+    settings
+        .lines()
+        .skip_while(|line| line.trim() != "_exclude:")
+        .skip(1)
+        .take_while(|line| line.trim_start().starts_with("- "))
+        .map(|line| {
+            let entry = line.trim_start().trim_start_matches("- ").trim_matches('"');
+            let entry = entry.split("%}").nth(1).unwrap_or(entry);
+            entry.split("{%").next().unwrap_or(entry).to_owned()
+        })
+        .collect()
 }
 
 /// Problems with the project README template: its title, its links and the template button.
@@ -90,11 +239,35 @@ fn relative_links(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Replaces every `{{ name }}` with this repository's answer.
+/// Renders a copy the way Copier does with this repository's answers (`formal_model` true):
+/// whole-line `{% if formal_model %}`, `{% if not formal_model %}`, `{% else %}` and
+/// `{% endif %}` tags keep or drop the lines between them, a line-opening `{% raw %}` and a
+/// `{% endraw %}` line leave nothing behind, and every `{{ name }}` becomes its answer.
 fn render(template: &str) -> String {
+    let mut kept = Vec::new();
+    let mut conditions: Vec<bool> = Vec::new();
+    for line in template.split_inclusive('\n') {
+        match line.trim() {
+            "{% if formal_model %}" => conditions.push(true),
+            "{% if not formal_model %}" => conditions.push(false),
+            "{% else %}" => {
+                if let Some(last) = conditions.last_mut() {
+                    *last = !*last;
+                }
+            }
+            "{% endif %}" => {
+                conditions.pop();
+            }
+            "{% endraw %}" => {}
+            _ if conditions.iter().all(|kept_here| *kept_here) => {
+                kept.push(line.strip_prefix(RAW_START).unwrap_or(line));
+            }
+            _ => {}
+        }
+    }
     TEMPLATE_ANSWERS
         .iter()
-        .fold(template.to_owned(), |text, (name, value)| {
+        .fold(kept.concat(), |text, (name, value)| {
             text.replace(&format!("{{{{ {name} }}}}"), value)
         })
 }
@@ -104,15 +277,41 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{check, relative_links, render};
+    use super::{
+        COPIES, FORMAL_MODEL_PATHS, TEMPLATE_ONLY_PATHS, check, excluded_paths,
+        paths_left_in_the_template, relative_links, render,
+    };
+
+    /// The paths `copier.yml` excludes only when `formal_model` is false.
+    fn formal_model_exclusions(settings: &str) -> Vec<String> {
+        settings
+            .lines()
+            .filter(|line| line.contains("{% if not formal_model %}"))
+            .filter_map(|line| excluded_paths(&format!("_exclude:\n{line}")).pop())
+            .collect()
+    }
 
     fn scratch_repo(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("xtask-copies-{name}-{}", std::process::id()));
         fs::create_dir_all(root.join(".github")).expect("create root");
         fs::create_dir_all(root.join("ops")).expect("create ops");
-        fs::write(root.join("copier.yml"), "owner:\n  type: str\n").expect("write");
+        fs::write(
+            root.join("copier.yml"),
+            "_exclude:\n  - copier.yml\n  - \"{% if not formal_model %}model{% endif %}\"\n\nowner:\n  type: str\n",
+        )
+        .expect("write");
+        for (copy, file) in COPIES {
+            for path in [copy, file] {
+                let path = root.join(path);
+                fs::create_dir_all(path.parent().expect("a parent")).expect("create folder");
+                fs::write(path, "same\n").expect("write");
+            }
+        }
         for (file, text) in [
-            (".github/CODEOWNERS", "/specs/ @pingu1m\n"),
+            (
+                ".github/CODEOWNERS",
+                "/specs/ @pingu1m\n# Template only\n/copier.yml @pingu1m\n",
+            ),
             (".github/CODEOWNERS.jinja", "/specs/ @{{ owner }}\n"),
             ("LICENSE", "Copyright pingu1m\n"),
             ("LICENSE.jinja", "Copyright {{ owner }}\n"),
@@ -129,8 +328,12 @@ mod tests {
     }
 
     #[test]
-    fn answers_fill_the_template() {
+    fn answers_and_formal_model_blocks_fill_the_template() {
         assert_eq!(render("/specs/ @{{ owner }}\n"), "/specs/ @pingu1m\n");
+        let twin = "a\n{% if formal_model %}\n{% raw %}  lean: ${{ x }}\n{% endraw %}\n\
+                    {% else %}\nno lean\n{% endif %}\n{% if not formal_model %}\ngone\n{% endif %}\n\
+                    {% raw %}\nb\n{% endraw %}\n";
+        assert_eq!(render(twin), "a\n  lean: ${{ x }}\n\nb\n");
     }
 
     #[test]
@@ -143,7 +346,15 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_edited_alone_or_a_bad_project_readme_fails() {
+    fn exclusions_are_read_with_and_without_a_condition() {
+        let settings =
+            "_exclude:\n  - copier.yml\n  - \"{% if not formal_model %}a/b{% endif %}\"\n\nx: 1\n";
+        assert_eq!(excluded_paths(settings), ["copier.yml", "a/b"]);
+        assert_eq!(formal_model_exclusions(settings), ["a/b"]);
+    }
+
+    #[test]
+    fn a_copy_edited_alone_unlisted_or_naming_excluded_paths_or_a_bad_project_readme_fails() {
         let root = scratch_repo("bad");
         let clean = check(&root);
         fs::write(root.join("LICENSE"), "Copyright someone else\n").expect("write");
@@ -152,27 +363,88 @@ mod tests {
             "# Template\n\nUse this template. See [gone](docs/gone.md).\n",
         )
         .expect("write");
+        fs::write(root.join("ops/new.yaml.jinja"), "x\n").expect("write");
+        fs::write(
+            root.join(".github/CODEOWNERS.jinja"),
+            "/specs/ @{{ owner }}\n/model/ @{{ owner }}\n/ops/new.yaml.jinja @{{ owner }}\n",
+        )
+        .expect("write");
+        fs::write(
+            root.join(".github/CODEOWNERS"),
+            "/specs/ @pingu1m\n/model/ @pingu1m\n/ops/new.yaml.jinja @pingu1m\n",
+        )
+        .expect("write");
         let problems = check(&root);
         fs::remove_file(root.join("copier.yml")).expect("remove settings");
         let in_a_project = check(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         assert_eq!(clean, Vec::<String>::new());
-        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert_eq!(problems.len(), 7, "{problems:?}");
         assert!(
             problems[0].starts_with("LICENSE.jinja: does not render"),
             "{problems:?}"
         );
-        assert!(problems[1].contains("must start with"), "{problems:?}");
-        assert!(problems[2].contains("Use this template"), "{problems:?}");
-        assert!(problems[3].contains("`docs/gone.md`"), "{problems:?}");
+        assert!(
+            problems[1].starts_with("ops/new.yaml.jinja: a template copy tidy doesn't check"),
+            "{problems:?}"
+        );
+        assert!(problems[2].contains("names `/model/`"), "{problems:?}");
+        assert!(
+            problems[3].contains("names `/ops/new.yaml.jinja`"),
+            "{problems:?}"
+        );
+        assert!(problems[4].contains("must start with"), "{problems:?}");
+        assert!(problems[5].contains("Use this template"), "{problems:?}");
+        assert!(problems[6].contains("`docs/gone.md`"), "{problems:?}");
         assert_eq!(in_a_project, Vec::<String>::new());
     }
 
     #[test]
-    fn this_repository_s_template_copies_match_their_files() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    fn only_a_generated_project_leaves_paths_in_the_template() {
+        let root =
+            std::env::temp_dir().join(format!("xtask-copies-answers-{}", std::process::id()));
+        fs::create_dir_all(&root).expect("create root");
+        let without_answers = paths_left_in_the_template(&root);
+        fs::write(root.join(".copier-answers.yml"), "formal_model: true\n").expect("write");
+        let with_model = paths_left_in_the_template(&root);
+        fs::write(root.join(".copier-answers.yml"), "formal_model: false\n").expect("write");
+        let without_model = paths_left_in_the_template(&root);
+        fs::write(root.join("copier.yml"), "").expect("write");
+        let in_the_template = paths_left_in_the_template(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(without_answers, Vec::<&str>::new());
+        assert_eq!(with_model, TEMPLATE_ONLY_PATHS);
+        assert_eq!(
+            without_model,
+            [TEMPLATE_ONLY_PATHS, FORMAL_MODEL_PATHS].concat()
+        );
+        assert_eq!(in_the_template, Vec::<&str>::new());
+    }
+
+    fn repo_root() -> &'static Path {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
-            .expect("repo root");
-        assert_eq!(check(root), Vec::<String>::new());
+            .expect("repo root")
+    }
+
+    #[test]
+    fn this_repository_s_template_copies_match_their_files() {
+        assert_eq!(check(repo_root()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn copier_excludes_exactly_the_formal_model_paths_and_they_exist_here() {
+        // A project made with Copier has no copier.yml and nothing to compare.
+        let Ok(settings) = fs::read_to_string(repo_root().join("copier.yml")) else {
+            return;
+        };
+        assert_eq!(formal_model_exclusions(&settings), FORMAL_MODEL_PATHS);
+        let always = excluded_paths(&settings);
+        for path in TEMPLATE_ONLY_PATHS {
+            assert!(always.contains(&(*path).to_owned()), "{path}");
+        }
+        for path in FORMAL_MODEL_PATHS.iter().chain(TEMPLATE_ONLY_PATHS) {
+            assert!(repo_root().join(path).exists(), "{path}");
+        }
     }
 }

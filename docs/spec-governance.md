@@ -111,6 +111,38 @@ ADDED, MODIFIED and REMOVED requirement ids per version (OpenSpec's delta model;
 formats, not the toolkits (Spec Kit, Kiro, OpenSpec): none publishes outcome evidence.
 `cargo xtask spec-evidence` skips files whose names start with `_`.
 
+## Copying another repository's contracts
+
+When this service implements rules another repository owns (a shared domain, another service's
+scenarios), copy that repository's files into `contracts/<domain>/` with a lock beside each one,
+never retype them. A lock, `<name>.lock.json`, records the source repository, the full commit id,
+the file's path there and the copy's SHA-256. Tidy (`xtask/src/contract_locks.rs`) hashes every
+`*.lock.json` under `contracts/` against the copy beside it (named like the lock's `path`), so an
+edited copy fails with the commit to copy from again; the sibling typescript-frontend-template runs
+the same check. A disagreement is a spec question for the other repository's owner, never an edit
+to the copy; update by copying again from a newer merged commit, as an owner-approved PR.
+
+The copy, from the domain's folder in the other repository (here `OWNER/stock-api`, domain
+`inventory`). The loop variable is `file`, never `path`: in zsh `path` is the array tied to
+`PATH`, so assigning it breaks every command after it.
+
+```bash
+src=OWNER/stock-api
+domain=inventory
+commit=$(gh api "repos/$src/commits/main" --jq .sha)   # or the merged commit you reviewed
+mkdir -p "contracts/$domain"
+for file in $(gh api "repos/$src/contents/contracts/$domain?ref=$commit" \
+    --jq '.[] | select(.name | endswith(".scenario")) | .path'); do
+  name=$(basename "$file" .scenario)
+  gh api "repos/$src/contents/$file?ref=$commit" -H 'Accept: application/vnd.github.raw' \
+    > "contracts/$domain/$name.scenario"
+  sha=$(shasum -a 256 "contracts/$domain/$name.scenario" | cut -d' ' -f1)
+  printf '{\n  "source": "%s",\n  "commit": "%s",\n  "path": "%s",\n  "sha256": "%s"\n}\n' \
+    "$src" "$commit" "$file" "$sha" > "contracts/$domain/$name.lock.json"
+done
+cargo xtask ci
+```
+
 ## Two certificates
 
 From the CLEVER benchmark design:
