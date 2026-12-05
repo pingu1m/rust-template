@@ -2,13 +2,15 @@
 # The ledger reference model
 
 The rules of `specs/ledger.md`, written as directly as possible over natural numbers. This model is
-independent of the Rust code: it is the spec made executable and provable. `Proofs.lean` proves its
-laws; `Main.lean` runs it as an oracle that the Rust implementation is compared against.
+independent of the implementation: it is the spec made executable and provable. `Proofs.lean` proves
+its laws; `Main.lean` runs it as an oracle that the implementation is compared against
+(`crates/domain/tests/it/lean_oracle.rs` in the Rust template, `tests/core/test_lean_oracle.py` in
+the Python template). Both templates carry this directory unchanged.
 -/
 
 namespace Ledger
 
-/-- The largest balance an account can hold: amounts are `u64` minor units in Rust. -/
+/-- The largest balance an account can hold: `u64` in Rust, `MAX_MINOR_UNITS` in Python. -/
 def maxAmount : Nat := 2 ^ 64 - 1
 
 /-- The business state the rules read. -/

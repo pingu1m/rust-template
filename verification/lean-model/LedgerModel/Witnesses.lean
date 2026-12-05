@@ -4,38 +4,43 @@ import LedgerModel.Proofs
 # Witnesses: the theorems' hypotheses can hold
 
 A theorem whose hypotheses can never all be true proves nothing. For each theorem in `Proofs.lean`
-that has hypotheses, an `example` below gives a concrete input that satisfies all of them, checked
-by `lake build`. Theorems without hypotheses (`closed_is_final`, `zero_amount_is_rejected`) need
-none.
+with hypotheses, a concrete input below satisfies all of them, checked by `lake build`, so the
+theorem says something about at least that input. Theorems without hypotheses (`closed_is_final`,
+`zero_amount_is_rejected`, `decide_matches_the_spec`) need none.
 -/
 
 namespace Ledger
 
-/-- `withdraw_conserves`: a withdrawal is accepted, here one of exactly the balance. -/
-example : ∃ balance id amount event,
-    decide (.opened balance) ⟨id, .withdraw amount⟩ = .accepted event :=
-  ⟨10, 1, 10, .withdrew 1 10, rfl⟩
+/-- `withdraw_conserves`: withdrawing 3 from a balance of 10 is accepted. -/
+example : decide (.opened 10) ⟨1, .withdraw 3⟩ = .accepted (.withdrew 1 3) := rfl
 
-/-- `deposit_conserves`: a deposit is accepted, here one that fills the balance to `maxAmount`. -/
-example : ∃ balance id amount event,
-    decide (.opened balance) ⟨id, .deposit amount⟩ = .accepted event :=
-  ⟨maxAmount - 1, 1, 1, .deposited 1 1, by decide⟩
+/-- `withdraw_conserves` at the edge: withdrawing the whole balance is accepted. -/
+example : decide (.opened 10) ⟨1, .withdraw 10⟩ = .accepted (.withdrew 1 10) := rfl
 
-/-- `accepted_events_apply`: some status accepts some command, for each kind of command. -/
-example : ∃ status command event, decide status command = .accepted event :=
-  ⟨.unopened, ⟨1, .openAccount⟩, .opened 1, rfl⟩
+/-- `deposit_conserves`: depositing 5 into a balance of 10 is accepted. -/
+example : decide (.opened 10) ⟨1, .deposit 5⟩ = .accepted (.deposited 1 5) := rfl
 
-example : ∃ balance id event, decide (.opened balance) ⟨id, .close⟩ = .accepted event :=
-  ⟨0, 1, .closed 1, rfl⟩
+/-- `deposit_conserves` at the edge: a deposit that fills the balance to `maxAmount` is accepted. -/
+example : decide (.opened (maxAmount - 1)) ⟨1, .deposit 1⟩ = .accepted (.deposited 1 1) := by
+  decide
 
-/-- `balance_stays_in_range`: a bounded balance and an event that applies to it, here reaching
-`maxAmount`. -/
-example : ∃ balance event rest,
-    balance ≤ maxAmount ∧ evolve (.opened balance) event = some (.opened rest) :=
-  ⟨maxAmount - 1, .deposited 1 1, maxAmount, by decide, by decide⟩
+/-- `accepted_events_apply`: opening an unopened account is accepted. -/
+example : decide .unopened ⟨1, .openAccount⟩ = .accepted (.opened 1) := rfl
 
-/-- `applied_command_is_no_op`: a command whose id is in the account's applied list. -/
-example : ∃ (account : Account) (command : Command), command.id ∈ account.applied :=
-  ⟨{ status := .opened 5, applied := [1] }, ⟨1, .deposit 3⟩, List.mem_singleton.mpr rfl⟩
+/-- `accepted_events_apply`: closing an empty account is accepted. -/
+example : decide (.opened 0) ⟨2, .close⟩ = .accepted (.closed 2) := rfl
+
+/-- `balance_stays_in_range`: a balance within range, and an event that applies to it. -/
+example : 10 ≤ maxAmount ∧ evolve (.opened 10) (.deposited 1 5) = some (.opened 15) :=
+  ⟨by decide, rfl⟩
+
+/-- `balance_stays_in_range` at the edge: an event that brings the balance to `maxAmount`. -/
+example : maxAmount - 1 ≤ maxAmount ∧
+    evolve (.opened (maxAmount - 1)) (.deposited 1 1) = some (.opened maxAmount) :=
+  ⟨by decide, by decide⟩
+
+/-- `applied_command_is_no_op`: a command whose id is among the applied ids. -/
+example : (⟨1, .close⟩ : Command).id ∈ ({ status := .opened 0, applied := [1] } : Account).applied :=
+  by decide
 
 end Ledger
