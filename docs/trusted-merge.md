@@ -61,9 +61,9 @@ arrived through each of the agent-config paths ([security.md](security.md)).
 - Agent config: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.codex/`, `.gemini/`, `.cursor/`, `.vscode/`
 - Repository policy: `.github/workflows/`, `.github/CODEOWNERS`, `renovate.json`
 - Toolchain and package-manager policy: `rust-toolchain.toml`, `deny.toml`, `.cargo/config.toml`, `Cargo.toml`
-- Gates: `xtask/`, `clippy.toml`, `verification/`, `fuzz/`
-- Stored history and the API contract: `migrations/`, `contracts/events/`, `contracts/api/`, the
-  upcaster `crates/domain/src/upcasting.rs`
+- Gates: `xtask/`, `clippy.toml`, `verification/`, `fuzz/`, `crates/domain/src/proofs.rs` (Kani reference)
+- Stored history: `migrations/`, `contracts/events/`, the upcaster `crates/domain/src/upcasting.rs`
+- The API contract: `contracts/api/`
 - Packaging and template sync: `Dockerfile`, `copier.yml`
 
 Not a path, still lane D (to build in the controller): a lockfile diff that adds a crate name,

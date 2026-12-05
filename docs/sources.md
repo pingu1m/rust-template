@@ -39,6 +39,13 @@ industry figures are self-reported or observational, so treat them as directiona
 - **Certificate-Carrying Patch Promotion:** https://neurips.cc/virtual/2026/171439
 - **Proof-carrying code** (Necula): https://people.eecs.berkeley.edu/~necula/pcc.html
 - **ExVerus** proof repair: https://arxiv.org/pdf/2603.25810
+- **Anthropic, "LLMs are making formal software verification feasible at a much larger scale"**
+  (2026-10-22; official, self-reported): the spec is the main obstacle; proofs hold for a stated
+  machine model; patches were penalised to stop reward hacking. https://www.anthropic.com/research/formal-verification
+- **Fabio Akita, "Why don't we write definitive formal proofs of bug-free code?"** (2026-10-24;
+  secondary, opinion): proof pays where the spec is objective, slow to change and costly to get
+  wrong; proof-to-code ratios (seL4 about 23x, Anthropic about 33x); guard-and-proposer design.
+  https://akitaonrails.com/en/2026/10/24/why-dont-we-write-definitive-formal-proofs-of-bug-free-code/
 
 ## Rust practice
 

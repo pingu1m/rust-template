@@ -24,6 +24,8 @@
 /clippy.toml           @pingu1m
 /crates/*/Cargo.toml   @pingu1m
 /verification/          @pingu1m
+# What the Kani proofs are checked against: the reference `expected` and the harness assumptions.
+/crates/domain/src/proofs.rs   @pingu1m
 /fuzz/                  @pingu1m
 # Stored history and the API contract: an edit here rewrites the past or breaks clients.
 /migrations/                       @pingu1m

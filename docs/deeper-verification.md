@@ -55,6 +55,64 @@ minimized corpus runs in regular CI (FSE 2024, arXiv 2407.01688; self-reported).
 - Run a prover bake-off on your own obligations before choosing (DeepSeek-Prover, Kimina, Goedel,
   Harmonic Aristotle, AlphaProof Code if available).
 
+## Proving the right thing
+
+A proof says "no input breaks this statement, under this model of the world". It never says "no
+bugs": a proof of the wrong statement, or of a model that differs from the code, passes just as
+green. Humans own what is proved (specs, the reference rules, the model, the examples); machines
+check the proof text; every proof says what it trusts ([TRUSTED-BASE.md](../verification/TRUSTED-BASE.md)).
+Sources: Fabio Akita's review of Anthropic's formal-verification post (secondary, opinion) and the
+post itself (official, self-reported figures); see [sources.md](sources.md#proofs-and-specifications).
+
+### Should this be proved?
+
+Prove a component only if every answer is yes:
+
+- [ ] **Objective spec:** the rule is a table, an RFC or a law, not a judgment call.
+- [ ] **Slow to change:** the rule is unlikely to change in the next few months.
+- [ ] **High cost of error:** a violation loses money, data or trust, not a cosmetic glitch.
+- [ ] **Small isolated core:** the logic is pure and small enough to state in a page.
+
+If any answer is no, use tests, observability, feature flags and fast rollback instead. Proof is a
+scoping tool, not a coverage tool: pick the small core, prove it, test the rest.
+
+### Design for verifiability
+
+- **Guard and proposer.** Let an unproven stage propose a value and a small proven guard clip it,
+  so the law holds even when the proposal is garbage. Prove the guard, not the proposer.
+- **Keep the proof target small.** The ledger proves `decide_status` and `evolve_status` on a
+  copyable `Status` and tests the applied-ids bookkeeping (rule 2 below).
+- **Budget for size.** The article reports about 23 lines of proof per line of code for seL4
+  (200,000 for 8,700 lines of C) and about 33 for Anthropic's proofs (600,000 lines of Rocq per
+  18,000-instruction binary). Those are the article's figures, not re-checked.
+
+### Proof maintenance
+
+- A proof that breaks on most business-rule changes is in the wrong place: move that rule to
+  tests and record the move in an ADR.
+- Proof repair is a budgeted loop (see [Proofs and agents](#proofs-and-agents)); a proof that
+  can't be repaired defers the PR.
+
+### Reward hacking
+
+An agent told to change code until a proof closes can rewrite the code into something that
+satisfies the proof trivially. So:
+
+- Never change shipped code, a reference rule (`expected` in `proofs.rs`, `Model.lean`) or an
+  assumption only to make a proof close.
+- A PR that changes core code and proofs together says which inputs now behave differently (the
+  PR template asks). The contract scenarios and the golden event corpus must pass unchanged.
+- The checks on the checks: `kani::cover!` in every harness, witnesses for every Lean theorem with
+  hypotheses (`LedgerModel/Witnesses.lean`), spec mutants that every theorem set must kill
+  (`verification/spec-mutants.sh`), and the Lean model run against the approved scenarios.
+
+### What proofs cannot stop
+
+Leaked or misused credentials, an upstream fix that sits unreleased for months, and a patch to the
+wrong entry point are not proof-shaped. Key custody and agent access are in
+[security.md](security.md); how fast fixes reach this repository is in
+[upgrade-cadence.md](upgrade-cadence.md).
+
 ## Other checks worth adding when they apply
 
 - **Miri** for any `unsafe` (strict provenance, several seeds).
@@ -73,7 +131,10 @@ Each of these runs in CI on the example ledger. Copy the pattern for your own do
 | Kani laws | `crates/domain/src/proofs.rs` (`withdraw_conserves_value`, `deposit_conserves_value`, `accepted_events_always_replay`) | `kani` | The laws hold for every input |
 | Kani function contracts | `#[kani::ensures]` on `Amount::checked_add`/`checked_sub`; `proof_for_contract` proves them; `stub_verified` reuses them | `kani` | Compositional proof: callers rely on the proved contract, not the body |
 | Kani equivalence to a reference | `decide_matches_the_spec`: the rules equal `expected`, written straight from the spec table | `kani` | For every status and command, the code does what the table says |
-| Lean reference model | `verification/lean-model/` (model, 6 theorems, compiled oracle) | `lean` | The spec's laws, kernel-checked, with only standard axioms |
+| Lean reference model | `verification/lean-model/` (model, 7 theorems, compiled oracle) | `lean` | The spec's laws, kernel-checked, with only standard axioms |
+| Lean witnesses | `verification/lean-model/LedgerModel/Witnesses.lean` | `lean` | Every theorem's hypotheses can hold, so no theorem is vacuous |
+| Spec mutation | `verification/spec-mutants.sh` (5 deliberately wrong models) | `lean` | Each wrong model breaks at least one theorem, so the theorems are strong enough to notice it |
+| Lean model against the scenarios | `lean_model_meets_every_scenario` in `crates/domain/tests/it/lean_oracle.rs` | `lean` | The model gives the approved outcome on every line of `contracts/ledger/*.scenario` |
 | Differential test against Lean | `crates/domain/tests/it/lean_oracle.rs` (60,000 generated commands) | `lean` | The Rust core agrees with the proved model on every sample (Cedar pattern; evidence, not proof) |
 | Aeneas → Lean on shipped code | `verification/aeneas/` (`extract.sh`, generated `Domain.lean`, `Proofs.lean`) | `aeneas (experimental)` | Kernel-checked theorems about the translated Rust itself (`checked_sub` exact; withdrawal accepts exactly when non-zero and covered) |
 | Deterministic simulation | `crates/app/tests/it/simulation.rs` | `gate` | Under any interleaving of two clients: the history replays, no reported command is lost, none is applied twice |
@@ -85,6 +146,7 @@ Local commands:
 ```bash
 cargo kani -p domain -Z function-contracts -Z stubbing
 cd verification/lean-model && lake build && ../check-axioms.sh AxiomCheck.lean && cd ../..
+verification/spec-mutants.sh
 cargo nextest run -p domain --run-ignored only lean_oracle
 cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60
 AENEAS_DIR=/path/to/aeneas-release verification/aeneas/extract.sh --check   # after core changes

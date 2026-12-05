@@ -95,4 +95,11 @@ theorem applied_command_is_no_op (account : Account) (command : Command)
     (h : command.id ∈ account.applied) : account.decide command = none := by
   simp [Account.decide, h]
 
+/-- Counterexample `zero-amount moves` stays rejected: no status accepts a deposit or withdrawal
+of zero. -/
+theorem zero_amount_is_rejected (status : Status) (id : Nat) (event : Event) :
+    decide status ⟨id, .deposit 0⟩ ≠ .accepted event ∧
+      decide status ⟨id, .withdraw 0⟩ ≠ .accepted event := by
+  cases status <;> simp [decide]
+
 end Ledger

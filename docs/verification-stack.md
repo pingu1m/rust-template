@@ -54,13 +54,16 @@ of change needs.
 | Advisory | AI review comments | A second opinion; never a certificate |
 
 Report every proof outcome as one of `proved`, `bounded-only`, `counterexample`, `timeout`,
-`unsupported` or `skipped`. A timeout is not a proof.
+`unsupported` or `skipped`. A timeout is not a proof. Word every proof result as "proved X about
+Y, trusting Z": for example, "proved that accepted withdrawals conserve value about the Lean
+model, trusting the Lean kernel and that the model matches the spec". What each proof here trusts
+and leaves out is in [verification/TRUSTED-BASE.md](../verification/TRUSTED-BASE.md).
 
 ## The evidence file
 
 `cargo xtask evidence` writes `target/evidence/evidence.json` (`rust-pr-evidence/v1-lite`): commit,
 tree, dirty flag, toolchain versions, `Cargo.lock` id, the git ids of the policy paths (intent:
-`contracts/`, `specs/`, `verification/`; gates: `xtask/`, `fuzz/`, `clippy.toml`, `_typos.toml`,
+`contracts/`, `specs/`, `verification/`, the Kani reference `crates/domain/src/proofs.rs`; gates: `xtask/`, `fuzz/`, `clippy.toml`, `_typos.toml`,
 `.config/nextest.toml`, `.cargo/`; agent harness: `.claude/`, `AGENTS.md`, `CLAUDE.md`; CI and
 ownership: `.github/workflows/`, `.github/CODEOWNERS`; supply chain: `rust-toolchain.toml`,
 `deny.toml`, `Cargo.toml`, `renovate.json`), and every gate's result and time.
