@@ -1,7 +1,8 @@
 # Spec governance
 
-**Status:** spec packages, contract scenarios, the owner-approval rule and the `spec-evidence` gate
-are in the template. The spec-adequacy checks below are to **build** as the project grows.
+**Status:** spec packages, contract scenarios, the owner-approval rule, the `spec-evidence` gate,
+the change-request form, the spec and ADR templates and the `plans/` convention are in the
+template. The spec-adequacy checks below are to **build** as the project grows.
 
 ## Why the spec is the thing humans own
 
@@ -18,6 +19,42 @@ correct proof of a weakened spec proves nothing useful. So:
 - **Even mature projects keep spec review human:** the Rust standard library's verification effort
   checks proofs in CI but relies on expert review to judge whether contracts are sufficient.
 
+## From request to PR
+
+Requests arrive through the change-request issue form
+(`.github/ISSUE_TEMPLATE/change-request.yml`; blank issues are off). It asks for the relation, the
+expected behavior as EARS lines (`WHEN <trigger> THE SYSTEM SHALL <response>`), the current
+behavior or exact error, the area and the acceptance criteria. Why those fields: underspecified
+issues cut agent success from 43.8% to 23.7%, and asking clarifying questions brought it from
+22.4% back to 36.8% against a 41.6% fully-specified ceiling (study, preprint). Localization and
+expected behavior help agents; long reports and prose repro steps don't (study, preprint).
+
+**Triage.** If expected behavior, area or acceptance criteria are missing or contradict `specs/`,
+the agent asks at most five targeted questions in the issue, labels it `needs-clarification`, and
+stops. Then the relation decides the path, the way Rust decides "RFC or plain PR" ("changing shape
+does not change meaning" needs no RFC; official):
+
+| Relation | Spec change? | Plan file (`plans/`)? | Who approves |
+|---|---|---|---|
+| equivalence | no | only if it touches more than one crate | machine evidence |
+| same contract | no | if it touches more than one crate | machine evidence |
+| bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; a failing test first | machine evidence |
+| new behavior | **yes, a separate spec PR merged first** | yes | spec owner (CODEOWNERS) |
+
+A spec PR changes `specs/` and `contracts/` only; the implementation lands in later PRs against the
+merged spec. Plans follow [plans/README.md](../plans/README.md). Design decisions that change
+structure, a dependency, an interface or a gate become ADRs (`docs/adr/0000-template.md`; the
+triggers are in `AGENTS.md`). ADRs are cheap but nearly evidence-free on outcomes: about 63% of
+5,800 open-source ADRs were created already "accepted", and links to quality were small (study).
+So agents draft them as "proposed", a person accepts them, and each names the check that
+enforces it.
+
+**The decisive number.** Nobody has measured the share of PRs that keep an approved contract. The
+nearest proxy: of 33,549 agent PRs on popular repositories, about 33% were labelled docs, test,
+refactor, build, CI, chore, perf or style (meant not to change behavior), 24% fixes and 43%
+features (study; the sum is our inference, from classifier labels). The PR template's
+`Relation:` line is there so this repository measures its own share.
+
 ## The spec package
 
 One file per domain in `specs/`. It holds: owner, status, version; the contract; every invariant
@@ -27,6 +64,12 @@ exist, or if the `replay-matches` invariant is missing.
 
 Keep specs small. Write invariants only for rules that would actually hurt if broken; a handful per
 domain is right, dozens is a burden.
+
+A new domain starts from `specs/_template.md`: requirement ids with EARS lines, the invariant table,
+interfaces, non-functional rows (each with a number and a check), and a Changes section that lists
+ADDED, MODIFIED and REMOVED requirement ids per version (OpenSpec's delta model; official). Copy the
+formats, not the toolkits (Spec Kit, Kiro, OpenSpec): none publishes outcome evidence.
+`cargo xtask spec-evidence` skips files whose names start with `_`.
 
 ## Two certificates
 

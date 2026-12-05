@@ -1,0 +1,72 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices"
+  ],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "prConcurrentLimit": 10,
+  "prHourlyLimit": 4,
+  "labels": [
+    "dependencies"
+  ],
+  "lockFileMaintenance": {
+    "enabled": false
+  },
+  "packageRules": [
+    {
+      "description": "Lane A: patch updates of 1.0+ crates, after the wait and every required check.",
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "matchCurrentVersion": "!/^0/",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": true
+    },
+    {
+      "description": "Majors change behavior on purpose: a human reads them.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "lane-d"
+      ]
+    },
+    {
+      "description": "Actions: one weekly group, digests pinned by config:best-practices, never automerged.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github-actions",
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "lane-d"
+      ]
+    },
+    {
+      "description": "proptest decides what the property tests check; a human reads every bump.",
+      "matchPackageNames": [
+        "proptest"
+      ],
+      "automerge": false,
+      "labels": [
+        "dependencies",
+        "lane-d"
+      ]
+    },
+    {
+      "description": "rust-toolchain.toml is bumped by hand in its own PR (docs/upgrade-cadence.md).",
+      "matchFileNames": [
+        "rust-toolchain.toml"
+      ],
+      "enabled": false
+    }
+  ]
+}

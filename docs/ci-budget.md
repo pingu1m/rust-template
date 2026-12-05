@@ -27,7 +27,7 @@ rules, caching and deferred-check machinery below apply as volume grows.
 | **Total with a 20% reserve** | | **2,160** |
 
 That is about 90 vCPUs on average. Plan with your own rates; this excludes people and the AI tokens
-spent writing proofs.
+spent writing proofs ([agent-cost.md](agent-cost.md) covers tokens).
 
 ## What saves time, from safest to riskiest
 

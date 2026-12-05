@@ -13,6 +13,7 @@ mod agent_settings;
 mod bundle;
 mod evidence;
 mod gates;
+mod hidden_chars;
 mod layers;
 mod skill_eval;
 mod spec_evidence;
@@ -36,7 +37,8 @@ commands:
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
   spec-evidence  check every invariant in specs/ names evidence that exists
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
-                 history and commented-out comments, required lines and doc paths
+                 history and commented-out comments, required lines, doc and plan paths,
+                 the length of AGENTS.md and invisible characters in every text file
 ";
 
 fn main() -> ExitCode {

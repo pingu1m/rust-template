@@ -11,6 +11,21 @@
 
 Layers are enforced by `cargo xtask layers` from `xtask/layers.toml`.
 
+## Where non-event-sourced code goes
+
+Every domain with history or invariants that matter is a decider. The rest of a product is not,
+and gets a plain shape in the shell (opinion, no study behind it; persistence details in
+[docs/persistence.md](docs/persistence.md)):
+
+| Concern | Shape |
+|---|---|
+| Auth | Shell middleware that produces an `Actor` value passed into commands. The core never sees tokens. |
+| Integrations (payments, email) | A port (trait) and an adapter in the shell. Outbound calls go through an outbox table written in the same transaction as the events, read with the `xid8` rule; each call carries an idempotency key. |
+| Admin CRUD and reference data | Plain relational tables, typed rows, migrations. No decider. |
+| Reporting | Projections, or SQL views over projection tables. Never queries over the raw event table on a request path. |
+
+Rule of thumb: use the decider when the history or the invariants matter, and a table otherwise.
+
 ## Invariants
 
 The approved invariants live in [`specs/ledger.md`](specs/ledger.md). Each one names the

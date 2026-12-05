@@ -32,9 +32,18 @@ advisory.
 7. **Actions are pinned to full commit SHAs** with the release in a trailing comment
    (`actions/checkout@<sha> # v7.0.1`). Update them on purpose, in their own PR, to the latest
    release that is at least 3 days old (the cooldown rule below applies to actions too); the three
-   sibling templates use the same action versions.
-8. **Secrets:** agents run without production credentials, with short-lived scoped tokens and
-   egress limited to crates.io, docs.rs and GitHub. Never put secrets in the repository.
+   sibling templates use the same action versions. In *Settings → Actions → General*, turn on
+   "require actions to be pinned to a full-length commit SHA" (official, since August 2025), so an
+   unpinned workflow fails.
+8. **Secrets:** turn on **secret scanning and push protection** (free on public repositories; a
+   private one needs GitHub Secret Protection, $19 per active committer per month). Agents push as
+   the GitHub App, so a push-protection block stops the agent; only the owner bypasses, with a
+   reason. CI also runs gitleaks on each change. Agents run without production credentials, with
+   short-lived scoped tokens and the sandbox in [security.md](security.md#the-controls). Never put
+   secrets in the repository.
+9. **Dependency updates:** install the Renovate GitHub App on the repository; it reads
+   `renovate.json`. Renovate's own automerge goes through the merge queue, so lane-A patch bumps
+   still pass every required check.
 
 ## Starting a new project
 
@@ -96,16 +105,25 @@ cargo install --locked kani-verifier && cargo kani setup   # optional locally; C
 ## Toolchain and supply chain
 
 - Bump `rust-toolchain.toml` and `rust-version` on purpose, together, in their own PR.
-- **Cooldown rule (same in all three templates):** never resolve a dependency version published
-  less than **3 days** ago, set in the package manager's own config, with a documented override
-  for an urgent security patch. Hijacked releases are often pulled within hours (arrayref 0.3.10
-  was live for 86 minutes), and the supply-chain research behind these templates recommends 2–3
-  days (guideline). Here: `.cargo/config.toml` carries the
-  3-day setting as a comment, because Cargo 1.99 still needs a nightly flag
-  (`-Zmin-publish-age`) and warns on every command; turn it on when the pinned toolchain is a
-  release where it is stable. The siblings set it in `uv.toml` and `pnpm-workspace.yaml`.
+- **Cooldown rule (same in all three templates):** never take a dependency version published
+  less than **3 days** ago. Two settings carry it, and **the bot's wait must equal the package
+  manager's floor**: a shorter wait opens PRs that fail to lock, a longer floor delays the fixes the
+  bot opens at once. Security updates skip the bot's wait; if a floor blocks an urgent fix, the
+  exception is per package, in a lane-D PR. Hijacked releases are often pulled within hours
+  (arrayref 0.3.10 was live for 86 minutes), and 3 days is the Renovate and Dependabot default
+  (official). Here: Renovate waits 3 days (`renovate.json`), and that is the only floor, because
+  Cargo's publish-age setting is still nightly-only; `.cargo/config.toml` carries it as a comment
+  until a stable release has it. Lock-file maintenance stays off, because Renovate exempts it from
+  the wait. Details and the rest of the cadence: [upgrade-cadence.md](upgrade-cadence.md).
+- **Licences:** `deny.toml` holds the allow-list (MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception,
+  BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0). The siblings use the same list plus 0BSD and
+  PSF-2.0; anything else is an owner-approved exception with a reason. `cargo deny` also fails on
+  any RustSec advisory and any source other than crates.io.
+- **SBOM and provenance:** CI writes a CycloneDX SBOM of the `cli` binary and attests it with the
+  evidence bundle: SLSA Build L2 from GitHub attestations alone, on public repositories or plans
+  that include attestations ([release.md](release.md#packaging-provenance-and-sbom)).
 - New dependencies are a human decision: an agent proposes the crate, its docs.rs link and why std
   or existing dependencies don't do. Consider `cargo vet` for audited dependencies on critical
   projects.
 - `build.rs` scripts and procedural macros run code at build time, so a malicious or typo-squatted
-  crate runs before any review. Run agents in a sandbox (container or VM) without host secrets.
+  crate runs before any review. Run agents in the sandbox from [security.md](security.md#the-controls).

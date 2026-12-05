@@ -84,3 +84,4 @@ To check a signature: `gh attestation verify bundle.json --repo <owner>/<repo>`.
 | GitHub settings and starting a new project | [repository-setup.md](repository-setup.md) |
 | What makes a test strong | [test-quality.md](test-quality.md), [code-quality.md](code-quality.md) |
 | How agents are set up, and the skill eval | [agent-setup.md](agent-setup.md) |
+| Who owns which path, review capacity, on-call, and the judgments to keep doing yourself | [team.md](team.md) |

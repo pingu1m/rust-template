@@ -4,7 +4,8 @@
 //! row must name at least one piece of evidence in backticks: a test or Kani harness function
 //! (which must exist as `fn name` under `crates/`) or a path (which must exist in the repository).
 //! A spec that promises an invariant nothing checks fails the gate. Every spec must also contain a
-//! `replay-matches` invariant, because every domain in this template is event-sourced.
+//! `replay-matches` invariant, because every domain in this template is event-sourced. Files whose
+//! name starts with `_`, like `specs/_template.md`, are templates, not specs, and are skipped.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -15,7 +16,10 @@ use crate::say;
 /// The invariant every spec package must contain: replaying the event log reproduces the state.
 const REQUIRED_INVARIANT: &str = "replay-matches";
 
-/// Checks every `specs/*.md` except `README.md`.
+/// The file-name prefix that marks a template in `specs/`, which has placeholders, not evidence.
+const TEMPLATE_PREFIX: char = '_';
+
+/// Checks every `specs/*.md` except `README.md` and templates (names starting with `_`).
 ///
 /// # Errors
 ///
@@ -125,7 +129,11 @@ fn spec_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
             .map_err(|e| format!("read {}: {e}", dir.display()))?
             .path();
         let is_markdown = path.extension().is_some_and(|ext| ext == "md");
-        if is_markdown && path.file_name().is_some_and(|name| name != "README.md") {
+        let is_spec = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name != "README.md" && !name.starts_with(TEMPLATE_PREFIX));
+        if is_markdown && is_spec {
             files.push(path);
         }
     }
@@ -225,6 +233,22 @@ mod tests {
             problems.contains("`no-evidence` names no evidence"),
             "{problems}"
         );
+    }
+
+    #[test]
+    fn a_template_is_skipped() {
+        let root = scratch_repo(
+            "template",
+            "| `replay-matches` | replay works | `replay_is_exact` |\n",
+        );
+        fs::write(
+            root.join("specs/_template.md"),
+            format!("{HEADER}| `R1` | placeholder | `test_name_here` |\n"),
+        )
+        .expect("write template");
+        let result = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(result, Ok(()));
     }
 
     #[test]

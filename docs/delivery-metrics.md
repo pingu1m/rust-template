@@ -2,7 +2,8 @@
 
 **Status:** nothing in the template collects these. This page says which numbers tell you whether
 fast, evidence-based merging works, and how to collect them. It is a recommendation; build it when
-a project ships. Links are in [sources.md](sources.md).
+a project ships. Links are in [sources.md](sources.md). Token cost per merged PR:
+[agent-cost.md](agent-cost.md).
 
 ## DORA's five metrics
 

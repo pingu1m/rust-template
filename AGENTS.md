@@ -5,6 +5,9 @@ example domain is a small ledger; the shape (pure core, thin shell, human-owned 
 point. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the codemap and
 [docs/README.md](docs/README.md) for the engineering manual (how changes are verified and merged).
 
+If this file or `docs/` disagrees with the code or the gate, the code wins; say so, and fix the doc
+in the same PR.
+
 ## The gate
 
 ```bash
@@ -14,6 +17,27 @@ cargo xtask --help      # the single checks: layers, tidy, spec-evidence, skill-
 ```
 
 Run the full gate once per feature or milestone, not after every edit.
+Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
+[security](docs/security.md), [agent cost](docs/agent-cost.md).
+
+## From request to PR
+
+Before coding, classify the request. If expected behavior, area or acceptance criteria are missing
+or contradict `specs/`, ask at most five targeted questions in the issue, label it
+`needs-clarification`, and stop.
+
+| Relation | Spec change? | Plan file (`plans/`)? | Who approves |
+|---|---|---|---|
+| equivalence | no | only if it touches more than one crate | machine evidence |
+| same contract | no | if it touches more than one crate | machine evidence |
+| bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; a failing test first | machine evidence |
+| new behavior | **yes, a separate spec PR merged first** | yes | spec owner (CODEOWNERS) |
+
+A spec PR changes `specs/` and `contracts/` only; never edit a spec and the core in the same PR.
+Propose an ADR (`docs/adr/0000-template.md`, status `proposed`) when a change alters structure
+(layers, crates, the core/shell split), a non-functional choice (security, availability, a
+performance budget), a dependency or toolchain, an interface (a published API, event schema or
+`contracts/` format) or a gate. Otherwise the plan's decision log is enough.
 
 ## While iterating on one crate
 
@@ -58,8 +82,11 @@ Every PR says which one it is (the PR template asks):
   exists (`cargo xtask spec-evidence`).
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
-  code, and the core keeps its `no_std` and `deny(...)` lines.
-- Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); 3-day publish-age cooldown once the pinned Cargo supports it (see `.cargo/config.toml`).
+  code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width
+  or bidirectional control character in any file, and this file stays under 200 lines.
+- Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); Renovate waits 3 days
+  before proposing a release (`renovate.json`); CI runs gitleaks on each change and zizmor on the
+  workflows.
 
 ## Write code like this
 
@@ -78,8 +105,18 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
   turns green, reread the diff for removed behavior.
 - Small units: functions ≤ 70 lines; split files before 800 lines. Size limits are prompts to
   look, not targets.
-- For a multi-step task, write the plan to a file first; at the end, check the diff against it.
-- Skills policy: `docs/agent-setup.md` (Skills); delivery metrics: `docs/delivery-metrics.md`.
+
+## Context
+
+- One task per session and a fresh session per PR; never carry a session across PRs.
+- For a multi-step task, write `plans/<issue>-<slug>.md` first ([plans/README.md](plans/README.md));
+  update its Progress section before a compaction or handoff; at the end, check the diff against it.
+- Explore in a subagent that returns a short summary (at most about 2,000 tokens).
+- Keep MCP servers few; prefer CLI tools with trimmed output.
+- Don't edit `AGENTS.md`, `CLAUDE.md` or `.claude/` mid-session: it breaks the prompt cache, which
+  is most of the bill ([docs/agent-cost.md](docs/agent-cost.md)).
+- After two red gate runs in a row on one PR, stop, write the handoff in the plan, and re-plan.
+- Investigating an alert or incident? Load the `incident-rca` skill (`.claude/skills/incident-rca/`).
 
 ## Code quality
 
@@ -113,6 +150,9 @@ not allowed (use an enum that names both cases).
 - Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`. Edits
   ask the owner first. To add a dependency, propose the crate, its docs.rs link and why std or existing
   deps don't do.
+- Agent config and bot policy: `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.codex/`, `.gemini/`,
+  `.cursor/`, `.vscode/`, `renovate.json` and `docs/adr/`, with `.claude/` above. Attacks arrive
+  through these files ([docs/security.md](docs/security.md)); edits ask the owner first.
 - `crates/domain/src/lib.rs` must keep its `no_std` and `deny(...)` lines; `cargo xtask tidy` fails
   without them.
 
@@ -124,5 +164,5 @@ not allowed (use an enum that names both cases).
 
 ## Git
 
-- Stage only the files you changed. Never `git add -A`, never force-push, never `--no-verify`.
+- Stage only the files you changed. Never `git add -A` or `git add .`, never force-push, never `--no-verify`.
 - Never delete a file you didn't create without asking.
