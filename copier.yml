@@ -1,13 +1,14 @@
-# Copier settings: `copier copy gh:pingu1m/rust-template my-service` makes a project, and
-# `copier update` brings later template changes into it (docs/template-sync.md).
+# Copier settings: one command makes a project (docs/template-sync.md#creating-a-project), and
+# `copier update` brings later template changes into it.
 # Only files ending in .jinja are templates; every other file is copied as it is, so this
 # repository stays a runnable, gated project.
 _min_copier_version: "9.19.1"
 _templates_suffix: ".jinja"
 _answers_file: .copier-answers.yml
-# README.md and .github/CODEOWNERS each have a .jinja twin; Copier renders the twin and skips the
-# plain file (excluding the plain path would also drop the rendered one). `cargo xtask tidy`
-# checks each twin renders back to its plain file.
+# `.github/CODEOWNERS`, `LICENSE` and `ops/slo.yaml` have a .jinja twin; Copier renders the twin and
+# skips the plain file (excluding the plain path would also drop the rendered one). `cargo xtask
+# tidy` checks each twin renders back to its plain file. `README.md.jinja` is the new project's own
+# README, not a copy of this one.
 _exclude:
   - copier.yml
   - .git
@@ -16,9 +17,11 @@ _exclude:
 project_name:
   type: str
   help: The project's name, used as the README title.
-  default: rust-template
+  default: "{{ _folder_name }}"
 
+# No default: pressing Enter must not make the template's author the owner of a new project.
 owner:
   type: str
   help: The GitHub user or team (without the @) who owns specs, contracts and gates.
-  default: pingu1m
+  validator: >-
+    {% if not owner or owner.startswith('@') or ' ' in owner %}Give a GitHub user or team, without the @{% endif %}

@@ -75,7 +75,7 @@ proptest! {
     #[test]
     fn nothing_follows_a_close(commands in commands()) {
         let (_, log) = run(&commands);
-        prop_assert!(invariants::nothing_follows_a_close(&log));
+        prop_assert!(invariants::no_event_follows_a_close(&log));
     }
 
     /// `projection-matches-replay`: the summary of the whole log agrees with the replayed account.

@@ -1,7 +1,7 @@
 //! `cargo xtask`: the project's own tooling.
 //!
 //! - `cargo xtask ci` runs every gate in order and stops at the first failure. It must pass before
-//!   anyone says "done".
+//!   anyone says "done". `cargo xtask ci --keep-going` runs every gate and names every failure.
 //! - `cargo xtask evidence` runs every gate without stopping and writes
 //!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
 //! - `cargo xtask evidence-bundle name=result ...` merges every required CI job's result with the
@@ -16,6 +16,7 @@ mod evidence;
 mod gates;
 mod hidden_chars;
 mod layers;
+mod rename;
 mod skill_eval;
 mod spec_evidence;
 mod template_copies;
@@ -25,12 +26,17 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// The `ci` flag that runs every gate instead of stopping at the first failure.
+const KEEP_GOING: &str = "--keep-going";
+
 /// The usage text printed by `cargo xtask --help` and for an unknown command.
 const HELP: &str = "\
 usage: cargo xtask <command>
 
 commands:
-  ci             run every gate, stop at the first failure
+  ci [--keep-going]
+                 run every gate, stop at the first failure (--keep-going: run them all
+                 and name every failed gate)
   evidence       run every gate, write target/evidence/evidence.json
   evidence-bundle NAME=RESULT...
                  merge CI job results and the gate evidence into target/evidence/bundle.json
@@ -38,6 +44,8 @@ commands:
   skill-eval [WORKSPACE]
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
   spec-evidence  check every invariant in specs/ names evidence that exists
+  rename NAME    rename the example domain (ledger) to NAME everywhere; see
+                 docs/repository-setup.md
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
                  history and commented-out comments, required lines, doc and plan paths,
                  the length of AGENTS.md, invisible characters in every text file, and
@@ -68,7 +76,16 @@ fn main() -> ExitCode {
 /// Runs one command against the repository at `root`, or returns `None` for an unknown command.
 fn run(command: &str, rest: &[String], root: &Path) -> Option<Result<(), String>> {
     let outcome = match command {
-        "ci" => gates::verdict(&gates::run_all(root, gates::Mode::StopAtFirstFailure)),
+        "ci" => match rest {
+            [] => gates::verdict(&gates::run_all(root, gates::Mode::StopAtFirstFailure)),
+            [flag] if flag == KEEP_GOING => {
+                gates::verdict(&gates::run_all(root, gates::Mode::RunEverything))
+            }
+            _ => Err(format!(
+                "unknown arguments {rest:?}; the only one is {KEEP_GOING}"
+            )),
+        },
+        "rename" => rename::run(root, rest),
         "evidence" => evidence::write(root),
         "evidence-bundle" => bundle::write(root, rest),
         "skill-eval" => {
@@ -119,6 +136,28 @@ mod tests {
     }
 
     #[test]
+    fn ci_keep_going_runs_every_gate_and_names_each_failure() {
+        let root = empty_repo("keep-going");
+        let outcome = run("ci", &["--keep-going".to_owned()], &root);
+        let unknown = run("ci", &["--sometimes".to_owned()], &root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let message = outcome
+            .expect("a known command")
+            .expect_err("every gate fails");
+        assert!(
+            message.starts_with("failed gates: fmt, clippy, test,"),
+            "{message}"
+        );
+        assert!(message.ends_with("skill-eval"), "{message}");
+        assert!(
+            !root.join("target/evidence/evidence.json").exists(),
+            "--keep-going writes no evidence"
+        );
+        let unknown = unknown.expect("a known command").expect_err("unknown flag");
+        assert!(unknown.starts_with("unknown arguments"), "{unknown}");
+    }
+
+    #[test]
     fn evidence_runs_every_gate_and_writes_the_record() {
         let root = empty_repo("evidence");
         let outcome = run("evidence", &[], &root);
@@ -154,6 +193,15 @@ mod tests {
         assert!(error(layers).starts_with("read layers.toml:"));
         assert!(error(tidy).starts_with("read "));
         assert!(error(spec_evidence).starts_with("read "));
+    }
+
+    #[test]
+    fn rename_is_a_command_that_needs_a_name() {
+        let outcome = run("rename", &[], Path::new("/nonexistent"));
+        assert_eq!(
+            outcome,
+            Some(Err("usage: cargo xtask rename NAME".to_owned()))
+        );
     }
 
     #[test]

@@ -6,8 +6,18 @@
 //! A spec that promises an invariant nothing checks fails the gate. Every spec must also contain a
 //! `replay-matches` invariant, because every domain in this template is event-sourced. Files whose
 //! name starts with `_`, like `specs/_template.md`, are templates, not specs, and are skipped.
+//!
+//! A cited function must be declared exactly once under `crates/`, and no two specs may cite the
+//! same function, so a new spec can't pass on another domain's tests and a duplicate name can't
+//! hide which test is meant.
+//!
+//! A spec whose header says `**Status:** draft` is a spec PR merged before its implementation: the
+//! evidence it names that does not exist yet is reported as pending, not as a failure. Everything
+//! else stays strict for a draft too (each row names evidence, `replay-matches` exists, names are
+//! unambiguous). Any other status, or none, is checked strictly, so a spec can't be approved with
+//! evidence that doesn't exist.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,15 +29,64 @@ const REQUIRED_INVARIANT: &str = "replay-matches";
 /// The file-name prefix that marks a template in `specs/`, which has placeholders, not evidence.
 const TEMPLATE_PREFIX: char = '_';
 
-/// Checks every `specs/*.md` except `README.md` and templates (names starting with `_`).
+/// The header field that says whether a spec is a draft or approved.
+const STATUS_FIELD: &str = "**Status:**";
+
+/// The status under which evidence that does not exist yet is pending, not missing.
+const DRAFT: &str = "draft";
+
+/// How a spec treats evidence that does not exist yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Strictness {
+    /// `**Status:** draft`: missing evidence is pending.
+    Draft,
+    /// Any other status, or none: missing evidence fails.
+    Strict,
+}
+
+/// What the check found: failures, and the evidence draft specs still wait for.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Review {
+    /// Problems that fail the gate.
+    pub(crate) problems: Vec<String>,
+    /// Evidence a draft spec names that does not exist yet.
+    pub(crate) pending: Vec<String>,
+    /// How many invariant rows were read.
+    pub(crate) invariants: usize,
+}
+
+/// Checks every `specs/*.md` except `README.md` and templates (names starting with `_`), and
+/// prints each pending piece of evidence.
 ///
 /// # Errors
 ///
 /// Returns every invariant without evidence and every named piece of evidence that doesn't exist.
 pub(crate) fn check(root: &Path) -> Result<(), String> {
-    let functions = function_names(&root.join("crates"))?;
-    let mut problems = Vec::new();
-    let mut invariants = 0_usize;
+    let found = review(root)?;
+    for line in &found.pending {
+        say(&format!("pending (draft spec): {line}"));
+    }
+    if found.problems.is_empty() {
+        say(&format!(
+            "spec-evidence: ok ({} invariants, {} pending)",
+            found.invariants,
+            found.pending.len()
+        ));
+        Ok(())
+    } else {
+        Err(found.problems.join("\n"))
+    }
+}
+
+/// Reads every spec and sorts what it finds into problems and pending evidence.
+///
+/// # Errors
+///
+/// Returns an error when `specs/` or `crates/` can't be read.
+pub(crate) fn review(root: &Path) -> Result<Review, String> {
+    let declared = function_counts(&root.join("crates"))?;
+    let mut found = Review::default();
+    let mut citations: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for spec in spec_files(&root.join("specs"))? {
         let text =
             fs::read_to_string(&spec).map_err(|e| format!("read {}: {e}", spec.display()))?;
@@ -39,46 +98,90 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         let rows = evidence_rows(&text);
         // Every domain is event-sourced, so every spec must promise that replay reproduces state.
         if !rows.iter().any(|(id, _)| id == REQUIRED_INVARIANT) {
-            problems.push(format!(
+            found.problems.push(format!(
                 "{shown}: missing the `{REQUIRED_INVARIANT}` invariant (every domain is event-sourced)"
             ));
         }
+        let strictness = if is_draft(&text) {
+            Strictness::Draft
+        } else {
+            Strictness::Strict
+        };
         for (id, evidence) in rows {
-            invariants = invariants.saturating_add(1);
-            problems.extend(missing_evidence(root, &functions, &shown, &id, &evidence));
+            found.invariants = found.invariants.saturating_add(1);
+            let names = backticked(&evidence);
+            if names.is_empty() {
+                found
+                    .problems
+                    .push(format!("{shown}: invariant `{id}` names no evidence"));
+            }
+            for name in names {
+                cite(&mut citations, &name, &shown);
+                let cited = format!("{shown}: invariant `{id}` cites `{name}`");
+                found.judge(&cited, occurrences(root, &declared, &name), strictness);
+            }
         }
     }
-    if problems.is_empty() {
-        say(&format!("spec-evidence: ok ({invariants} invariants)"));
-        Ok(())
-    } else {
-        Err(problems.join("\n"))
+    found.problems.extend(
+        citations
+            .into_iter()
+            .filter(|(_, specs)| specs.len() > 1)
+            .map(|(name, specs)| {
+                let specs: Vec<String> = specs.into_iter().collect();
+                format!(
+                    "`{name}` is cited by {}; each spec needs its own evidence",
+                    specs.join(", ")
+                )
+            }),
+    );
+    Ok(found)
+}
+
+impl Review {
+    /// Records one cited piece of evidence by how often it exists: never, once, or ambiguously.
+    fn judge(&mut self, cited: &str, count: usize, strictness: Strictness) {
+        match count {
+            0 if strictness == Strictness::Draft => self
+                .pending
+                .push(format!("{cited}, which does not exist yet")),
+            0 => self.problems.push(format!("{cited}, which does not exist")),
+            1 => {}
+            _ => self.problems.push(format!(
+                "{cited}, which is declared {count} times; cite a name declared once"
+            )),
+        }
     }
 }
 
-/// Problems with one invariant's evidence cell: it names nothing, or names something absent.
-fn missing_evidence(
-    root: &Path,
-    functions: &BTreeSet<String>,
-    shown: &str,
-    id: &str,
-    evidence: &str,
-) -> Vec<String> {
-    let names = backticked(evidence);
-    if names.is_empty() {
-        return vec![format!("{shown}: invariant `{id}` names no evidence")];
+/// Records that `spec` cites the function `name`; paths may be shared, so they aren't recorded.
+fn cite(citations: &mut BTreeMap<String, BTreeSet<String>>, name: &str, spec: &str) {
+    if !name.contains('/') {
+        citations
+            .entry(name.to_owned())
+            .or_default()
+            .insert(spec.to_owned());
     }
-    names
-        .into_iter()
-        .filter(|name| {
-            if name.contains('/') {
-                !root.join(name).exists()
-            } else {
-                !functions.contains(name)
-            }
-        })
-        .map(|name| format!("{shown}: invariant `{id}` cites `{name}`, which does not exist"))
-        .collect()
+}
+
+/// How many times a cited piece of evidence exists: a path once or never, a function per `fn`.
+fn occurrences(root: &Path, declared: &BTreeMap<String, usize>, name: &str) -> usize {
+    if name.contains('/') {
+        usize::from(root.join(name).exists())
+    } else {
+        declared.get(name).copied().unwrap_or(0)
+    }
+}
+
+/// Whether a spec's header says `**Status:** draft`.
+pub(crate) fn is_draft(text: &str) -> bool {
+    status(text) == Some(DRAFT)
+}
+
+/// The first word after the `**Status:**` field, if the spec has one.
+fn status(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.split_once(STATUS_FIELD))
+        .and_then(|(_, value)| value.split_whitespace().next())
 }
 
 /// The `(invariant id, evidence cell)` pairs from tables that have an `Evidence` column.
@@ -121,7 +224,8 @@ fn backticked(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn spec_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+/// Every spec package in `dir`: Markdown files other than `README.md` and templates.
+pub(crate) fn spec_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     let mut files = Vec::new();
     for entry in entries {
@@ -154,20 +258,26 @@ fn declared_functions(text: &str) -> impl Iterator<Item = String> + '_ {
         .filter(|name| !name.is_empty())
 }
 
-/// Every `fn name` declared in a `.rs` file under `dir`.
-fn function_names(dir: &Path) -> Result<BTreeSet<String>, String> {
-    let mut names = BTreeSet::new();
+/// How many times each `fn name` is declared in the `.rs` files under `dir`.
+fn function_counts(dir: &Path) -> Result<BTreeMap<String, usize>, String> {
+    let mut names = BTreeMap::new();
     let entries = fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     for entry in entries {
         let path = entry
             .map_err(|e| format!("read {}: {e}", dir.display()))?
             .path();
         if path.is_dir() && path.file_name().is_some_and(|name| name != "target") {
-            names.extend(function_names(&path)?);
+            for (name, count) in function_counts(&path)? {
+                let total: &mut usize = names.entry(name).or_default();
+                *total = total.saturating_add(count);
+            }
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let text =
                 fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-            names.extend(declared_functions(&text));
+            for name in declared_functions(&text) {
+                let total: &mut usize = names.entry(name).or_default();
+                *total = total.saturating_add(1);
+            }
         }
     }
     Ok(names)
@@ -178,7 +288,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{check, declared_functions};
+    use super::{check, declared_functions, review, status};
 
     /// The header of an invariant table, as in `specs/ledger.md`.
     const HEADER: &str = "| Id | Invariant | Evidence |\n|---|---|---|\n";
@@ -256,6 +366,95 @@ mod tests {
         let problems = run("noreplay", "| `other` | z | `replay_is_exact` |\n")
             .expect_err("replay is required");
         assert!(problems.contains("replay-matches"), "{problems}");
+    }
+
+    #[test]
+    fn a_draft_spec_reports_missing_evidence_as_pending() {
+        let spec = |state: &str| {
+            format!(
+                "- **Status:** {state}\n\n{HEADER}| `replay-matches` | r | `replay_is_exact` |\n\
+                 | `planned` | p | `not_written_yet` and `contracts/demo/new.scenario` |\n"
+            )
+        };
+        let root = scratch_repo("draft", "");
+        fs::write(root.join("specs/demo.md"), spec("draft")).expect("write draft");
+        let draft = review(&root);
+        let draft_check = check(&root);
+        fs::write(root.join("specs/demo.md"), spec("approved")).expect("write approved");
+        let approved = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let draft = draft.expect("readable repo");
+        assert_eq!(draft.problems, Vec::<String>::new());
+        assert_eq!(
+            draft.pending,
+            [
+                "specs/demo.md: invariant `planned` cites `not_written_yet`, which does not exist yet",
+                "specs/demo.md: invariant `planned` cites `contracts/demo/new.scenario`, which does not exist yet",
+            ]
+        );
+        assert_eq!(draft_check, Ok(()));
+        let problems = approved.expect_err("an approved spec is strict");
+        assert!(
+            problems.contains("`not_written_yet`, which does not exist"),
+            "{problems}"
+        );
+    }
+
+    #[test]
+    fn a_draft_still_needs_named_evidence_and_the_replay_invariant() {
+        let rows = "| `other` | z | a person checks |\n";
+        let root = scratch_repo("draft-strict", "");
+        fs::write(
+            root.join("specs/demo.md"),
+            format!("- **Status:** draft\n\n{HEADER}{rows}"),
+        )
+        .expect("write draft");
+        let problems = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = problems.expect_err("a draft is strict about everything else");
+        assert!(problems.contains("`replay-matches`"), "{problems}");
+        assert!(problems.contains("`other` names no evidence"), "{problems}");
+    }
+
+    #[test]
+    fn the_status_is_the_first_word_after_the_field() {
+        assert_eq!(status("- **Status:** draft (spec PR)\n"), Some("draft"));
+        assert_eq!(status("- **Status:** approved\n"), Some("approved"));
+        assert_eq!(status("no header\n"), None);
+    }
+
+    #[test]
+    fn a_name_declared_twice_or_cited_by_two_specs_fails() {
+        let root = scratch_repo(
+            "ambiguous",
+            "| `replay-matches` | r | `replay_is_exact` |\n",
+        );
+        fs::write(
+            root.join("crates/demo/other.rs"),
+            "fn twice() {}\nfn twice() {}\n",
+        )
+        .expect("write source");
+        fs::write(
+            root.join("specs/second.md"),
+            format!(
+                "- **Status:** draft\n\n{HEADER}| `replay-matches` | r | `replay_is_exact` |\n\
+                 | `dup` | d | `twice` |\n"
+            ),
+        )
+        .expect("write second spec");
+        let problems = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = problems.expect_err("ambiguous evidence fails, draft or not");
+        assert!(
+            problems.contains("`twice`, which is declared 2 times"),
+            "{problems}"
+        );
+        assert!(
+            problems.contains(
+                "`replay_is_exact` is cited by specs/demo.md, specs/second.md; each spec needs its own evidence"
+            ),
+            "{problems}"
+        );
     }
 
     #[test]

@@ -19,7 +19,7 @@ Guidelines), or **study** (measured data). Most rules here are convention, not m
 | No abbreviations; units last | `timeout_ms_max`, not `tmo` | review | house standard |
 | No weasel words in type names | `Bookings`, not `BookingManager`; `Builder`, not `Factory`; avoid `Service`, `Manager`, `Helper`, `Util` | review | guideline (M-WEASEL-WORDS) |
 | Short names: at most two short words where possible | `AppConfig`, not `GlobalApplicationConfiguration` | review | guideline (M-SHORT-NAMES) |
-| Domain words from the spec | `Withdrawn`, `CommandId` as in `specs/ledger.md` | review | DDD ubiquitous language |
+| Domain words from the spec | `Withdrawn`, `CommandId` as in the spec in `specs/` | review | DDD ubiquitous language |
 
 ## Meaning in types, not primitives
 

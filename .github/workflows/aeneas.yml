@@ -38,9 +38,16 @@ jobs:
         run: rustup toolchain install
       - name: The committed Lean translation matches the shipped Rust
         run: verification/aeneas/extract.sh --check
-      - name: Install elan
+      # A stale translation is uploaded, so the owner can commit it without a local Aeneas.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: aeneas-domain-lean
+          path: verification/aeneas/Domain.generated.lean
+          if-no-files-found: ignore
+      - name: Install elan (the Lean toolchain manager), pinned to a release
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Build the proofs (Mathlib from its cache)
         working-directory: verification/aeneas

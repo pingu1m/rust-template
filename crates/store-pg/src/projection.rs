@@ -11,6 +11,10 @@ use crate::{read_event, unavailable};
 /// The checkpoint row of the account summary projection, named after its table.
 const SUMMARY_PROJECTION: &str = "account_summaries";
 
+/// Every projection this crate keeps, by checkpoint name; the migrations seed one checkpoint row
+/// for each.
+pub const PROJECTIONS: &[&str] = &[SUMMARY_PROJECTION];
+
 /// Every stream that has at least one event, in name order.
 ///
 /// # Errors

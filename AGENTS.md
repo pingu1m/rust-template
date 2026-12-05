@@ -11,7 +11,7 @@ in the same PR.
 ## The gate
 
 ```bash
-cargo xtask ci          # every gate CI runs; must pass before you say "done"
+cargo xtask ci          # every gate CI runs; must pass before you say "done" (--keep-going: all)
 cargo xtask evidence    # the same gates, plus target/evidence/evidence.json
 cargo xtask --help      # the single checks: layers, tidy, spec-evidence, skill-eval
 ```
@@ -33,7 +33,9 @@ or contradict `specs/`, ask at most five targeted questions in the issue, label 
 | bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; a failing test first | machine evidence |
 | new behavior | **yes, a separate spec PR merged first** | yes | spec owner (CODEOWNERS) |
 
-A spec PR changes `specs/` and `contracts/` only; never edit a spec and the core in the same PR.
+A spec PR changes `specs/` and `contracts/` only, with the spec at `**Status:** draft` (evidence not
+written yet is pending, not failing); the implementation PR adds the evidence and sets `approved`.
+Never edit a spec and the core in the same PR.
 Propose an ADR (`docs/adr/0000-template.md`, status `proposed`) when a change alters structure
 (layers, crates, the core/shell split), a non-functional choice (security, availability, a
 performance budget), a dependency or toolchain, an interface (a published API, event schema or
@@ -81,11 +83,13 @@ Every PR says which one it is (the PR template asks):
 - Purity: `domain` is `no_std` (no files, network, clocks, env or threads), and denies raw integer
   arithmetic and slice indexing. Use checked operations and the newtypes.
 - Spec evidence: every invariant row in `specs/*.md` names a test, Kani harness or contract that
-  exists (`cargo xtask spec-evidence`).
+  exists (pending only while the spec is `draft`), declared once and cited by one spec; every spec
+  has `replay-matches` (`cargo xtask spec-evidence`).
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
   code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width
-  or bidirectional control character in any file, and this file stays under 200 lines.
+  or bidirectional control character in any file, the corpus `.json` files and migrations stay
+  append-only, and this file stays under 200 lines.
 - Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); Renovate waits 3 days
   before proposing a release (`renovate.json`); CI runs gitleaks on each change and zizmor on the
   workflows.

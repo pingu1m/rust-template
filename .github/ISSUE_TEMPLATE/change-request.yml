@@ -31,7 +31,7 @@ body:
     id: area
     attributes:
       label: Where (files, module, spec id)
-      description: e.g. crates/domain/src/account.rs, specs/ledger.md#invariants-and-the-evidence-for-each
+      description: e.g. crates/domain/src/<module>.rs, specs/<domain>.md#invariants-and-the-evidence-for-each
     validations:
       required: true
   - type: textarea

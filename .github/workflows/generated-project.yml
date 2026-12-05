@@ -1,0 +1,63 @@
+name: generated-project
+
+# A project freshly made from this commit with Copier must pass its own gate: the template's gate
+# can't see what Copier leaves out (copier.yml, the .jinja twins) or renders. Not a required check;
+# it runs when the files Copier reads or the gate checks change, and on every push to main.
+on:
+  pull_request:
+    paths:
+      - "copier.yml"
+      - "**/*.jinja"
+      - "docs/**"
+      - "plans/**"
+      - "AGENTS.md"
+      - "xtask/**"
+      - ".github/workflows/generated-project.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: generated-project-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.run_id || 'latest' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  NEXTEST_PROFILE: ci
+
+jobs:
+  generated-project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Full history: Copier clones the checkout and renders the commit at HEAD.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: template
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Generate a project from this commit with Copier
+        run: |
+          pipx run --spec copier==9.19.1 copier copy --defaults --vcs-ref HEAD \
+            --data project_name=generated-project --data owner=example-owner \
+            template project
+          cd project
+          git init --quiet
+          git add .
+          git -c user.name=ci -c user.email=ci@example.com commit --quiet -m "Generated project"
+      - name: Install the pinned toolchain from rust-toolchain.toml
+        working-directory: project
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: project
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest,cargo-deny,cargo-machete,typos-cli
+      - name: The generated project passes its own gate
+        working-directory: project
+        run: cargo xtask ci --keep-going

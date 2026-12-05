@@ -44,8 +44,8 @@ same rows.
 
 | # | Stage | Where | Status |
 |---|---|---|---|
-| 1a | Choosing a template | [README.md](../README.md#which-template), `contracts/api/ledger.openapi.json` | Covered: which template, and one API contract both backends generate byte for byte and the frontend consumes |
-| 1b | Bootstrapping (rename, remove ledger, keep guardrails) | [repository-setup.md](repository-setup.md#starting-a-new-project), [template-sync.md](template-sync.md), `copier.yml`, `decider-core` skill | Covered: `copier copy` fills the name and owner, then a checklist; no tagged template release yet |
+| 1a | Choosing a template | [README.md](../README.md#which-template), the API contract in `contracts/api/` | Covered: which template, and one API contract both backends generate byte for byte and the frontend consumes |
+| 1b | Bootstrapping (rename, remove ledger, keep guardrails) | [repository-setup.md](repository-setup.md#starting-a-new-project), [template-sync.md](template-sync.md), `copier.yml`, `decider-core` skill | Covered: `copier copy` fills the name and owner, `cargo xtask rename` renames the example domain, the spec PR merges as a draft, then a checklist; the `generated-project` CI job keeps a fresh project green; no tagged template release yet |
 | 1c | Onboarding a human and an agent | [onboarding.md](onboarding.md), `AGENTS.md`, [team.md](team.md#keeping-your-skills) | Covered; no first-session agent prompt |
 | 2a | Spec format and governance | [spec-governance.md](spec-governance.md), `specs/`, `specs/_template.md`, `contracts/`, `cargo xtask spec-evidence` | Covered; the spec-adequacy gate is documented only |
 | 2b | Request → spec → plan | [spec-governance.md](spec-governance.md#from-request-to-pr), `.github/ISSUE_TEMPLATE/`, [plans/README.md](../plans/README.md) | Covered: issue form, triage table, plan convention with a path check |

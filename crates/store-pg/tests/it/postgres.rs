@@ -16,7 +16,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::postgres::PgPoolOptions;
 use store_laws::simulation::{check_interleaving, command_kinds, schedules};
-use store_pg::{PgStore, catch_up_summaries, load_summary, migrate, stream_ids};
+use store_pg::{PROJECTIONS, PgStore, catch_up_summaries, load_summary, migrate, stream_ids};
 use tokio::runtime::Runtime;
 
 /// The simulation's cases against a real database; fewer than in memory, as each is many queries.
@@ -205,13 +205,17 @@ fn the_migrations_build_the_schema_in_an_empty_database() {
             .await
             .expect("connects to the empty schema");
         migrate(&pool).await.expect("the migrations apply");
-        let checkpoints: i64 = sqlx::query_scalar("SELECT count(*) FROM projection_checkpoints")
-            .fetch_one(&pool)
-            .await
-            .expect("the projection tables exist");
+        let checkpoints: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM projection_checkpoints ORDER BY name")
+                .fetch_all(&pool)
+                .await
+                .expect("the projection tables exist");
+        let mut projections: Vec<String> =
+            PROJECTIONS.iter().map(|&name| name.to_owned()).collect();
+        projections.sort();
         assert_eq!(
-            checkpoints, 1,
-            "the summary projection starts with one checkpoint row"
+            checkpoints, projections,
+            "every projection starts with exactly one checkpoint row"
         );
         pool.close().await;
         sqlx::query(sqlx::AssertSqlSafe(drop.as_str()))

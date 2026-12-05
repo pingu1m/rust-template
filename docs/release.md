@@ -45,10 +45,13 @@ the runtime stage is distroless `cc-debian12:nonroot`, running as the non-root u
 images are pinned by digest. The `package` job builds it on every CI run with
 `docker/build-push-action`, `provenance: mode=max`, `sbom: true` and `SOURCE_DATE_EPOCH` set to the
 commit time, writes it as an OCI archive (uploaded as the `image` artifact, pushed nowhere) and
-attests the archive where the evidence bundle is attested. Nothing secret goes in a build
+attests the archive where the evidence bundle is attested. To build it locally,
+`docker build -t ledger-http .` needs a running Docker daemon (`docker version` must show a
+`Server` section; Docker Desktop installed but not started has none); without one, the `package`
+job's `image` artifact is the build to inspect (`docker load` or any OCI tool reads it). Nothing secret goes in a build
 argument, because public provenance records build-argument values (official: Docker). Verify the
 attestation before anything deploys:
-`gh attestation verify ledger-http.oci.tar --repo OWNER/REPO`. `package` is not a required check
+`gh attestation verify image.oci.tar --repo OWNER/REPO`. `package` is not a required check
 yet; its result is in the evidence bundle.
 
 ## The watermark: "last fully verified"
@@ -63,7 +66,29 @@ yet; its result is in the evidence bundle.
   Runs for successive merges are never cancelled; when they finish out of order, a run whose
   commit `verified` already contains leaves it where it is.
 - **A deploy takes `verified`, never `main`.** Protect the `verified` branch so only the workflow's
-  token can push it (a repository setting, [repository-setup.md](repository-setup.md)).
+  token can push it (a repository setting, [repository-setup.md](repository-setup.md)). On a
+  private repository on a free plan that protection is refused, so `verified` is an ordinary branch
+  anyone with write access can push; `verify-main` still only moves it forward to green commits.
+- **`verified` trails `main`** by about the length of `verify-main`'s whole-workspace `mutants`
+  run: 20–23 minutes on a project made from the template
+  ([ci-budget.md](ci-budget.md#job-timeouts)). Merges that land inside that window are
+  verified by their own runs, in order.
+
+### A new project's first merges
+
+`verified` doesn't exist until the first green `verify-main` run creates it. In a project made
+with Copier the expected path is:
+
+1. The first push of the generated project: `verify-main` runs the template's code, which passes,
+   and creates `verified` at that commit.
+2. The rename PR (`cargo xtask rename <name>`): the same code under new names; it passes as the
+   template did, so `verified` moves.
+3. The spec PR, with the spec at `**Status:** draft`: its missing evidence is pending, not failing,
+   and replay-check skips its scenarios, so `verified` moves.
+4. The implementation PR: the spec turns `approved` with all its evidence, so `verified` moves.
+
+If a merge in that sequence fails `verify-main`, `verified` stays at the last green commit, as for
+any merge: fix forward with the next PR or revert. Never move `verified` by hand.
 - **Not built:** `deploy.yml` runs on `workflow_run` of `verify-main` with `conclusion == success`, checks out the
   `verified` SHA, verifies the attestation, and deploys through a GitHub environment `production`
   restricted to `verified`, with prevent-self-review on (official: GitHub environments).

@@ -34,6 +34,7 @@ const POLICY_PATHS: &[&str] = &[
     "CLAUDE.md",
     ".github/workflows",
     ".github/CODEOWNERS",
+    ".github/append-only-bootstrap.txt",
     "renovate.json",
     "rust-toolchain.toml",
     "deny.toml",

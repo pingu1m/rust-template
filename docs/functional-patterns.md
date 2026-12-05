@@ -76,7 +76,7 @@ the set inside the proved state, Kani timed out.
 
 ## 7. Algebraic laws as properties
 
-The invariants in [`specs/ledger.md`](../specs/ledger.md) are written as laws and checked by
+The invariants in each spec in [`specs/`](../specs/) are written as laws and checked by
 proptest over generated command histories:
 
 - conservation (balance equals deposits minus withdrawals)
@@ -146,7 +146,7 @@ language. Its five challenges, and where this template stands:
 
 | Reported challenge | Here |
 |---|---|
-| Evolving events (12 engineers use upcasters; loading slows as upcasters stack up, and a store of many schemas is harder to analyse; rewriting events in place breaks immutability) | built: stored events carry an `event_version`, and the pure `domain::upcast` reads every known version on load, so `evolve` only ever sees the current `Event`; a golden corpus of old events (`contracts/events/ledger/v1/`) must replay to its recorded state, and `upcast(encode(e)) == e` is a property ([persistence.md](persistence.md#event-versioning-and-upcasters)) |
+| Evolving events (12 engineers use upcasters; loading slows as upcasters stack up, and a store of many schemas is harder to analyse; rewriting events in place breaks immutability) | built: stored events carry an `event_version`, and the pure `domain::upcast` reads every known version on load, so `evolve` only ever sees the current `Event`; a golden corpus of old events (`contracts/events/<domain>/v1/`) must replay to its recorded state, and `upcast(encode(e)) == e` is a property ([persistence.md](persistence.md#event-versioning-and-upcasters)) |
 | Rebuilding projections is slow (10 engineers) | the account summary is a separate fold (`domain::project`, `domain::catch_up`) with its own stored position, so it can be rebuilt alone; each projection stays independent for the same reason |
 | Steep learning curve | the `decider-core` skill and this page |
 | Lack of mature tooling | the core needs none: the store is the `EventStore` trait |

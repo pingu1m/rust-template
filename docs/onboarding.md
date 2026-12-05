@@ -15,6 +15,11 @@ cargo install --locked cargo-mutants                        # optional; CI runs 
 cargo install --locked kani-verifier && cargo kani setup    # optional; CI runs it
 ```
 
+Kani downloads its own toolchain, so most people never run it locally: the `kani` CI job checks
+every harness, including the ones a PR adds, and the spec rows that cite them are verified there,
+not before you push. How to read its log:
+[repository-setup.md](repository-setup.md#starting-a-new-project) ("Kani locally").
+
 The Lean model and Aeneas need `elan`; you only need them to change a proof
 ([deeper-verification.md](deeper-verification.md)).
 
@@ -22,17 +27,21 @@ The Lean model and Aeneas need `elan`; you only need them to change a proof
 
 ```bash
 cargo xtask ci          # every gate CI runs, stops at the first failure (seconds on a warm cache)
+cargo xtask ci --keep-going   # every gate, naming every failure in one run
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```
 
 A green `cargo xtask ci` is what "done" means locally. CI adds Kani, the Lean differential test, a
 fuzz run and diff-scoped mutation testing; those five jobs (`gate`, `kani`, `lean`, `fuzz`,
-`mutants`) are the required checks.
+`mutants`) are the required checks. On a private repository on a free GitHub plan nothing makes
+them required: GitHub refuses rulesets there, so a red PR can merge and only CI's report and
+`verify-main` (which keeps `verified` at the last green commit) tell you
+([repository-setup.md](repository-setup.md)).
 
 ## 3. Learn the shape
 
 Read, in this order: [`README.md`](../README.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md) (the
-codemap), [`specs/ledger.md`](../specs/ledger.md) (what an approved spec looks like), then
+codemap), the spec in [`specs/`](../specs/) (what an approved spec looks like), then
 [functional-patterns.md](functional-patterns.md) and [verification-stack.md](verification-stack.md).
 The rest of the manual is listed in [README.md](README.md), with the lifecycle map that says which
 stages of a product's life these pages cover and which they don't yet.
@@ -40,7 +49,10 @@ stages of a product's life these pages cover and which they don't yet.
 ## 4. Approve a spec change
 
 A PR that declares **new behavior** changes `specs/` and `contracts/`; CODEOWNERS routes it to you.
-Review it in this order:
+It is a separate spec PR, merged before any code: the spec's `**Status:** draft` makes the gate
+report the tests it names that don't exist yet as pending instead of failing, and the
+implementation PR sets `approved`, which makes them required
+([spec-governance.md](spec-governance.md#the-spec-package)). Review it in this order:
 
 1. **The relation.** The PR template asks for one of equivalence, same contract, bug fix or new
    behavior. A PR that changes `specs/` or `contracts/` and declares anything but new behavior is
@@ -49,8 +61,9 @@ Review it in this order:
    behavior you want, including the rejections and their error codes? Error codes are added, never
    renamed or reused.
 3. **The evidence column.** Every new invariant names a test, Kani harness or contract that checks
-   it. `cargo xtask spec-evidence` already proved the names exist; you judge whether that kind of
-   evidence is strong enough (a proof for a per-command law, a property for a sequence law).
+   it. `cargo xtask spec-evidence` already proved the names exist (or, in a draft, listed them as
+   pending in the gate log); you judge whether that kind of evidence is strong enough (a proof
+   for a per-command law, a property for a sequence law).
 4. **The scenarios.** New lines in `contracts/<domain>/*.scenario` show the behavior on concrete
    examples, including at least one rejection per new error code.
 5. **Nothing weakened.** No property, harness, scenario or spec row was deleted or loosened to make
