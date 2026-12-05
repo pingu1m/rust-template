@@ -71,8 +71,8 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          current=$(gh api "repos/$REPO/git/ref/heads/verified" --jq .object.sha 2> /dev/null || true)
-          if [ -z "$current" ]; then
+          # gh prints a 404 body on stdout, so test the exit status, not the output.
+          if ! current=$(gh api "repos/$REPO/git/ref/heads/verified" --jq .object.sha 2> /dev/null); then
             gh api --method POST "repos/$REPO/git/refs" -f ref=refs/heads/verified -f sha="$SHA"
           else
             relation=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
