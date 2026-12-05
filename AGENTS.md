@@ -77,6 +77,8 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
   turns green, reread the diff for removed behavior.
 - Small units: functions ≤ 70 lines; split files before 800 lines. Size limits are prompts to
   look, not targets.
+- For a multi-step task, write the plan to a file first; at the end, check the diff against it.
+- Skills policy: `docs/agent-setup.md` (Skills); delivery metrics: `docs/delivery-metrics.md`.
 
 ## Code quality
 

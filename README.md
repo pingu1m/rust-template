@@ -33,8 +33,9 @@ It is a small, working workspace (an example ledger) that already has the whole 
 [`docs/README.md`](docs/README.md) is the single source of truth for the whole approach, inside and
 outside the repository: the verification stack, the functional patterns, how most PRs merge on
 evidence (lanes, merge controller, audits, metrics), spec governance, the GitHub settings you must
-configure, the CI budget, deeper verification (Verus, Lean, simulation), agent setup, and the
-research behind it.
+configure, the CI budget, delivery metrics
+([`docs/delivery-metrics.md`](docs/delivery-metrics.md)), deeper verification (Verus, Lean,
+simulation), agent setup, and the research behind it.
 
 ## Use it for a new project
 

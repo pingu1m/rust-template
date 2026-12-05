@@ -116,6 +116,37 @@ changed assumption is a denial.
 
 If demand exceeds review capacity, queue the work or add reviewers. Never lower the thresholds.
 
+## Review policy at volume
+
+At 1,000 PRs a day, review must be cheap where it can't be trusted and focused where it matters.
+Links are in [sources.md](sources.md).
+
+| Rule | Why |
+|---|---|
+| Deterministic checks block: the required `gate`, `kani`, `lean`, `fuzz` and `mutants` jobs | They give the same answer every time and cost no reviewer time |
+| At most **one** AI reviewer, posting comments only, **never a required check** | Developers accepted 36.4% of AI review comments they replied to (study) and adopted 16.6% of AI suggestions against 56.5% of human ones (study); as a required check that precision blocks hundreds of good PRs a day (opinion) |
+| Route humans to risky PRs by cheap metadata: paths and CODEOWNERS, size, file types, the hard exclusions above | Patch size and file types predicted the costliest agent PRs to review at AUC 0.84–0.96 (study; it predicts review cost, not defects). Start with rules, not a model |
+| AI security triage is a hint, not a gate | An LLM triaging Semgrep findings reached precision 0.14 at recall 0.72 (study) |
+| Anthropic's security-review action runs only on trusted PRs | Its README says it is not hardened against prompt injection, and it publishes no accuracy figures (official) |
+
+Track the AI reviewer's acceptance rate; if it stays near the field rate, narrow its scope further.
+
+## Ops agents
+
+Agents that fix CI, upgrade dependencies or investigate incidents follow the same merge path:
+
+- **Every agent change is a PR**, and it re-runs the full CI. A CI fix counts only when the whole
+  workflow re-runs green, not when the failing step passes: under that rule the best model tested
+  fixed 18.9% of real CI failures (study, small models only).
+- **A root cause needs evidence:** log lines, metrics or a reproduction, plus what would disprove
+  it. On replayed Kubernetes faults the best root-cause accuracy was 0.68–0.78, and a model often
+  named the right cause without the evidence for it (study). Longer investigations added false
+  causes (study).
+- **Guardrails** for any tool an agent can call (guideline, Google SRE; design only, no outcome
+  data): its own least-privilege identity, a dry run on every tool, rate limits and circuit
+  breakers, one safety check before any production change, and a pause button that stops every
+  agent action.
+
 ## Audits and statistics
 
 With zero defects in *n* independent random audits, the 95% upper bound on the escape rate is
@@ -131,6 +162,8 @@ Track from day one: share of PRs preserving contracts (the decisive number), pro
 proof repair success, bad-approval risk (harmful auto-merged ÷ all auto-merged), miss rate,
 reverts and fix-forwards, incidents, escalations per day, queue age, CI minutes per PR, spec
 coverage of changes. Never reward raw PR or token volume.
+Delivery and stickiness metrics (DORA's five, revert and fix-forward rates, agent slices) are
+defined in [delivery-metrics.md](delivery-metrics.md).
 
 ## After merge
 

@@ -13,10 +13,31 @@ installed per machine.
 
 ## Skills
 
-Project skill (in this repository): `decider-core` scaffolds new business logic in the template's
-shape.
+A skill is a folder with a `SKILL.md` (name, description, steps) plus optional scripts and
+references. `SKILL.md` is the neutral standard: Anthropic gave it to the Linux Foundation's Agentic
+AI Foundation in October 2026, and Anthropic counts more than 70 platforms that read it (official,
+vendor-reported count). Links are in [sources.md](sources.md).
 
-General Rust skills worth installing for agents (`~/.agents/skills`, symlinked to `~/.claude/skills`):
+Policy:
+
+- **Must-apply rules live in `AGENTS.md`, not in skills.** In Vercel's test, a docs index in
+  `AGENTS.md` scored 100% against 53–79% for skills, mostly because agents never called the skill
+  (vendor, not replicated).
+- **A few in-house skills, pinned**, for long, occasional procedures. Name each one in `AGENTS.md`
+  ("when you do X, load skill Y") so it triggers, and run a small eval (the same tasks with and
+  without the skill, graded first attempt only) before trusting it.
+- **Don't bulk-install public skills.** In SWE-Skills-Bench, 92 of 98 public software-engineering
+  skills had no significant effect, and single skills ranged from +17.7 to −17.0 points; in
+  SkillsBench, skills that agents wrote for themselves scored 8 to 12 points below no skill on
+  three setups (study, preprints).
+
+The repository fits this: `.claude/skills/` holds one in-house skill, `decider-core`, for the long,
+occasional job of adding business logic in the template's shape; it is versioned with the code,
+`AGENTS.md` names it, and it has no eval yet. Keep must-apply rules out of it.
+
+Optional general Rust skills, per machine (`~/.agents/skills`, symlinked to `~/.claude/skills`).
+None has measured evidence; install only what you use, record the upstream commit, and drop one that
+doesn't beat `AGENTS.md` alone on your own tasks:
 
 | Skill | Use it when | Source |
 |---|---|---|
@@ -25,8 +46,23 @@ General Rust skills worth installing for agents (`~/.agents/skills`, symlinked t
 | `rust-skills` | One rule out of 265, by prefix | [leonardomso/rust-skills](https://github.com/leonardomso/rust-skills) |
 | `rust-project-bootstrap`, `rust-code-review`, `rust-testing`, `rust-toolchain-ci` | Skeletons, diff review, tests, CI | [gripebomb/pi-rust-skills](https://github.com/gripebomb/pi-rust-skills) |
 
-Treat third-party skills as code that runs with your permissions: read them before installing,
-record the upstream commit, and update by diffing.
+Treat third-party skills as code that runs with your permissions: read them before installing
+and update by diffing.
+
+### Planning non-trivial work
+
+For multi-step or cross-module work, use the pattern Anthropic and OpenAI both document (official):
+
+1. Clarify: ask until the task is clear.
+2. Write a plan or spec file that names real files and APIs.
+3. Build in a fresh context against that file.
+4. Check the diff against the plan: correctness gaps only, not style, since a reviewer told to find
+   problems always finds something (official, Anthropic).
+
+Plans help: +5 to +15 points on SWE-bench Verified, and plan beats no plan over 21,120 trajectories
+(study). A bad plan does worse than none, and spec-driven toolkits (Spec Kit, Kiro, BMAD and
+others) have only weak, self-reported evidence (study), so this template adopts none. Tiny, clear
+changes need no plan file.
 
 ## MCP servers
 
