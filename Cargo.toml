@@ -71,7 +71,13 @@ fn_params_excessive_bools = "warn"
 struct_excessive_bools = "warn"
 excessive_nesting = "warn"
 too_many_lines = "warn"
-literal_string_with_formatting_args = "allow"
+# Placeholders where the real code belongs, and casts that silently truncate or change sign: the
+# Rust counterparts of the type escapes agents add in other languages.
+unimplemented = "warn"
+unreachable = "warn"
+as_conversions = "warn"
+# Duplicated statements at the start or end of every branch (nursery; clean and cheap here).
+branches_sharing_code = "warn"
 # Duplicate versions deep in the tree are outside our control; cargo-deny reports them instead.
 multiple_crate_versions = "allow"
 

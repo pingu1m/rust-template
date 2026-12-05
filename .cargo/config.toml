@@ -4,12 +4,7 @@ xtask = "run --quiet --package xtask --"
 
 # Supply-chain cooldown: never resolve a crate version published less than 3 days ago, so a
 # hijacked release (like arrayref 0.3.10, live for 86 minutes in August 2026) can't reach a build.
-# Cargo 1.99 still needs `-Zmin-publish-age` for these keys and warns on every command, so they
-# stay commented out. Uncomment when the pinned toolchain is a release where they are stable.
-# Override for an urgent patch with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow.
-#
-# [registry]
-# global-min-publish-age = "3 days"
-#
-# [resolver]
-# incompatible-publish-age = "deny"
+# Cargo 1.99 still needs `-Zmin-publish-age` for the keys and warns on every command, so they are
+# not set yet. When the pinned toolchain is a release where they are stable, set
+# `global-min-publish-age = "3 days"` under `[registry]` and `incompatible-publish-age = "deny"`
+# under `[resolver]`. Override for an urgent patch with CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow.

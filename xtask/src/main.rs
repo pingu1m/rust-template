@@ -6,6 +6,7 @@
 //!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
 //! - `cargo xtask layers` and `cargo xtask tidy` run the two structural checks on their own.
 
+mod agent_settings;
 mod evidence;
 mod gates;
 mod layers;
@@ -25,7 +26,8 @@ commands:
   evidence       run every gate, write target/evidence/evidence.json
   layers         check crate dependencies against xtask/layers.toml
   spec-evidence  check every invariant in specs/ names evidence that exists
-  tidy           check file size, lint exceptions and to-do markers
+  tidy           check file size, lint-exception reasons, to-do markers, constant docs,
+                 history and commented-out comments, required lines and doc paths
 ";
 
 fn main() -> ExitCode {

@@ -37,6 +37,12 @@ attempting full refinement proofs: build a Lean model of one decision function, 
 properties, run it as an oracle against the Rust core (and any Python or TypeScript caller), and
 keep every disagreement as a regression fixture.
 
+Differential testing only covers what its generators produce. Cedar's generators emit only valid
+syntax trees, so it missed parser bugs, and a non-termination bug whose inputs were rare. Cedar
+runs its large differential campaigns daily, about 6 hours per target, off the per-PR path; a
+minimized corpus runs in regular CI (FSE 2024, arXiv 2407.01688; self-reported). This template's
+`lean` job is the per-PR part only: 60,000 generated commands from one generator.
+
 ## Proofs and agents
 
 - Agents write most proof text now, within fixed specs. Let them edit code and proof steps; never
@@ -84,9 +90,9 @@ cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60
 AENEAS_DIR=/path/to/aeneas-release verification/aeneas/extract.sh --check   # after core changes
 ```
 
-## What building these taught us
+## Rules learned from running the examples
 
-Setting the examples up for real surfaced problems that documentation alone would not have:
+Each rule below came out of running these examples, not from documentation:
 
 1. **The simulation found a real spec bug.** Version 1 of the ledger treated any command id lower
    than the last accepted one as already processed. With two concurrent clients, a lower id landing
@@ -99,9 +105,10 @@ Setting the examples up for real surfaced problems that documentation alone woul
    account into a small copyable `Status` (the rules) and an `Applied` set (bookkeeping) brought all
    six proofs to 3.5 s total. **Keep the proof target free of collections; prove the rules, test
    the bookkeeping.**
-3. **Bounds are real.** The reference-equivalence proof first failed an unwinding check: comparing
-   error codes as strings loops once per byte, beyond the bound of 3. Kani refused to call it
-   proved rather than checking part of it. State and justify every unwind bound.
+3. **Bounds are real.** Comparing error codes as strings loops once per byte, beyond an unwind
+   bound of 3, and Kani then fails the unwinding check rather than proving part of the harness.
+   `decide_matches_the_spec` sets the bound to 20, above the longest code, and says why next to
+   it. State and justify every unwind bound.
 4. **Proofs catch what sampling misses.** A deliberate bug (rejecting a withdrawal of exactly the
    balance) was caught by Kani, the contract scenario and the Lean differential test, but by none of
    the four property tests: random amounts almost never equal the balance.
@@ -114,22 +121,22 @@ Setting the examples up for real surfaced problems that documentation alone woul
 7. **Several features are still unstable.** Kani's function contracts and stubbing need `-Z` flags;
    `stub_verified` needs the return type to implement `kani::Arbitrary`; Kani always prints internal
    warnings, so CI can't simply fail on warnings. `core::contracts` is nightly-only.
-8. **Verus works only cleanly on a copy.** Verifying the shipped core would put a weekly pre-release
-   (`vstd`) into its dependencies and need a newer compiler. A copy drifts: the copy made earlier in
-   the same session already described the old, buggy retry rule. The template therefore uses Kani
-   for Rust-level proofs and Aeneas → Lean for kernel-checked ones, and documents Verus.
+8. **Verus works cleanly only on a copy.** Verifying the shipped core would put a weekly
+   pre-release (`vstd`) into its dependencies and need a newer compiler, and a copy drifts from the
+   code it mirrors as soon as a rule changes. The template uses Kani for Rust-level proofs and
+   Aeneas → Lean for kernel-checked ones, and documents Verus.
 9. **Fuzz targets live outside the workspace** (they need nightly), so cargo-deny, machete and the
    lint wall don't see their dependencies; keep that crate tiny.
 10. **The fuzzer can't find spec gaps.** The parser accepts `1 open 5` and ignores the extra word;
     nothing crashes, so fuzzing is silent. Whether that is allowed is a spec question.
-11. **Test harnesses have bugs too.** The first Lean differential test deadlocked: it wrote all input
-    before reading output, and both pipe buffers filled. Write input from a separate thread.
+11. **Test harnesses have bugs too.** A differential test that writes all input before reading
+    output deadlocks once both pipe buffers fill; `lean_oracle.rs` writes input from a separate
+    thread.
 12. **Cost.** Kani: 3.5 s for six proofs. Lean model: seconds after a one-time toolchain download.
     Aeneas: about a second to extract, about 15 s to check, after a one-time Mathlib download of
     several GB, which is why it runs as an experimental job only when the core changes.
-13. **The guardrails themselves were untested.** Mutation testing on the first code-quality change
-    showed `spec-evidence` and `layers` could be replaced by functions that always pass and every
-    test stayed green: a weakened guardrail would be caught only by human review of `xtask/`. Both
-    now have tests (including a run against this repository and a scratch one that must fail), and
-    the new clippy lints found six spots of deep nesting and flag arguments in the same code.
-    **Test the checks, not only the code they check.**
+13. **Test the checks, not only the code they check.** An untested guardrail can be replaced by a
+    function that always passes and every test stays green; mutation testing on `xtask/` shows
+    this. `layers` and `spec-evidence` have tests that run them against this repository and
+    against a scratch repository that must fail, `tidy` has tests for each rule, and the agent
+    permissions in `.claude/settings.json` are tested against the no-go list in `AGENTS.md`.

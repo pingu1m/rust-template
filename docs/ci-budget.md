@@ -1,6 +1,8 @@
 # CI budget
 
-**Status:** the template's CI runs the gate, Kani and diff-scoped mutation testing. The budget
+**Status:** the template's CI runs the gate, Kani, the Lean model with its differential test, a
+60-second fuzz run, diff-scoped mutation testing and, when the core changes or weekly, the
+experimental Aeneas job. The budget
 rules, caching and deferred-check machinery below apply as volume grows.
 
 ## Targets (design targets, not benchmarks)

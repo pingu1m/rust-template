@@ -5,13 +5,14 @@
 //! - Every to-do marker names an issue, like `TODO(#123)`.
 //! - The guard lines that keep the core pure are still present (see [`REQUIRED_LINES`]).
 //! - Every `const` and `static`, public or private, has a `///` doc line saying what it is and why
-//!   (Microsoft M-DOCUMENTED-MAGIC; undocumented constants were the top agent violation in the
-//!   Jotteo audit).
+//!   (Microsoft M-DOCUMENTED-MAGIC).
 //! - Comments describe the end state, not the change history: a `//` comment may not open with
 //!   words like "added" or "previously" (see [`HISTORY_OPENINGS`]); history goes in commits and ADRs.
 //! - No commented-out code: a `//` comment may not read like a Rust statement (see
 //!   [`is_commented_out_code`]). AI tools copy defective commented-out code into new code (FSE 2026,
 //!   "Comment Traps"); deleted code lives in git history.
+//! - Every backticked repository path in `AGENTS.md` and `docs/` exists (see [`doc_paths`]), so a
+//!   rename can't leave the docs pointing at nothing.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -55,6 +56,12 @@ const CODE_OPENINGS: &[&str] = &[
     "assert", "println!", "dbg!",
 ];
 
+/// Characters that mark a backticked token as a pattern or placeholder rather than one real path.
+const PATTERN_CHARACTERS: &[char] = &['*', '<', '>', '{', '}', '$'];
+
+/// Top-level directories that hold build output, which docs may name but a checkout lacks.
+const GENERATED_DIRECTORIES: &[&str] = &["target"];
+
 /// An outer lint-exception attribute; built from pieces so this file doesn't flag itself.
 const ALLOW_ATTRIBUTE: &str = concat!("#[", "allow(");
 /// An inner (crate- or module-level) lint-exception attribute, built the same way.
@@ -70,7 +77,7 @@ const TASK_MARKER: &str = concat!("TO", "DO");
 pub(crate) fn check(root: &Path) -> Result<(), String> {
     let mut files = Vec::new();
     for dir in ["crates", "xtask"] {
-        collect_rust_files(&root.join(dir), &mut files)?;
+        collect_files(&root.join(dir), "rs", &mut files)?;
     }
     let mut problems = Vec::new();
     for file in &files {
@@ -83,6 +90,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
         problems.extend(check_file(&shown, &text));
     }
     problems.extend(check_required_lines(root));
+    problems.extend(check_doc_paths(root)?);
     if problems.is_empty() {
         say(&format!("tidy: ok ({} files)", files.len()));
         Ok(())
@@ -100,6 +108,52 @@ fn check_required_lines(root: &Path) -> Vec<String> {
         }
     }
     problems
+}
+
+fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
+    let mut docs = vec![root.join("AGENTS.md")];
+    collect_files(&root.join("docs"), "md", &mut docs)?;
+    let mut problems = Vec::new();
+    for doc in &docs {
+        let text = fs::read_to_string(doc).map_err(|e| format!("read {}: {e}", doc.display()))?;
+        let shown = doc.strip_prefix(root).unwrap_or(doc).display().to_string();
+        for path in doc_paths(&text) {
+            let top = path
+                .trim_start_matches("./")
+                .split('/')
+                .next()
+                .unwrap_or("");
+            let names_repository =
+                !top.is_empty() && root.join(top).is_dir() && !GENERATED_DIRECTORIES.contains(&top);
+            if names_repository && !root.join(path.trim_end_matches('/')).exists() {
+                problems.push(format!(
+                    "{shown}: `{path}` does not exist; fix or drop the reference"
+                ));
+            }
+        }
+    }
+    Ok(problems)
+}
+
+/// Backticked tokens outside code blocks that look like one path: a `/`, no spaces, no pattern.
+fn doc_paths(text: &str) -> Vec<&str> {
+    let mut in_code_block = false;
+    let mut paths = Vec::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            in_code_block = !in_code_block;
+            continue;
+        }
+        if in_code_block {
+            continue;
+        }
+        paths.extend(line.split('`').skip(1).step_by(2).filter(|token| {
+            token.contains('/')
+                && !token.contains(char::is_whitespace)
+                && !token.contains(PATTERN_CHARACTERS)
+        }));
+    }
+    paths
 }
 
 fn check_file(shown: &str, text: &str) -> Vec<String> {
@@ -203,15 +257,15 @@ fn plain_comment(line: &str) -> Option<&str> {
     (!comment.starts_with('/') && !comment.starts_with('!')).then_some(comment)
 }
 
-fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+fn collect_files(dir: &Path, extension: &str, files: &mut Vec<PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     for entry in entries {
         let path = entry
             .map_err(|e| format!("read {}: {e}", dir.display()))?
             .path();
         if path.is_dir() && path.file_name().is_some_and(|name| name != "target") {
-            collect_rust_files(&path, files)?;
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            collect_files(&path, extension, files)?;
+        } else if path.extension().is_some_and(|ext| ext == extension) {
             files.push(path);
         }
     }
@@ -220,7 +274,12 @@ fn collect_rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String
 
 #[cfg(test)]
 mod tests {
-    use super::{check_file, is_commented_out_code, is_history_comment};
+    use std::fs;
+    use std::path::Path;
+
+    use super::{
+        check, check_doc_paths, check_file, doc_paths, is_commented_out_code, is_history_comment,
+    };
 
     #[test]
     fn commented_out_statements_are_code() {
@@ -260,5 +319,60 @@ mod tests {
         let problems = check_file("demo.rs", "fn main() {}\n// let x = 1;\n");
         assert_eq!(problems.len(), 1);
         assert!(problems[0].starts_with("demo.rs:2: commented-out code"));
+    }
+
+    #[test]
+    fn doc_paths_skip_code_blocks_commands_and_patterns() {
+        let text = "See `crates/app/src/lib.rs` and `docs/`.\n\
+                    Run `cargo xtask tidy` on `crates/*/Cargo.toml` or `<crate>/src`.\n\
+                    ```bash\ncat `crates/ghost.rs`\n```\n";
+        assert_eq!(doc_paths(text), ["crates/app/src/lib.rs", "docs/"]);
+    }
+
+    #[test]
+    fn a_doc_naming_a_missing_path_fails() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-docs-{}", std::process::id()));
+        fs::create_dir_all(root.join("docs")).expect("create docs");
+        fs::create_dir_all(root.join("crates/real")).expect("create crate");
+        fs::write(
+            root.join("AGENTS.md"),
+            "`crates/real/` `crates/gone.rs` `target/out.json` `elsewhere/x` `/init`\n",
+        )
+        .expect("write AGENTS.md");
+        let problems = check_doc_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = problems.expect("readable docs");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("`crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn this_repository_is_tidy() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root");
+        assert_eq!(check(root), Ok(()));
+    }
+
+    #[test]
+    fn a_nested_violation_fails_and_target_is_skipped() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-tree-{}", std::process::id()));
+        for dir in ["crates/demo/src", "crates/demo/target", "xtask", "docs"] {
+            fs::create_dir_all(root.join(dir)).expect("create dir");
+        }
+        let bad = "fn main() {}\n// let x = 1;\n";
+        fs::write(root.join("crates/demo/src/lib.rs"), bad).expect("write source");
+        fs::write(root.join("crates/demo/target/built.rs"), bad).expect("write build output");
+        fs::write(root.join("crates/demo/notes.txt"), bad).expect("write text file");
+        fs::write(root.join("AGENTS.md"), "No paths.\n").expect("write AGENTS.md");
+        let problems = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = problems.expect_err("the nested file has commented-out code");
+        assert!(
+            problems.contains("lib.rs:2: commented-out code"),
+            "{problems}"
+        );
+        assert!(!problems.contains("built.rs"), "{problems}");
+        assert!(!problems.contains("notes.txt"), "{problems}");
     }
 }
