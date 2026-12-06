@@ -162,6 +162,26 @@ mod tests {
     }
 
     #[test]
+    fn the_check_reads_both_files_at_the_root() {
+        let root = std::env::temp_dir().join(format!("xtask-agent-config-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".claude")).expect("create .claude");
+        std::fs::create_dir_all(root.join(".vscode")).expect("create .vscode");
+        std::fs::write(
+            root.join(".claude/settings.json"),
+            settings("SessionStart", "command", SCRIPT),
+        )
+        .expect("write settings");
+        std::fs::write(
+            root.join(".vscode/tasks.json"),
+            "{ \"runOptions\": { \"runOn\": \"folderOpen\" } }\n",
+        )
+        .expect("write tasks");
+        let found = check(&root);
+        std::fs::remove_dir_all(&root).expect("remove scratch folder");
+        assert_eq!(found.len(), 2, "{found:?}");
+    }
+
+    #[test]
     fn this_repository_agent_config_is_allowed() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()

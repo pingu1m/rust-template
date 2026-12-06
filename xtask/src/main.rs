@@ -224,6 +224,19 @@ mod tests {
     }
 
     #[test]
+    fn fast_and_hooks_are_commands() {
+        let root = empty_repo("fast-hooks");
+        let fast = run("fast", &[], &root);
+        let hooks = run("hooks", &[], &root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(fast, Some(Err("failed gates: clippy".to_owned())));
+        assert!(
+            hooks.is_some_and(|outcome| outcome.is_err()),
+            "no git repo to install into"
+        );
+    }
+
+    #[test]
     fn rename_is_a_command_that_needs_a_name() {
         let outcome = run("rename", &[], Path::new("/nonexistent"));
         assert_eq!(

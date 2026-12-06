@@ -114,11 +114,35 @@ mod tests {
 
     #[test]
     fn a_remote_rev_must_be_a_full_sha() {
-        let config = "repos:\n  - repo: https://github.com/example/hooks\n    rev: v1.2.3\n  - repo: https://github.com/example/other\n    rev: \"3e8a8703264a2f4a69428a0aa4dcb512790b2c8c\" # frozen: v6.0.0\n";
+        let config = "repos:\n  - repo: https://github.com/example/hooks\n    rev: v1.2.3\n  - repo: https://github.com/example/other\n    rev: \"3e8a8703264a2f4a69428a0aa4dcb512790b2c8c\" # frozen: v6.0.0\n    rev: 3e8a870\n    rev: gggggggggggggggggggggggggggggggggggggggg\n";
+        let found = problems(config, &allowed_commands());
+        assert_eq!(found.len(), 3, "{found:?}");
         assert_eq!(
-            problems(config, &allowed_commands()),
-            [".pre-commit-config.yaml:3: `rev: v1.2.3` must be a full 40-character commit SHA"]
+            found[0],
+            ".pre-commit-config.yaml:3: `rev: v1.2.3` must be a full 40-character commit SHA"
         );
+        assert!(
+            found[1].starts_with(".pre-commit-config.yaml:6:"),
+            "a short SHA fails"
+        );
+        assert!(
+            found[2].starts_with(".pre-commit-config.yaml:7:"),
+            "40 non-hex characters fail"
+        );
+    }
+
+    #[test]
+    fn the_check_reads_the_config_at_the_root() {
+        let root = std::env::temp_dir().join(format!("xtask-git-hooks-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("create scratch folder");
+        std::fs::write(
+            root.join(".pre-commit-config.yaml"),
+            "repos:\n  - repo: local\n    hooks:\n      - id: x\n        entry: curl example.com\n",
+        )
+        .expect("write config");
+        let found = check(&root);
+        std::fs::remove_dir_all(&root).expect("remove scratch folder");
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 
     #[test]
