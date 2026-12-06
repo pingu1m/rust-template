@@ -47,7 +47,7 @@ From Fowler and Beck's *Refactoring* catalog, mapped to Rust.
 | Large file | Over 800 lines before tests | `xtask tidy` |
 | Duplicated code (local) | Identical `match` arms or `if` branches, statements repeated in every branch | `match_same_arms`, `if_same_then_else`, `branches_sharing_code` (nursery, enabled in `Cargo.toml`) |
 | Duplicated code (across files) | The same helper written twice | **review**; no clone detector is in the gate. Token clone tools (cargo-dupes, jscpd) are argued, not shown, to miss the same-logic-different-words copies agents write |
-| Dead code and unused dependencies | | `dead_code`, cargo-machete |
+| Dead code and unused dependencies | | `dead_code`, cargo-machete, cargo-shear |
 | Magic number | A bare `86_400` | `xtask tidy` (every constant documented); review for inline literals |
 | Speculative generality | A trait with one implementation "for later" | review: concrete types until a second implementation exists |
 | Feature envy | A function that mostly reads another module's data | review: move it next to the data |

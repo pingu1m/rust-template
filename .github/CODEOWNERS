@@ -17,6 +17,7 @@
 /.cursor/              @pingu1m
 /.vscode/              @pingu1m
 /renovate.json         @pingu1m
+/.pre-commit-config.yaml   @pingu1m
 # Accepted decisions: only a human sets an ADR to accepted.
 /docs/adr/             @pingu1m
 # The gates themselves: changing these could switch a guarantee off.

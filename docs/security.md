@@ -1,7 +1,8 @@
 # Security: agents, secrets and the supply chain
 
 **Status:** in the template: the lane-D agent-config paths behind CODEOWNERS and `ask`
-permissions (with a test), the invisible-character check in `cargo xtask tidy`, gitleaks over each
+permissions (with a test), the invisible-character and agent-config checks in `cargo xtask tidy`,
+opt-in git hooks (gitleaks on staged changes), gitleaks over each
 change's commits, zizmor over the workflows, `persist-credentials: false` on every checkout,
 `cargo deny` (licences, advisories, sources), the Renovate config and a signed SBOM. **To
 configure:** push protection, a GitHub App identity for agents, the sandbox below. **Not built:** a
@@ -51,7 +52,23 @@ Meta's rule (guideline): within one session an agent holds at most two of (A) un
 [trusted-merge.md](trusted-merge.md#lane-d-paths): CODEOWNERS routes it to the owner, the agent's
 session asks before an edit, the evidence file records its exact content, and a test fails if a
 listed path loses either guard. `cargo xtask tidy` fails on zero-width and bidirectional control
-characters (U+200B–U+200F, U+202A–U+202E, U+2066–U+2069, U+FEFF) in every tracked or new text file.
+characters (U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF) and on the Unicode
+Tags block (U+E0000–U+E007F, which spells out hidden ASCII text) in every tracked or new text file.
+It also fails when `.claude/settings.json` uses a hook event other than `PreToolUse`,
+`PostToolUse` and `Stop`, a hook that is not a `command`, or a command other than one script under
+`"$CLAUDE_PROJECT_DIR"/.claude/hooks/`, and on any `runOn: folderOpen` task in `.vscode/tasks.json`
+(the Shai-Hulud persistence above).
+
+**Git hooks are fast feedback only; required CI is the gate.** `--no-verify`, `SKIP=`, a
+`core.hooksPath` override, Aider's default and some editors' commit buttons all skip them, so every
+check in `.pre-commit-config.yaml` also runs in `cargo xtask ci`. The config is executable code, so
+it is lane D, people install it with `cargo xtask hooks` (nothing installs it automatically), and
+`cargo xtask tidy` allows as a hook entry only the gate, a prek builtin, gitleaks or a tool a gate
+runs, and as a `rev:` only a full commit SHA (tags can be moved). The pre-commit stage scans the
+staged diff with gitleaks, because a secret pushed once must be rotated. In Claude Code,
+`.claude/hooks/before-bash.sh` refuses commands that skip git hooks (`--no-verify`, `-n`, `HUSKY=0`,
+`SKIP=`, `core.hooksPath`, writes to the hooks folder); like the deny rules, it stops the easy skip,
+not a determined one.
 
 **Sandbox recipe** (local agents; check the keys against Claude Code's sandboxing docs when you set
 it up):

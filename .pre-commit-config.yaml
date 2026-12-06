@@ -1,0 +1,41 @@
+# Git hooks, run by prek 0.6+ (`repo: builtin` is prek-only). Thin triggers for fast feedback:
+# every check here is also in `cargo xtask ci`, and required CI is the gate. Hooks only check;
+# they never rewrite files. `cargo xtask tidy` allows only the gate, builtins, gitleaks and tools a
+# gate runs as an entry, and a full commit SHA as any `rev:`.
+# Install once per clone (people, not agents): cargo xtask hooks
+minimum_prek_version: "0.6.0"
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: builtin
+    hooks:
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=512]
+      - id: detect-private-key
+  - repo: local
+    hooks:
+      - id: secrets
+        name: secrets in staged changes (gitleaks)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner
+        language: system
+        pass_filenames: false
+      # prek stashes unstaged changes first, so the whole-workspace check sees the staged files.
+      - id: format
+        name: cargo fmt --check
+        entry: cargo fmt --all --check
+        language: system
+        types: [rust]
+        pass_filenames: false
+      - id: typos
+        name: typos (staged)
+        entry: typos --force-exclude
+        language: system
+        types: [text]
+      - id: fast-gate
+        name: cargo xtask fast (same as the Stop hook)
+        entry: cargo xtask fast
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

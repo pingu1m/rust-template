@@ -87,7 +87,7 @@ jobs:
           key: formal-model-${{ matrix.formal_model }}
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
-          tool: cargo-nextest,cargo-deny,cargo-machete,typos-cli
+          tool: cargo-nextest,cargo-deny,cargo-machete,cargo-shear@1.14.1,typos-cli
       - name: The generated project passes its own gate
         working-directory: project
         run: cargo xtask ci --keep-going

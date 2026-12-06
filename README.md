@@ -18,7 +18,7 @@ siblings with the same spec, contract scenarios and evidence idea:
 - **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs with
   `kani::cover!` against vacuous proofs, diff-scoped mutation testing.
 - **One gate:** `cargo xtask ci` runs fmt, clippy (`-D warnings`, pedantic + agent guardrails),
-  nextest, doctests, rustdoc, cargo-deny, cargo-machete, typos, squawk (when installed),
+  nextest, doctests, rustdoc, cargo-deny, cargo-machete, cargo-shear, typos, squawk (when installed),
   replay-check, layer rules, tidy rules, spec
   evidence (every invariant names a test, proof or contract that exists) and the offline half of
   the `decider-core` skill eval. CI also runs Kani,
@@ -75,7 +75,8 @@ including every file that encodes the example ledger, is in
    ```
 
    It asks for the project name and the owner, and the new project passes its own gate as
-   generated.
+   generated. Install the tools below and the git hooks once per clone with `cargo xtask hooks`
+   (people only: agents never install, skip or edit hooks, and never use `--no-verify`).
 2. Rename the example domain in one PR: `cargo xtask rename <name>`, `cargo fmt --all`, the gate.
 3. Merge your spec as a spec PR with `**Status:** draft`, then replace the ledger with your domain
    in the implementation PR and set the spec to `approved`, keeping the shape: pure
@@ -90,7 +91,9 @@ including every file that encodes the example ledger, is in
 
 ```bash
 rustup toolchain install          # the pinned toolchain from rust-toolchain.toml
-cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli
+cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli cargo-shear@1.14.1
+cargo install --locked prek@0.6.0   # git hooks; they also need gitleaks 8.30.1 on PATH, as CI
+cargo xtask hooks                                 # once per clone (people, never agents)
 cargo install --locked cargo-mutants              # optional locally; CI runs it on PRs
 cargo install --locked kani-verifier && cargo kani setup   # optional locally; CI runs it
 ```
@@ -100,6 +103,8 @@ cargo install --locked kani-verifier && cargo kani setup   # optional locally; C
 ```bash
 cargo xtask ci          # every gate; stop at the first failure (--keep-going: run them all)
 cargo xtask evidence    # every gate; write target/evidence/evidence.json
+cargo xtask fast        # clippy, tests, cargo shear (the Stop hook and git pre-push run this)
+cargo xtask hooks       # install the git hooks (prek install); once per clone
 cargo xtask layers      # dependency direction and core purity
 cargo xtask tidy        # file size, lint-exception reasons, to-do markers, constant docs,
                         # history and commented-out comments, required lines, doc and

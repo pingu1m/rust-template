@@ -104,5 +104,9 @@ docs):
 - Google's Four Keys reference implementation is **archived** (January 2024). Apache DevLake is
   maintained and computes the other four metrics, but **not rework rate**, so every deployment
   needs its own planned or unplanned flag.
-- Make reverts and fix-forwards countable with commit trailers such as `Reverts: <sha>` and
-  `Fixes-forward: <sha>`, and agent work sliceable with an `Agent:` trailer (opinion).
+- **Collecting them:** agent commits by Claude Code's automatic `Co-Authored-By` trailer
+  (`git log --format='%(trailers:key=Co-Authored-By,valueonly)'`, matched ignoring case), reverts by
+  the text `git revert` writes (`This reverts commit <sha>`), and the agent and risk lane by PR
+  labels the harness sets. No trailer the model writes by choice: the Linux kernel dropped its
+  `Assisted-by:` tag when only about 10% of commits carried it (official). CI checks the PR title
+  against Conventional Commits, because a squash merge makes it the commit subject.

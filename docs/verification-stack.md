@@ -10,7 +10,7 @@ mistake, turn it into a check lower in this list rather than another sentence in
    5  Agent harness     permissions (deny / ask) · hooks after every edit and before stopping
    4  Behavior evidence unit tests · properties · contracts · simulation · fuzzing · mutation · spec-evidence · Lean differential*
    3  Proofs            Kani laws, contracts, spec equivalence · Lean model theorems* · Aeneas (experimental)*
-   2  Lints + structure clippy -D warnings · xtask layers · xtask tidy · cargo-deny · machete · typos
+   2  Lints + structure clippy -D warnings · xtask layers · xtask tidy · cargo-deny · machete · shear · typos
    1  Types + compiler  no_std core · enums · newtypes · exhaustive match · Result
               ▼  strongest: impossible to get past
 ```

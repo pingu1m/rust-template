@@ -13,6 +13,10 @@ deposits and withdrawals. Agents start at
 
 ## Setting it up
 
+Install the tools ([docs/onboarding.md](docs/onboarding.md)), then the git hooks once per clone:
+`cargo xtask hooks`. People install them; agents never install, skip or edit hooks, and never use
+`--no-verify`. The hooks are fast feedback; CI is the gate.
+
 1. Rename the example domain to the product's name: `cargo xtask rename <name>`, then
    `cargo fmt --all` and the gate, as one PR.
 2. Write your spec under the domain's name (not the product's: the example keeps that name until
@@ -30,6 +34,8 @@ Every step, and every file the example domain lives in:
 cargo xtask ci                # every gate; stop at the first failure
 cargo xtask ci --keep-going   # every gate; name every failure
 cargo xtask evidence          # every gate; write target/evidence/evidence.json
+cargo xtask fast              # clippy, tests, cargo shear (the Stop hook and git pre-push)
+cargo xtask hooks             # install the git hooks; once per clone, people only
 cargo xtask --help            # the single checks
 ```
 

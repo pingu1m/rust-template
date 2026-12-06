@@ -1,6 +1,7 @@
 //! Part of `cargo xtask tidy`: no text file may hold a zero-width or bidirectional control
 //! character. They are invisible in review but read by agents; the Rules File Backdoor hid
-//! instructions in agent rules files this way (see `docs/security.md`).
+//! instructions in agent rules files this way, and Unicode tag characters spell out hidden ASCII
+//! text (see `docs/security.md`).
 
 use std::fs;
 use std::path::Path;
@@ -8,13 +9,16 @@ use std::path::Path;
 use crate::evidence::git;
 
 /// Zero-width spaces and joiners, left-to-right and right-to-left marks (U+200B–U+200F), the
-/// bidirectional embeddings and overrides (U+202A–U+202E), the bidirectional isolates
-/// (U+2066–U+2069) and the byte-order mark or zero-width no-break space (U+FEFF).
+/// bidirectional embeddings and overrides (U+202A–U+202E), the word joiner and invisible operators
+/// (U+2060–U+2064), the bidirectional isolates (U+2066–U+2069), the byte-order mark or zero-width
+/// no-break space (U+FEFF) and the Tags block (U+E0000–U+E007F).
 const HIDDEN: &[(char, char)] = &[
     ('\u{200B}', '\u{200F}'),
     ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
     ('\u{2066}', '\u{2069}'),
     ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{E0000}', '\u{E007F}'),
 ];
 
 /// Directories of build and tool output, skipped when the folder is not a git checkout.
@@ -101,7 +105,17 @@ mod tests {
     #[test]
     fn every_hidden_range_is_caught_and_plain_text_passes() {
         for hidden in [
-            '\u{200B}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}',
+            '\u{200B}',
+            '\u{200F}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{E0000}',
+            '\u{E0041}',
+            '\u{E007F}',
         ] {
             let text = format!("ok\nrun the tests{hidden} now\n");
             let problems = hidden_characters("AGENTS.md", &text);

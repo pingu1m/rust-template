@@ -110,8 +110,11 @@ changes need no plan file.
 
 ## Hooks and permissions
 
-The template's hooks format and type-check after every edit and run clippy and the tests before an
-agent may stop. Permissions deny destructive git, publishing, merging and repository-setting
+The template's hooks format and type-check after every edit, refuse shell commands that skip git
+hooks (`before-bash.sh`), and run `cargo xtask fast` (clippy, the tests, cargo shear) before an
+agent may stop; after three red runs in a row the Stop hook lets the agent stop and write the
+handoff. Each hook checks the tree the session is in (the `cwd` of its input), so a worktree session
+checks its worktree. Permissions deny destructive git, publishing, merging and repository-setting
 changes, and ask before dependencies, specs, contracts, gate config or agent config change. Hooks
 only apply to Claude Code; for other agents, CI is the gate. Run agents in the sandbox described in
 [security.md](security.md#the-controls). The hooks are the part of this setup
