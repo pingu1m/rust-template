@@ -167,7 +167,7 @@ December 2026, first one cold): budget with that column when your repository is 
 | `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) | 0.8–1.7 min on small diffs; 5.5 min on a 2,500-line domain replacement (134 mutants) |
 | `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) | 0.8–3.6 min |
 | `package` | no | 20 | 1.9–2.0 min | 3.0–3.7 min |
-| `aeneas` (formal model only) | no | 45 | about 5 min | not measured |
+| `aeneas` (formal model only) | no | 45 | about 5 min | 12 min (one run, about 1 min of it freeing disk) |
 | `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes | 25–31 min, so `verified` trails `main` by about half an hour |
 | `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per `formal_model` answer) | no | 30 | not measured yet; a cold cache builds the whole workspace once per answer | not run (template only) |
 
