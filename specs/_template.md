@@ -44,7 +44,9 @@ error code in it should appear in at least one contracts/ scenario. -->
      One behavior per row. Every command that can be rejected has at least one IF … THEN row.
      No vague words (fast, robust, appropriate, user-friendly, where possible): give a number or
      drop it. Every row names evidence that runs. spec-ears checks the form, the single SHALL and
-     the weak words. -->
+     the weak words.
+     A comma ends a clause; join a list with `or`.
+     Prefix new evidence names with the domain noun, so they don't clash with the example's. -->
 
 | Id | Requirement (EARS) | Evidence |
 |---|---|---|
@@ -61,18 +63,22 @@ error code in it should appear in at least one contracts/ scenario. -->
 
 <!-- The concrete cases an implementer would otherwise guess: boundaries (0, max, empty),
      ties and ordering, retries and duplicates, what happens after a terminal state. Each names the
-     scenario or test that pins it. Counterexamples are inputs that must stay rejected. -->
+     scenario or test that pins it. Counterexamples are inputs that must stay rejected.
+     `Pinned by` is checked like Evidence. -->
 
 | Case | Expected | Pinned by |
 |---|---|---|
 
 ## Interfaces
 
-<!-- Links to the API schema, event schema or statechart this domain publishes; each checked by the gate. -->
+<!-- Links to the API schema, event schema or statechart this domain publishes; each checked by the gate.
+     Name paths that don't exist yet without backticks. -->
 
 ## Non-functional
 
-<!-- Each with a number and a check: latency budget, availability (docs/slo.md). -->
+<!-- Each with a number and a check: latency budget, availability (docs/slo.md).
+     Suggested table: `| Target | Number | Check |`; the `Check` cell is evidence, checked like
+     Evidence. -->
 
 ## Assumptions
 
@@ -89,4 +95,5 @@ error code in it should appear in at least one contracts/ scenario. -->
 
 <!-- Per version: ADDED / MODIFIED / REMOVED requirement ids, and why. Never rewrite an accepted
 version; write a new one. A change to an approved spec keeps it approved and marks new rows
-`pending:` (docs/spec-governance.md#changing-an-approved-spec). -->
+`pending:` (docs/spec-governance.md#changing-an-approved-spec).
+A changed contract row or term goes in as a `(pending)` row beside the old one. -->
