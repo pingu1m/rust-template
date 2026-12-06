@@ -2,14 +2,17 @@
 //!
 //! In each spec package, the table whose header has an `Evidence` column lists invariants. Every
 //! row must name at least one piece of evidence in backticks: a test or Kani harness function
-//! (which must exist as `fn name` under `crates/`) or a path (which must exist in the repository).
-//! A spec that promises an invariant nothing checks fails the gate. Every spec must also contain a
-//! `replay-matches` invariant, because every domain in this template is event-sourced. Files whose
-//! name starts with `_`, like `specs/_template.md`, are templates, not specs, and are skipped.
+//! (which must exist as `fn name` under `crates/`), a Lean theorem (`theorem name` in a `.lean`
+//! file under `verification/`, outside Lake's `.lake` folders) or a path (which must exist in the
+//! repository). A spec that promises an invariant nothing checks fails the gate. Every spec must
+//! also contain a `replay-matches` invariant, because every domain in this template is
+//! event-sourced. Files whose name starts with `_`, like `specs/_template.md`, are templates, not
+//! specs, and are skipped.
 //!
-//! A cited function must be declared exactly once under `crates/`, and no two specs may cite the
-//! same function, so a new spec can't pass on another domain's tests and a duplicate name can't
-//! hide which test is meant.
+//! A cited function must be declared exactly once under `crates/` (a theorem no function shares a
+//! name with, exactly once under `verification/`), and no two specs may cite the same name, so a
+//! new spec can't pass on another domain's tests and a duplicate name can't hide which test is
+//! meant.
 //!
 //! A spec whose header says `**Status:** draft` is a spec PR merged before its implementation: the
 //! evidence it names that does not exist yet is reported as pending, not as a failure. Everything
@@ -34,6 +37,13 @@ const REQUIRED_INVARIANT: &str = "replay-matches";
 
 /// The file-name prefix that marks a template in `specs/`, which has placeholders, not evidence.
 const TEMPLATE_PREFIX: char = '_';
+
+/// Where the Lean theorems a spec may cite live: the formal model and the Aeneas proofs.
+const LEAN_DIRECTORY: &str = "verification";
+
+/// Build folders the declaration search skips: Cargo's, and Lake's, which also holds the sources
+/// of the Lean dependencies, whose theorems are not the project's evidence.
+const BUILD_FOLDERS: &[&str] = &["target", ".lake"];
 
 /// The header field that says whether a spec is a draft or approved.
 const STATUS_FIELD: &str = "**Status:**";
@@ -96,7 +106,15 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
 ///
 /// Returns an error when `specs/` or `crates/` can't be read.
 pub(crate) fn review(root: &Path) -> Result<Review, String> {
-    let declared = function_counts(&root.join("crates"))?;
+    let functions = declaration_counts(&root.join("crates"), "rs", "fn ")?;
+    let lean = root.join(LEAN_DIRECTORY);
+    let theorems = if lean.is_dir() {
+        declaration_counts(&lean, "lean", "theorem ")?
+    } else {
+        BTreeMap::new()
+    };
+    // A Kani harness and the Lean theorem it mirrors may share a name; the Rust function is meant.
+    let declared: BTreeMap<String, usize> = theorems.into_iter().chain(functions).collect();
     let mut found = Review::default();
     let mut citations: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for spec in spec_files(&root.join("specs"))? {
@@ -273,9 +291,9 @@ pub(crate) fn spec_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-/// The names following every `fn ` in a source file.
-fn declared_functions(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split("fn ")
+/// The names following every `keyword` (such as `fn `) in a source file.
+fn declared_names<'a>(text: &'a str, keyword: &'a str) -> impl Iterator<Item = String> + 'a {
+    text.split(keyword)
         .skip(1)
         .map(|declaration| {
             declaration
@@ -286,23 +304,36 @@ fn declared_functions(text: &str) -> impl Iterator<Item = String> + '_ {
         .filter(|name| !name.is_empty())
 }
 
-/// How many times each `fn name` is declared in the `.rs` files under `dir`.
-fn function_counts(dir: &Path) -> Result<BTreeMap<String, usize>, String> {
+/// Adds the counts in `more` to `counts`.
+fn add_counts(counts: &mut BTreeMap<String, usize>, more: BTreeMap<String, usize>) {
+    for (name, count) in more {
+        let total: &mut usize = counts.entry(name).or_default();
+        *total = total.saturating_add(count);
+    }
+}
+
+/// How many times each name after `keyword` is declared in the files with `extension` under
+/// `dir`, outside build folders.
+fn declaration_counts(
+    dir: &Path,
+    extension: &str,
+    keyword: &str,
+) -> Result<BTreeMap<String, usize>, String> {
     let mut names = BTreeMap::new();
     let entries = fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
     for entry in entries {
         let path = entry
             .map_err(|e| format!("read {}: {e}", dir.display()))?
             .path();
-        if path.is_dir() && path.file_name().is_some_and(|name| name != "target") {
-            for (name, count) in function_counts(&path)? {
-                let total: &mut usize = names.entry(name).or_default();
-                *total = total.saturating_add(count);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
+        let is_build_folder = path
+            .file_name()
+            .is_some_and(|name| BUILD_FOLDERS.iter().any(|build| name == *build));
+        if path.is_dir() && !is_build_folder {
+            add_counts(&mut names, declaration_counts(&path, extension, keyword)?);
+        } else if path.extension().is_some_and(|ext| ext == extension) {
             let text =
                 fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
-            for name in declared_functions(&text) {
+            for name in declared_names(&text, keyword) {
                 let total: &mut usize = names.entry(name).or_default();
                 *total = total.saturating_add(1);
             }
@@ -316,7 +347,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{check, declared_functions, review, status};
+    use super::{check, declared_names, review, status};
 
     /// The header of an invariant table, as in `specs/ledger.md`.
     const HEADER: &str = "| Id | Invariant | Evidence |\n|---|---|---|\n";
@@ -342,7 +373,7 @@ mod tests {
     #[test]
     fn function_names_are_read_from_source() {
         let found: Vec<String> =
-            declared_functions("pub fn alpha() {}\nfn beta_2(x: u8) {}\nfn ").collect();
+            declared_names("pub fn alpha() {}\nfn beta_2(x: u8) {}\nfn ", "fn ").collect();
         assert_eq!(found, ["alpha", "beta_2"]);
     }
 
@@ -371,6 +402,41 @@ mod tests {
             problems.contains("`no-evidence` names no evidence"),
             "{problems}"
         );
+    }
+
+    #[test]
+    fn a_lean_theorem_counts_as_evidence_and_its_build_folder_does_not() {
+        let rows = "| `replay-matches` | replay works | `replay_is_exact` |\n\
+                    | `capped` | never above capacity | Lean `never_exceeds_capacity` |\n";
+        let root = scratch_repo("lean", rows);
+        let model = root.join("verification/lean-model/Model");
+        fs::create_dir_all(&model).expect("create model");
+        fs::create_dir_all(root.join("verification/lean-model/.lake/packages/dep"))
+            .expect("create build folder");
+        let missing = check(&root);
+        fs::write(
+            root.join("verification/lean-model/.lake/packages/dep/Dep.lean"),
+            "theorem never_exceeds_capacity : True := trivial\n",
+        )
+        .expect("write dependency");
+        let only_in_a_dependency = check(&root);
+        fs::write(
+            model.join("Theorems.lean"),
+            "theorem never_exceeds_capacity (b : Bucket) : b.tokens ≤ b.capacity := by\n  simp\n",
+        )
+        .expect("write theorem");
+        let present = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let missing = missing.expect_err("no theorem yet");
+        assert!(
+            missing.contains("row `capped` cites `never_exceeds_capacity`"),
+            "{missing}"
+        );
+        assert!(
+            only_in_a_dependency.is_err(),
+            "a dependency's theorem is not the project's"
+        );
+        assert_eq!(present, Ok(()));
     }
 
     #[test]

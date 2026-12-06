@@ -27,6 +27,13 @@ stays safe even when `main` goes red. The real options:
    uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
    ```
 
+   Without a terminal (an agent, a script, CI) Copier can't ask, so answer on the command line:
+
+   ```bash
+   uvx --from 'copier==9.19.1' copier copy --defaults --data owner=<you> --data formal_model=false \
+     --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
+   ```
+
    Why the SSH URL and `HEAD`, and why never a local path:
    [template-sync.md](template-sync.md#creating-a-project). It asks for `project_name`, `owner`
    (no default: the template's author is never a project's owner) and `formal_model` (default
@@ -34,8 +41,9 @@ stays safe even when `main` goes red. The real options:
    `ops/slo.yaml` owner lines and the project README. Answer `formal_model` true only for rules
    that pass [Should this be proved?](deeper-verification.md#should-this-be-proved); you can turn
    it on later ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)).
-2. **Set ownership:** `repository` in `Cargo.toml`, and the owner line of the example spec (the
-   rename below keeps it; your own spec gets yours).
+2. **Set ownership:** the owner line of the example spec (the rename below keeps it; your own spec
+   gets yours). The crates carry no `repository` URL: they are never published (`publish = false`),
+   so there is nothing to point at the template.
 3. **Branch protection on `main`** (a ruleset):
    - Require a pull request before merging.
    - Require status checks: `gate`, `kani`, `fuzz` and `mutants`, plus `lean` in a project with
@@ -93,23 +101,28 @@ in the PR.
 
 ## Starting a new project
 
-Everything below encodes the example ledger. Do it as three PRs, in this order; each is green on
+Everything below encodes the example domain. Do it as three PRs, in this order; each is green on
 its own, so `verified` moves after each merge
 ([release.md](release.md#a-new-projects-first-merges)).
+
+**Pick two names first.** The rename takes your product's name, which goes into binaries,
+environment variables, telemetry and the image tag. The example keeps its spec, scenarios and
+corpus under that name until step 3, so your spec (step 2) needs another name: the domain's noun,
+such as `bucket` for a product called `quota`. The spec's file name is also its scenario and corpus
+folder name.
 
 **1. Rename the example domain** (one PR, before anything else):
 
 ```bash
-cargo xtask rename meter      # your domain's name: lowercase snake_case
+cargo xtask rename quota      # your product's name: lowercase snake_case
 cargo fmt --all               # a longer name can push a line over the width
 cargo xtask ci
 ```
 
-The tool replaces the name in all three spellings (`ledger`, `Ledger`, `LEDGER`) in every tracked
-file and moves every path that contains it: the spec, the scenarios, the event corpus, the API
-contract, the Lean model and oracle and the Aeneas proofs (when the project has them), the
-binaries (`<name>`, `<name>-http`), the
-environment variables (`<NAME>_LISTEN`, `<NAME>_DATABASE_URL`), the telemetry names
+The tool replaces the name in its three spellings (lower, CamelCase and upper case) in every
+tracked file and moves every path that contains it: the spec, the scenarios, the event corpus, the
+API contract, the Lean model and oracle and the Aeneas proofs (when the project has them), the
+binaries (`<name>`, `<name>-http`), the environment variables (`<NAME>_LISTEN`, `<NAME>_DATABASE_URL`), the telemetry names
 (`<name>.command`, `<name>.commands`, `<name>.invariant.violations`), the image tag in
 `.github/workflows/ci.yml`, `ops/slo.yaml`, the skill and its eval cases, and the docs. It leaves
 `migrations/` alone (append-only, and they don't name the domain), refuses to run on a dirty
@@ -119,16 +132,15 @@ owner commits that file: `.github/` is theirs (CODEOWNERS; agents are denied edi
 words that aren't the name (`account`, `deposit`) change when you replace the domain in step 3.
 
 **2. The spec PR:** add your spec as a new file, named after your domain, from
-`specs/_template.md` with `**Status:** draft`, and your scenarios in `contracts/<domain>/`. A
-draft's evidence that doesn't exist yet is reported as pending, so this PR is green before the
+`specs/_template.md` with `**Status:** draft`, and your scenarios in `contracts/<domain>/`, under
+the domain's name, not the product's (above). A draft's evidence that doesn't exist yet is reported as pending, so this PR is green before the
 implementation exists ([spec-governance.md](spec-governance.md#the-spec-package)); the gate's
 replay-check and the example's contract tests skip a draft's scenarios. The event corpus
 (`contracts/events/<domain>/`) waits for step 3, with the code that writes it: replay-check fails a
 draft spec that has one. A later change to an approved spec keeps it approved
 ([changing an approved spec](spec-governance.md#changing-an-approved-spec)). Keep the renamed example
 spec and its scenarios until step 3: the example's tests check against them. No two specs may
-cite the same test, so the new spec names its own. If your domain keeps the renamed name, write
-the new spec over the example one in step 3 instead, and use step 2 for a second domain only.
+cite the same test, so the new spec names its own.
 
 **3. The implementation PR:** replace the example domain, write the evidence the spec names, and
 set the spec to `approved`; from then on spec-evidence is strict and replay-check reads
@@ -144,13 +156,13 @@ on purpose).
 | The domain code | `crates/domain/src/` (account, command, event, money, error, upcasting, projection, invariants) | Write your deciders with the `decider-core` skill; keep the core `no_std` |
 | Its evidence | `crates/domain/tests/it/` (properties, contracts runner), `crates/domain/src/proofs.rs` (Kani), `crates/store-laws/`, `crates/app/tests/it/` | One property, proof or law per invariant; `crates/domain/tests/it/contracts.rs` runs `contracts/<domain>/`. New Kani harnesses are checked by the `kani` CI job (below) |
 | The shell | `crates/app/`, `crates/store-pg/`, `crates/http-api/`, `crates/cli/` and its fuzz target `fuzz/fuzz_targets/parse_command.rs` | Keep the effects here; regenerate `.sqlx/` with `cargo sqlx prepare --workspace` |
-| The store schema | `migrations/` | The template's `0001_events.sql` creates the generic `events` and `projection_checkpoints` tables and the example's `account_summaries`. Either keep it and add `0002_<yours>.sql` (retire `account_summaries` with a later contract migration: [persistence.md](persistence.md#retiring-a-table)), or delete it through the allowance below and write your own `0001`. `PROJECTIONS` in `crates/store-pg/src/projection.rs` names every checkpoint row |
+| The store schema | `migrations/` | The template's `0001_events.sql` creates the generic `events` and `projection_checkpoints` tables and the example's `account_summaries`. Either keep it and add `0002_<yours>.sql` (retire `account_summaries` with a later contract migration: [persistence.md](persistence.md#retiring-a-table)), or replace it through the allowance below: write your own `0001_<yours>.sql` first, then delete the example's (`git rm` of the folder's only file removes the folder too). `PROJECTIONS` in `crates/store-pg/src/projection.rs` names every checkpoint row |
 | The event corpus | `contracts/events/<domain>/` | Delete the example corpus files (the rename put them in the allowance) and add your own in a new folder, with its own `expected-state.json`: your domain's name, or `v2` if the domain kept the renamed name, because a listed path may be deleted but never written again. Point `crates/app/tests/it/corpus.rs` and `crates/cli/tests/it/replay_check.rs` at it; the gate's replay-check finds every version folder itself |
 | The API contract | `contracts/api/<domain>.openapi.json` | Regenerate it: `cargo run -p http-api -- openapi > contracts/api/<domain>.openapi.json` |
 | The rejection codes | the code table in `docs/operations.md` | One row per error code. `cargo xtask skill-eval` compares codes with this repository's own `error.rs`, so it follows your domain |
 | Telemetry and SLOs | `crates/http-api/src/telemetry.rs` and `ops/slo.yaml` | Keep the metric names and the SLO in step |
-| The Lean model and oracle (formal model only) | `verification/lean-model/` and `crates/domain/tests/it/lean_oracle.rs` (the oracle's sequence separator is `---`; point `LEAN_ORACLE` at an oracle built elsewhere) | Model your rules, or drop Lean (below) |
-| Aeneas (formal model only) | `verification/aeneas/` and `extract-items.txt` in it (the Rust items it translates) | List your `decide` and `evolve` rules, then either regenerate the translation (`verification/aeneas/extract.sh`, or commit the file the `aeneas` job uploads when it is stale) and re-prove, or drop Aeneas (below) in the same series |
+| The Lean model and oracle (formal model only) | the `lean-model` folder in `verification/`, and `lean_oracle.rs` in `crates/domain/tests/it/` (the oracle's sequence separator is `---`; point `LEAN_ORACLE` at an oracle built elsewhere); also `spec-mutants.sh` and `TRUSTED-BASE.md` in `verification/` and the evidence table in [deeper-verification.md](deeper-verification.md#running-examples), which name the example's theorems | Model your rules, or drop Lean (below). `spec-mutants.sh` mutates the example's model by exact text and stops at the first text it can't find, so rewrite its mutations with the model; keep one trusted-base row per check. The CI `mutants` jobs skip the oracle's tests by module (`lean_oracle::`), so their names are yours to choose |
+| Aeneas (formal model only) | the `aeneas` folder in `verification/` and `extract-items.txt` in it (the Rust items it translates) | List your `decide` and `evolve` rules, then either regenerate the translation (`extract.sh` in that folder, or commit the file the `aeneas` job uploads when it is stale) and re-prove, or drop Aeneas (below) in the same series |
 | The `replay-matches` requirement | `REQUIRED_INVARIANT` in `xtask/src/spec_evidence.rs` | Keep it (every domain is event-sourced); point your spec's `replay-matches` row at your replay property |
 | The skill eval | `.claude/skills/decider-core/SKILL.md` and its eval cases in `.claude/skills/decider-core/eval/cases.md` | Rewrite the cases for your domain's commands |
 | The issue form | `.github/ISSUE_TEMPLATE/change-request.yml` | Its `area` example uses placeholders; add your paths if you like |
@@ -161,18 +173,23 @@ on purpose).
 `.json` files append-only against `origin/main`, and Copier puts the template's on `main` in the
 first commit. So the owner lists the example paths to delete in `append-only-bootstrap.txt` under
 `.github/` (one exact file path per line; folders are not accepted, so the project's own corpus
-files beside them stay protected; the rename writes the corpus entries, and the owner adds
-`migrations/0001_events.sql` only if replacing it). Tidy then accepts deleting a listed file,
-never editing one; without the file nothing is exempt. CODEOWNERS routes it to the owner, agents
+files beside them stay protected; the rename writes the corpus entries, and the owner adds the
+example migration's path, `0001_events.sql` under `migrations/`, only if replacing it). Tidy then
+accepts deleting a listed file, never editing one; without the file nothing is exempt. CODEOWNERS routes it to the owner, agents
 can't edit it (`.claude/settings.json` denies `.github/`), and the evidence file records it. Delete
 it once the example domain is gone. READMEs in the corpus folder are prose, not history, and may
 change.
 
 **Kani locally.** `cargo kani` needs `cargo install --locked kani-verifier && cargo kani setup`,
-which downloads its own toolchain, so most people let the `kani` CI job check new harnesses. Its
-log has one `Checking harness <name>...` block per harness, ending in `VERIFICATION:- SUCCESSFUL`
-or `FAILED` with the failed check, and one line per `kani::cover!` that says `SATISFIED` or
-`UNSATISFIABLE` (an unsatisfiable cover means the harness proves nothing for that path).
+which downloads its own toolchain, so most people let the `kani` CI job check new harnesses. It runs
+them in parallel with Kani's terse output: each starts with `Thread <n>: Checking harness
+<name>...`, and that thread's result block ends in `VERIFICATION:- SUCCESSFUL` or `FAILED` with
+the failed check, a count such as `2 of 2 cover properties satisfied`, and `Verification Time`. A
+cover that is not satisfied means the harness proves nothing for that path; run the harness alone
+(`cargo kani -p domain -Z function-contracts -Z stubbing --harness <name>`) to see one
+`SATISFIED` or `UNSATISFIABLE` line per `kani::cover!`. Each harness has a time limit
+([ci-budget.md](ci-budget.md#kani)); a slow one is narrowed as in
+[deeper-verification.md](deeper-verification.md#slow-kani-harnesses).
 
 **Dropping a verification layer you don't need.** Fewer layers is a legitimate choice for a domain
 where a wrong answer is cheap; it is a gate change, so the owner makes it in its own PR, and every
@@ -183,10 +200,16 @@ for a project that answered true, and adding them later is in
 
 | Drop | Delete | CI job | Required check |
 |---|---|---|---|
-| Kani | the `kani` row in `docs/ci-budget.md`, `crates/domain/src/proofs.rs`, its `mod proofs` in `crates/domain/src/lib.rs`, the `cfg(kani)` line in `Cargo.toml`, the `exclude_globs` entry in `.cargo/mutants.toml` | `kani` in `ci.yml`, and `kani` from `evidence-bundle`'s `needs` and arguments | remove `kani` |
-| Lean model | `verification/lean-model/`, `crates/domain/tests/it/lean_oracle.rs` and its `mod` line, the `lean` row in `docs/ci-budget.md` | `lean` in `ci.yml`, and `lean` from `evidence-bundle` | remove `lean` |
-| Aeneas | `verification/aeneas/`, and its row in `docs/ci-budget.md` | `.github/workflows/aeneas.yml` | none (advisory) |
-| Lean and Aeneas both | also `verification/check-axioms.sh` | as above | as above |
+| Kani | `proofs.rs` in `crates/domain/src/` and its `mod proofs` in `crates/domain/src/lib.rs`, the `kani` row in `docs/ci-budget.md`, the `cfg(kani)` line in `Cargo.toml`, the `exclude_globs` entry in `.cargo/mutants.toml` | `kani` in `ci.yml`, and `kani` from `evidence-bundle`'s `needs` and arguments | remove `kani` |
+| Lean model | the `lean-model` folder and `spec-mutants.sh` in `verification/`, `lean_oracle.rs` in `crates/domain/tests/it/` and its `mod` line, the `lean` row in `docs/ci-budget.md`, the Lean rows of `verification/TRUSTED-BASE.md`, the `lean_oracle::` filter in the `mutants` steps of `ci.yml` and `verify-main.yml` | `lean` in `ci.yml`, and `lean` from `evidence-bundle` | remove `lean` |
+| Aeneas | the `aeneas` folder in `verification/` and its line in `.dockerignore`, its row in `docs/ci-budget.md`, the Aeneas section of `verification/TRUSTED-BASE.md` | the `aeneas.yml` workflow | none (advisory) |
+| Lean and Aeneas both | also `check-axioms.sh` in `verification/` | as above | as above |
+
+The setup docs name the deletable files without their folder, so tidy stays green on them. Tidy
+lists every other doc that names a deleted path; the formal model is also described in prose that
+names no path, in `AGENTS.md`, `docs/deeper-verification.md`, `docs/verification-stack.md`,
+`docs/README.md` and `docs/onboarding.md`. Run `git grep -n -i -e lean -e aeneas` (or `-e kani`)
+and rewrite each hit that still describes the dropped layer as present.
 
 Keep `gate`, `fuzz` and `mutants`: they cost minutes and need no proof skills.
 

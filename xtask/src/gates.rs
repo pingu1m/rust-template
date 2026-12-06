@@ -183,7 +183,8 @@ fn lint_migrations(root: &Path, squawk: &str) -> Result<(), String> {
     if !installed {
         say(
             "squawk: skipped, not on PATH (CI's store-integration job runs it; to run it here: \
-             `pipx install squawk-cli==2.74.0`)",
+             `uvx --from squawk-cli==2.74.0 squawk --assume-in-transaction migrations/*.sql`, or \
+             `uv tool install squawk-cli==2.74.0` to put it on PATH)",
         );
         return Ok(());
     }

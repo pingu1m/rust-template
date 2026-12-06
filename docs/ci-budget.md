@@ -151,22 +151,25 @@ CPU hours.
 ### Job timeouts
 
 Every job in `.github/workflows/` has `timeout-minutes`. The timeouts on the required path are
-above 10 minutes; they are hard caps for a hung job, not the budget, and stay as they are. Measured
-durations are from the last six `ci` runs (December 2026, warm cache); the required path takes
-about 2 minutes wall time because the jobs run in parallel.
+above 10 minutes; they are hard caps for a hung job, not the budget, and stay as they are. The
+"public" column is the template's own `ci` runs (December 2026, warm cache, public repository:
+4-vCPU runners); the required path takes about 2 minutes wall time there because the jobs run in
+parallel. The "private" column is a project made from the template in a private repository on the
+free plan, whose `ubuntu-latest` runners have 2 vCPUs (three PR and three `verify-main` runs,
+December 2026, first one cold): budget with that column when your repository is private.
 
-| Job | Required | `timeout-minutes` | Measured |
-|---|---|---:|---|
-| `gate` | yes | 20 | 0.4–0.9 min |
-| `kani` | yes | 30 | 0.5–0.8 min |
-| `lean` (formal model only) | yes | 20 | 0.6–0.8 min |
-| `fuzz` | yes | 15 | 1.8–2.0 min |
-| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) |
-| `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) |
-| `package` | no | 20 | 1.9–2.0 min |
-| `aeneas` (formal model only) | no | 45 | about 5 min |
-| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes |
-| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per `formal_model` answer) | no | 30 | not measured yet; a cold cache builds the whole workspace once per answer |
+| Job | Required | `timeout-minutes` | Measured, public | Measured, private |
+|---|---|---:|---|---|
+| `gate` | yes | 20 | 0.4–0.9 min | 0.8–2.2 min |
+| `kani` | yes | 30 (60 on main) | 0.5–0.8 min | 0.7–0.9 min with the example's harnesses; 27 min for one real domain's four harnesses before they were narrowed ([Kani](#kani)) |
+| `lean` (formal model only) | yes | 20 | 0.6–0.8 min | 1.2–1.6 min |
+| `fuzz` | yes | 15 | 1.8–2.0 min | 2.3–2.6 min |
+| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) | 0.8–1.7 min on small diffs; 5.5 min on a 2,500-line domain replacement (134 mutants) |
+| `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) | 0.8–3.6 min |
+| `package` | no | 20 | 1.9–2.0 min | 3.0–3.7 min |
+| `aeneas` (formal model only) | no | 45 | about 5 min | 12 min (one run, about 1 min of it freeing disk) |
+| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes | 25–31 min, so `verified` trails `main` by about half an hour |
+| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per `formal_model` answer) | no | 30 | not measured yet; a cold cache builds the whole workspace once per answer | not run (template only) |
 
 `store-integration` and `package` run in parallel with the required jobs, so they add no wall time
 to a PR (measured on the two runs of the PR that added them, December 2026). The whole-workspace
@@ -176,3 +179,22 @@ deployable about 23 minutes after it lands. Shard that run (`cargo mutants --sha
 job matrix) when the lag starts to matter. `generated-project` runs on pushes to `main` and on PRs
 that change what Copier reads or the gate checks (`copier.yml`, `*.jinja`, `docs/`, `plans/`,
 `AGENTS.md`, `xtask/`, `specs/`, `verification/`).
+
+### Kani
+
+A harness's time grows with the arithmetic it reasons about, not with its length. The example's
+harnesses only add and subtract and take about a second each; one project's token-bucket harnesses
+(products of 64-bit values) took 1.5 to 2.5 minutes each on a laptop and 4 to 7 times that in CI on
+a private 2-vCPU runner, and the same commit's harnesses ran up to 25% slower on one run than on
+another (measured, December 2026). That project's `kani` job passed its pull request at 27 of 30
+minutes and was cancelled at 30 on main, so `verified` stayed behind.
+
+So the `kani` job runs the harnesses in parallel (`--jobs`, one per vCPU) and gives each its own
+limit: 5 minutes on a pull request and in the merge queue, 10 minutes on a push to main, with the
+job capped at 30 and 60 minutes. A pull request that passes leaves every harness, and the job,
+twice its time on main. A harness over its limit fails the pull request with `CBMC timed out`, and
+the summary names it. The budget (opinion): keep each harness under half its limit and the job
+under 15 minutes in the pull request's log. Each harness's block in the log starts with
+`Thread <n>: Checking harness <name>...` and ends with `Verification Time: <seconds>`. Narrow a
+slow harness ([deeper-verification.md](deeper-verification.md#slow-kani-harnesses)) rather than
+raising a limit; a limit is a gate setting, so raising one is the owner's call.

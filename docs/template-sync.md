@@ -50,11 +50,11 @@ fails if the twin names an excluded or `.jinja` path. In a project generated wit
 false, tidy lets `docs/` name the formal-model paths, because they point at the template; the list
 is `FORMAL_MODEL_PATHS` in `xtask/src/template_copies.rs`, tested against `copier.yml`.
 
-The example domain's name (`ledger`) and every name made from it (the spec, scenarios, corpus, API
+The example domain's name and every name made from it (the spec, scenarios, corpus, API
 contract, binaries, environment variables, telemetry, image tag, Lean model) are not templated, so
 the template stays a runnable project. Rename them all in one command, `cargo xtask rename <name>`,
-when you start ([repository-setup.md](repository-setup.md#starting-a-new-project)). The
-`repository` URL in `Cargo.toml` and the owner in the example spec are on that checklist too.
+when you start ([repository-setup.md](repository-setup.md#starting-a-new-project)). The owner in
+the example spec is on that checklist too.
 
 ## Creating a project
 
@@ -62,8 +62,19 @@ when you start ([repository-setup.md](repository-setup.md#starting-a-new-project
 uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
 ```
 
-Copier asks the three questions; to answer on the command line, add `--data owner=<you>` and
-`--data formal_model=false` (or `true`).
+Copier asks the three questions. Without a terminal (an agent, a script, CI) it stops with
+`Interactive session required`, so answer on the command line instead, as the `generated-project`
+job does:
+
+```bash
+uvx --from 'copier==9.19.1' copier copy --defaults --data owner=<you> --data formal_model=false \
+  --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
+```
+
+`--defaults` takes each question's default, and `owner` has none, so `--defaults` without
+`--data owner=<you>` ends in a Python traceback whose last line is `ValueError: Question "owner"
+is required`: that is the missing owner, nothing else. `formal_model=true` gives the Lean model and
+Aeneas.
 
 - **The SSH URL, not `gh:pingu1m/rust-template`.** Copier expands `gh:` to an HTTPS URL, which
   fails for a private repository unless git has stored HTTPS credentials. The SSH URL uses your

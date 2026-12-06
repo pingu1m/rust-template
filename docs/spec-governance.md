@@ -100,8 +100,10 @@ exist, or if the `replay-matches` invariant is missing.
 So the lifecycle is: the spec PR merges the spec as `draft` (green, with its pending list in the
 gate log); the implementation PR writes the tests and sets `approved`, which makes the check
 strict again. A spec can't be approved with evidence that doesn't exist, because that PR fails.
-Two more rules keep the evidence honest whatever the status: a cited name must be declared once
-(`fn name`) under `crates/`, and no two specs may cite the same name, so a new spec can't pass on
+Two more rules keep the evidence honest whatever the status: a cited name must be declared once,
+as `fn name` under `crates/` or, for a Lean theorem, `theorem name` in a `.lean` file under
+`verification/` (Lake's `.lake` folders don't count; when a function and a theorem share a name,
+the function is meant), and no two specs may cite the same name, so a new spec can't pass on
 another domain's tests. The gate's `replay-check` reads the scenarios (`contracts/<spec>/`) and
 corpus (`contracts/events/<spec>/`) of every spec that is not a draft, so a draft's scenarios wait
 for the code that can run them.
