@@ -69,6 +69,12 @@ what 11 and 12 of its 25 engineers used (study).
 - In-place changes are additions with defaults only; never rename (guideline: Young). A rename or
   removal is a new `event_version` with a new case in `upcast` (official: `eventsourcing`'s chained
   `upcast_vX_vY`).
+- A new event type needs no version bump: `encode` writes it at `CURRENT_EVENT_VERSION` and
+  `upcast` gains its case. Put its golden events in a new stream file in the existing version
+  folder (`0003-<name>.json` in `v1/`), with a new key at the end of that folder's
+  `expected-state.json` (it may only gain keys). Existing files stay as they are. replay-check,
+  `crates/app/tests/it/corpus.rs` and `crates/cli/tests/it/replay_check.rs` find the new file
+  themselves.
 - Copy-and-replace is the last resort and needs an ADR: copied events reach projections as new
   ones and can repeat side effects such as an email or a charge (guideline: Young).
 - Snapshots: none while streams are short. A snapshot must carry the core's schema version and be

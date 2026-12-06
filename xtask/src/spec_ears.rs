@@ -63,6 +63,13 @@ const MAX_OPEN_QUESTIONS: usize = 3;
 /// The problem for a row that matches no EARS form, with the fix.
 const NOT_EARS: &str = "is not one EARS sentence; write it as `WHEN <trigger> THE SYSTEM SHALL <response>` (or the ubiquitous, WHILE, IF … THEN or WHERE form)";
 
+/// The problem for a row that fails the EARS forms because of a list comma before its SHALL.
+const LIST_IN_CLAUSE: &str = "is not one EARS sentence; a comma ends the WHEN, IF, WHILE or WHERE clause, so join a list inside one with `or` or `and`";
+
+/// The words a comma may stand before without being a list comma: a clause opener, `THEN` or the
+/// `THE` of `THE <NAME> SHALL`.
+const AFTER_CLAUSE_COMMA: [&str; 6] = ["WHILE", "WHEN", "IF", "WHERE", "THEN", "THE"];
+
 /// Checks every spec in `specs/`.
 ///
 /// # Errors
@@ -121,7 +128,12 @@ fn requirement_problems(text: &str) -> Vec<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let mut problems = Vec::new();
     if !is_ears(&words) {
-        problems.push(NOT_EARS.to_owned());
+        let problem = if has_list_comma(&words) {
+            LIST_IN_CLAUSE
+        } else {
+            NOT_EARS
+        };
+        problems.push(problem.to_owned());
     }
     let shalls = words
         .iter()
@@ -141,6 +153,28 @@ fn requirement_problems(text: &str) -> Vec<String> {
         ));
     }
     problems
+}
+
+/// Whether a comma before the first SHALL sits inside a clause (`a, b`, `a,b`) rather than
+/// ending one before the next clause or `THE <NAME> SHALL`.
+fn has_list_comma(words: &[&str]) -> bool {
+    let before_shall: Vec<&str> = words
+        .iter()
+        .take_while(|word| !word.eq_ignore_ascii_case("SHALL"))
+        .copied()
+        .collect();
+    before_shall.iter().enumerate().any(|(index, word)| {
+        let Some(at) = word.find(',') else {
+            return false;
+        };
+        let next = before_shall.get(index + 1);
+        at + 1 < word.len()
+            || next.is_some_and(|next| {
+                !AFTER_CLAUSE_COMMA
+                    .iter()
+                    .any(|opener| next.eq_ignore_ascii_case(opener))
+            })
+    })
 }
 
 /// Whether the words are EARS clauses, then `THE <NAME> SHALL`, then a response.
@@ -322,14 +356,32 @@ mod tests {
             "WHEN asked THE SYSTEM SHALLS answer",
             "WHEN asked SHALL answer",
             "WHERE a store exists, WHILE open THE SYSTEM SHALL use it",
-            "WHEN a, b THE SYSTEM SHALL answer",
-            "WHEN a,b THE SYSTEM SHALL answer",
+            "WHERE a store exists, while open THE SYSTEM SHALL use it",
             "WHEN , THE SYSTEM SHALL answer",
+            "WHEN asked, SHALL answer",
+            "Deposits SHALL log a, b",
             "WHILE open, THEN THE SYSTEM SHALL answer",
             "WHEN asked THE SYSTEM'S STORE SHALL answer",
             "Then WHEN asked THE SYSTEM SHALL answer",
         ] {
             assert_eq!(requirement_problems(text), [NOT_EARS], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_clause_that_lists_things_with_commas_fails_and_names_the_comma() {
+        for text in [
+            "IF a door number, booking id or length is invalid THEN THE SYSTEM SHALL reject it",
+            "WHEN a, b THE SYSTEM SHALL answer",
+            "WHEN a,b THE SYSTEM SHALL answer",
+        ] {
+            assert_eq!(
+                requirement_problems(text),
+                [
+                    "is not one EARS sentence; a comma ends the WHEN, IF, WHILE or WHERE clause, so join a list inside one with `or` or `and`"
+                ],
+                "{text}"
+            );
         }
     }
 

@@ -34,19 +34,42 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 #[test]
-fn the_contracts_and_the_corpus_pass() {
-    let output = replay_check(&[
-        &repo("contracts/ledger"),
-        &repo("contracts/events/ledger/v1"),
-    ]);
+fn the_contracts_and_every_corpus_stream_pass() {
+    let corpus = repo("contracts/events/ledger/v1");
+    let output = replay_check(&[&repo("contracts/ledger"), &corpus]);
     let text = stdout(&output);
+    let mut streams: Vec<String> = fs::read_dir(&corpus)
+        .expect("read the corpus folder")
+        .map(|entry| {
+            entry
+                .expect("a corpus entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| {
+            Path::new(name).extension().is_some_and(|ext| ext == "json")
+                && name != "expected-state.json"
+        })
+        .collect();
+    streams.sort();
+    let lines: Vec<&str> = text.lines().collect();
     assert!(output.status.success(), "{text}");
     assert_eq!(
-        text.lines().count(),
-        3,
-        "one scenario and two corpus streams: {text}"
+        lines.len(),
+        1 + streams.len(),
+        "one scenario and every corpus stream: {text}"
     );
-    assert!(text.contains("(account-1): ok"), "{text}");
+    for (line, stream) in lines.iter().skip(1).zip(&streams) {
+        assert!(
+            line.contains(stream.as_str()) && line.ends_with("): ok"),
+            "{text}"
+        );
+    }
+    assert!(
+        text.contains("0001-open-deposit-withdraw-close.json (account-1): ok"),
+        "{text}"
+    );
     assert!(!text.contains("expected-state"), "{text}");
 }
 

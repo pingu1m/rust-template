@@ -104,12 +104,16 @@ Two more rules keep the evidence honest whatever the status: a cited name must b
 as `fn name` under `crates/` or, for a Lean theorem, `theorem name` in a `.lean` file under
 `verification/` (Lake's `.lake` folders don't count; when a function and a theorem share a name,
 the function is meant), and no two specs may cite the same name, so a new spec can't pass on
-another domain's tests. The gate's `replay-check` reads the scenarios (`contracts/<spec>/`) and
+another domain's tests. An evidence cell is any cell under an `Evidence`, `Pinned by` (edge cases)
+or `Check` (non-functional rows) header, so a test an edge case names must exist too. The gate's
+`replay-check` reads the scenarios (`contracts/<spec>/`) and
 corpus (`contracts/events/<spec>/`) of every spec that is not a draft, so a draft's scenarios wait
 for the code that can run them.
 
 A draft has no event corpus (`contracts/events/<domain>/`): stored events come with the code that
-writes them, in the implementation PR. replay-check fails a draft that has one, because a draft's
+writes them, in the implementation PR. So a draft's Interfaces section names that folder without
+backticks: tidy fails a backticked path that doesn't exist. The scenarios its rows cite are written
+in the same spec PR, so they exist. replay-check fails a draft that has one, because a draft's
 histories are not replayed, and setting a released spec back to draft would silently stop checking
 them.
 
@@ -130,14 +134,32 @@ writes the new version:
 - **A changed row:** keep the approved row as it is and add the new wording as a new pending row
   with its own id; the implementation PR deletes the old row and drops the marker. The approved row
   stays enforced until then.
+- **The contract table and Terms:** they have no pending form, so a spec PR doesn't edit an
+  existing row in them. Add the new version's row below the old one with `(pending)` at the start of
+  its first cell (`` | (pending) `deposit N` | … | `not-open`, `zero-amount`, `over-limit` | ``) and
+  leave the old row as it is; the implementation PR deletes the old row and the marker, and changes
+  the tables that transcribe it (`expected` in `crates/domain/src/proofs.rs`, and `contractTable`
+  in the Lean proofs with the formal model) with the code. Nothing checks these tables, so the
+  Changes section names each such row.
 - **New scenarios:** name them `contracts/<domain>/<name>.scenario.pending` and cite them by that
   path from a pending row; a `.pending` path counts as missing evidence, so an unmarked row can't
   lean on it. Neither replay-check nor the contract test runs them as contracts, and the contract
   test (`no_pending_scenario_holds_yet`) fails once the core satisfies one, so the implementation
   PR renames it to `.scenario` (and its citation). Never rename an existing scenario to `.pending`:
   it holds, so the same test fails.
+- **Check the new rule against every existing scenario by hand.** The contract test only checks
+  that a pending scenario does not hold yet; it cannot tell whether the new rule contradicts an
+  existing scenario, because the rule has no code yet. So in the spec PR, for each new rejection
+  code, `git grep` every scenario line with the same command and an `error` result, and check that
+  the new code's place in the Rejected with order keeps that line's expected result; for a new
+  limit, check that no accepted line in an existing scenario breaks it. A conflict is a spec
+  question: change the new rule or its place in the order, never an existing scenario.
+  `spec-review` checks this too.
 - **A new event version's corpus folder** (`contracts/events/<domain>/v2/`) lands in the
   implementation PR, with the upcaster that reads it ([persistence.md](persistence.md)).
+  A new event *type* needs no new version: its golden events are a new stream file in the existing
+  version folder, with a new key in its `expected-state.json`
+  ([persistence.md](persistence.md#event-versioning-and-upcasters)).
 
 The implementation PR writes the evidence, drops every `pending:` marker, renames the pending
 scenarios and their citations, and adds the corpus folder; the gate is then strict on the whole
@@ -146,7 +168,13 @@ spec again.
 `cargo xtask spec-ears` fails if a requirement row is not one EARS sentence (`WHEN <trigger> THE
 SYSTEM SHALL <response>`, or the WHILE, IF … THEN and WHERE forms) with exactly one SHALL, or if it
 uses a weak word (ISO/IEC/IEEE 29148 terms to avoid). Split a requirement with two SHALL clauses
-into two rows. A `pending:` row is checked like any other. It also fails an approved spec that
+into two rows. A comma ends a WHEN, IF, WHILE or WHERE clause, so a list inside one is joined
+with `or` or `and`; spec-ears names the comma when that is why a row fails. A `pending:` row is
+checked like any other. The form check can't see meaning: an event row (`WHEN <command> arrives
+THE SYSTEM SHALL record ...`) that leaves out the conditions its IF … THEN rows reject contradicts
+them while passing. Write such a row as `WHEN <command> passes every check in its contract-table
+row THE SYSTEM SHALL ...`, and state which code wins when several rules refuse one command (a
+precedence row) instead of leaving the order implied. It also fails an approved spec that
 still has a `[NEEDS CLARIFICATION` marker, and any spec with more than three; a marker inside an
 HTML comment, like the template's instruction, doesn't count.
 

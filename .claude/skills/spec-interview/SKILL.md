@@ -42,7 +42,10 @@ Recommended: <your recommended answer>
 Recommended: <your recommended answer>
 ```
 
-Word each question so "yes" accepts your recommended answer.
+Word each question so "yes" accepts your recommended answer. For a question with options, letter
+them (A, B, C) and recommend one, so "yes" takes the recommendation and a letter picks another.
+Number questions on across rounds (round 2 starts at Q6), so an answer like "Q7: B" is never
+ambiguous.
 
 Each round the author answers reshapes the tree: settled decisions push the frontier outward and
 unblock questions that depended on them. Recompute the frontier and ask the next round. A question
@@ -64,8 +67,16 @@ shared understanding.
 2. Copy `specs/_template.md` to `specs/<domain>.md` (or edit the existing domain's spec) with
    `Status: draft`. Write each settled behavior as one EARS row in Requirements, with the test
    name or scenario that will check it in the Evidence column; every rejectable command gets an
-   `IF … THEN` row. Record a decision the author left to you as an assumption marked **guess**;
-   leave at most three `[NEEDS CLARIFICATION: …]` markers for the owner.
-3. Run `cargo xtask spec-ears` and `cargo xtask spec-evidence`;
+   `IF … THEN` row. When one command can break several rules, add a row that says which code
+   wins (`WHEN a command breaks more than one rule THE SYSTEM SHALL reject it with the first code
+   in its Rejected with cell`). Say in Interfaces or Terms what each event carries, since replay
+   can re-check only what the events hold. Record a decision the author left to you as an
+   assumption marked **guess**; leave at most three `[NEEDS CLARIFICATION: …]` markers for the
+   owner.
+3. Write each scenario a row cites in `contracts/<domain>/` in the same PR: `<name>.scenario` for
+   a new draft spec, `<name>.scenario.pending` for a change to an approved one
+   (`docs/spec-governance.md`, Changing an approved spec). Name paths that come later, such as
+   the event corpus folder, without backticks: tidy fails a backticked path that doesn't exist.
+4. Run `cargo xtask spec-ears` and `cargo xtask spec-evidence`;
    the draft's missing tests are listed as pending.
-4. Open a spec-only PR (`specs/` and `contracts/`), linking the issue, for the owner's review.
+5. Open a spec-only PR (`specs/` and `contracts/`), linking the issue, for the owner's review.

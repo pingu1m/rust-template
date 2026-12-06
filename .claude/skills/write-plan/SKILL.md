@@ -29,8 +29,14 @@ Tier reason: <one line: why this tier can do it>
 ```
 
 What each tier's plan must hold is in `plans/README.md` (Tier). For `cheap`, copy
-`plans/_template-cheap.md`; the `plan-tier` gate fails a cheap plan without Allowed files, Stop
-conditions and a Done when line in every step.
+`plans/_template-cheap.md`; the `plan-tier` gate fails a cheap plan without Facts, Allowed files,
+Forbidden and Stop conditions, or with a step that lacks a Test first line or a Done when line
+that runs `cargo clippy`, `cargo check` or the gate.
+
+Re-tier when cheap doesn't fit, even if cheap was asked for: new behavior and the replacement of
+the example domain are frontier or mid work, and a cheap plan whose steps exceed about 150 diff
+lines, or that carries whole files' contents, becomes `Tier: mid` with that reason
+(`plans/README.md`, Re-tier instead of stretching).
 
 ## 3. Write it
 
@@ -42,8 +48,14 @@ plans, apply these rules, each because a smaller model follows the plan literall
    it. A wrong fact forces improvisation.
 2. **Test first, per step.** Each step opens with the exact test (file, name, assertions). Never
    collect the tests in a final step: a trimmed last step hides every gap before it.
-3. **A Done-when command per step** with its expected output, e.g. `cargo nextest run -p domain <test name>`
-   prints `3 passed`.
+3. **A Done-when command per step** with its expected output, and it includes a type check:
+   `cargo clippy --workspace --all-targets -- -D warnings` passes and
+   `cargo nextest run -p domain <test name>` prints `3 passed`, or `cargo xtask ci`.
+   `cargo nextest run` builds only the tests it runs and runs no clippy, so a step finished on it
+   alone can leave the next step red; `plan-tier` fails a cheap step whose Done when line has none.
+   Order the steps so the workspace builds after each one. Put `DATABASE_URL=...` and
+   `--run-ignored all` in every command whose tests need PostgreSQL; without them those tests are
+   skipped and pass.
 4. **Exact code for fragile logic** (parsing, ids, retries, state transitions, the store's
    version check). Prose is fine for wiring.
 5. **A reason for every non-obvious rule**, in one clause, so conflicts are resolved by reason
@@ -53,9 +65,13 @@ plans, apply these rules, each because a smaller model follows the plan literall
 7. **No soft words** in step bodies: "about", "similar", "as needed", "etc.", "something like".
    Name the function, file, test and command.
 8. **Small steps:** at most about 150 diff lines each.
-9. **Deviation protocol:** the plan's Stop conditions and Deviations section (in the cheap
-   template) say what to do when a step is wrong; never silently simplify, rename, reorder or skip.
-10. **Review focus:** end with up to five inputs the tests don't cover that are most likely to
+9. **Creates and Deletes:** list every file a step creates under `## Creates` and every file it
+   deletes under `## Deletes`, one backticked path per bullet, so `cargo xtask tidy` accepts them.
+   A file a command regenerates (the OpenAPI document, the `.sqlx/` cache) goes in Allowed files
+   and is committed.
+10. **Deviation protocol:** the plan's Stop conditions and Deviations section (in the cheap
+    template) say what to do when a step is wrong; never silently simplify, rename, reorder or skip.
+11. **Review focus:** end with up to five inputs the tests don't cover that are most likely to
     bite (the largest amount, an empty history, a retry after a conflict, a closed account), so
     the reviewer knows where to look.
 
@@ -64,8 +80,13 @@ words, no rules the spec already states.
 
 ## 4. Check before handing off
 
-- [ ] `cargo xtask tidy` passes (paths in the plan exist) and `cargo xtask plan-tier` passes (a
-      cheap plan is complete).
+- [ ] `cargo xtask tidy` passes: every path in the plan exists, except the files listed in its
+      `## Creates` and `## Deletes` sections (one backticked path per bullet). `cargo xtask
+      plan-tier` passes (a cheap plan is complete).
+- [ ] Every old snippet a Replace or Change quotes was copied from the file and matches it byte
+      for byte, line breaks included; replay the plan on a clean checkout if you can.
+- [ ] A step's prose and its Change agree (a step that says "docs only" doesn't replace the
+      whole file).
 - [ ] No two instructions conflict; where they could, the plan says which wins.
 - [ ] The completion report asks for each step's Done-when output, each deviation and each test
       weakened or skipped.

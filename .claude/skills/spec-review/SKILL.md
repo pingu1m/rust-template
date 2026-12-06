@@ -19,10 +19,19 @@ expert-found issues and raise many false flags (study), so it never blocks a mer
   (`gh pr comment <number> --body-file <file>`); never request changes or fail a check.
 - **At most 10 findings, correctness only.** No style, wording or formatting notes. Each finding
   quotes the row id or exact sentence, says what is wrong, and gives the concrete input or case
-  that shows it. Drop any finding you cannot tie to a quoted line.
+  that shows it. Drop any finding you cannot tie to a quoted line. Fewer than 10 is fine, and so
+  is none: never pad the list. A finding may quote several places (a row, a non-goal and an
+  interview answer) in one cell. Order the findings most serious first: contradictions, then
+  missing cases, then unenforceable assumptions.
 - **Read the whole spec first,** the issue it answers, the domain's `contracts/` scenarios, and
   the other specs it touches. Check claims against the repository; an unverifiable claim is
-  unproven, not true.
+  unproven, not true. The files that hold the facts a spec leans on: the domain's core
+  (`crates/domain/src/`), the error-code table in `docs/operations.md`, the spec table the Kani
+  harness checks (`expected` in `crates/domain/src/proofs.rs`), the stored schema (`migrations/`)
+  and the event corpus (`contracts/events/`).
+- **Settled decisions:** a decision the owner settled in the interview is not reopened as a matter
+  of taste, but a settled decision that contradicts a row, a scenario or another decision is still
+  a finding; quote both and name the interview question.
 
 ## Part 1: the premise
 
@@ -45,7 +54,14 @@ expert-found issues and raise many false flags (study), so it never blocks a mer
   clarity (one reading only; a term used two ways), consistency, and edge cases (0, max, empty,
   duplicates, retries, after a terminal state).
 - **Template questions:** does every error code in the contract table have a counterexample in
-  a scenario or an `IF … THEN` row? Is every invariant one that would hurt if broken?
+  a scenario or an `IF … THEN` row? Is every invariant one that would hurt if broken? When a
+  command can break several rules, does a row say which code wins?
+- **Interview answers:** an answer on the issue that reached no row, non-goal or assumption is a
+  finding; quote the answer.
+- **A pending rule against existing scenarios:** for each new rejection code or limit, find every
+  existing scenario line with the same command (`git grep`) and check that the new code's place
+  in the Rejected with order keeps its expected result. The contract test can't see this until
+  the code exists (`docs/spec-governance.md`, Changing an approved spec).
 
 ## The comment
 
@@ -57,6 +73,7 @@ expert-found issues and raise many false flags (study), so it never blocks a mer
 | # | Row or sentence | Problem | Case that shows it |
 |---|---|---|---|
 | 1 | `R3` | ... | ... |
+| 2 | `R5`, non-goal 2, interview Q4 | ... | ... |
 
 Not reviewed: <anything you could not verify>.
 ```

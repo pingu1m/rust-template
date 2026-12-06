@@ -50,8 +50,9 @@ commands:
                  (missing evidence of a draft spec or a `pending:` row is pending)
   spec-ears      check every requirement row (R<n>) in specs/ is one EARS sentence with one
                  SHALL and no weak word; at most three open questions, none once approved
-  plan-tier      check every `Tier: cheap` plan has Allowed files, Stop conditions and a
-                 Done when line in each step
+  plan-tier      check every `Tier: cheap` plan has Facts, Allowed files, Forbidden and
+                 Stop conditions, and a Test first line and a Done when line with a type
+                 check in each step
   rename NAME    rename the example domain (ledger) to NAME everywhere; see
                  docs/repository-setup.md
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,

@@ -1,7 +1,8 @@
 //! `cargo xtask spec-evidence`: every invariant in `specs/` must name evidence that exists.
 //!
-//! In each spec package, the table whose header has an `Evidence` column lists invariants. Every
-//! row must name at least one piece of evidence in backticks: a test or Kani harness function
+//! In each spec package, a table whose header has an `Evidence` column lists invariants or
+//! requirements, a `Pinned by` column edge cases and a `Check` column non-functional rows; messages
+//! call any of them a "row". Every row must name at least one piece of evidence in backticks: a test or Kani harness function
 //! (which must exist as `fn name` under `crates/`), a Lean theorem (`theorem name` in a `.lean`
 //! file under `verification/`, outside Lake's `.lake` folders) or a path (which must exist in the
 //! repository). A spec that promises an invariant nothing checks fails the gate. Every spec must
@@ -47,6 +48,10 @@ const BUILD_FOLDERS: &[&str] = &["target", ".lake"];
 
 /// The header field that says whether a spec is a draft or approved.
 const STATUS_FIELD: &str = "**Status:**";
+
+/// Headers of a column that cites evidence: requirements and invariants, edge cases, and
+/// non-functional rows.
+const EVIDENCE_COLUMNS: [&str; 3] = ["Evidence", "Pinned by", "Check"];
 
 /// The status under which evidence that does not exist yet is pending, not missing.
 const DRAFT: &str = "draft";
@@ -230,7 +235,7 @@ fn status(text: &str) -> Option<&str> {
         .and_then(|(_, value)| value.split_whitespace().next())
 }
 
-/// The `(invariant id, evidence cell)` pairs from tables that have an `Evidence` column.
+/// The `(row id, evidence cell)` pairs from tables that have an evidence column.
 fn evidence_rows(text: &str) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     let mut evidence_column: Option<usize> = None;
@@ -247,7 +252,11 @@ fn evidence_rows(text: &str) -> Vec<(String, String)> {
             continue;
         }
         match evidence_column {
-            None => evidence_column = cells.iter().position(|cell| *cell == "Evidence"),
+            None => {
+                evidence_column = cells
+                    .iter()
+                    .position(|cell| EVIDENCE_COLUMNS.contains(cell));
+            }
             Some(column) => {
                 let id = cells
                     .first()
@@ -347,7 +356,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{check, declared_names, review, status};
+    use super::{check, declared_names, evidence_rows, review, status};
 
     /// The header of an invariant table, as in `specs/ledger.md`.
     const HEADER: &str = "| Id | Invariant | Evidence |\n|---|---|---|\n";
@@ -375,6 +384,30 @@ mod tests {
         let found: Vec<String> =
             declared_names("pub fn alpha() {}\nfn beta_2(x: u8) {}\nfn ", "fn ").collect();
         assert_eq!(found, ["alpha", "beta_2"]);
+    }
+
+    #[test]
+    fn an_edge_case_pinned_by_cell_and_a_non_functional_check_cell_are_evidence_too() {
+        let tables = "| Case | Expected | Pinned by |\n|---|---|---|\n| zero | rejected | `zero_is_rejected` |\n\n\
+                      | Target | Number | Check |\n|---|---|---|\n| latency | 50 ms | `ops/slo.yaml` |\n\n\
+                      | Term | Meaning |\n|---|---|\n| Checked | read twice |\n";
+        assert_eq!(
+            evidence_rows(tables),
+            [
+                ("zero".to_owned(), "`zero_is_rejected`".to_owned()),
+                ("latency".to_owned(), "`ops/slo.yaml`".to_owned()),
+            ]
+        );
+        let problems = run(
+            "pinned",
+            "| `replay-matches` | replay works | `replay_is_exact` |\n\n\
+             | Case | Expected | Pinned by |\n|---|---|---|\n| zero | rejected | `no_such_test` |\n",
+        )
+        .expect_err("the edge case cites a missing test");
+        assert!(
+            problems.contains("row `zero` cites `no_such_test`"),
+            "{problems}"
+        );
     }
 
     #[test]

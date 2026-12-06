@@ -15,6 +15,8 @@
 //!   [`doc_paths`]), so a rename can't leave the docs pointing at nothing. In a project made with
 //!   Copier, the docs may name the paths it left in the template (the template-only paths, and the
 //!   formal-model paths when it answered false; [`template_copies::paths_left_in_the_template`]).
+//!   A plan may name the files its own work creates or deletes in its `## Creates` and `## Deletes`
+//!   sections (see [`planned_paths`]); those paths may be missing anywhere in that plan only.
 //! - `AGENTS.md` stays at most [`AGENTS_MAX_LINES`] lines: rules an agent wouldn't infer, not a tour.
 //! - No tracked or new text file holds a zero-width or bidirectional control character (see
 //!   [`crate::hidden_chars`]).
@@ -73,7 +75,13 @@ const AGENTS_MAX_LINES: usize = 200;
 
 /// Folders of Markdown whose backticked paths must exist, besides `AGENTS.md`; `docs` includes
 /// `docs/adr`. A folder a checkout lacks is skipped.
-const DOC_DIRECTORIES: &[&str] = &["docs", "plans"];
+const DOC_DIRECTORIES: &[&str] = &["docs", PLANS];
+
+/// Where plans live; only a plan may name paths its own work creates or deletes.
+const PLANS: &str = "plans";
+
+/// The sections of a plan that list the files its work creates or deletes.
+const PLANNED_SECTIONS: [&str; 2] = ["## Creates", "## Deletes"];
 
 /// Top-level directories that hold build output, which docs may name but a checkout lacks.
 const GENERATED_DIRECTORIES: &[&str] = &["target"];
@@ -154,6 +162,11 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
     for doc in &docs {
         let text = fs::read_to_string(doc).map_err(|e| format!("read {}: {e}", doc.display()))?;
         let shown = doc.strip_prefix(root).unwrap_or(doc).display().to_string();
+        let planned = if doc.parent() == Some(&root.join(PLANS)) {
+            planned_paths(&text)
+        } else {
+            Vec::new()
+        };
         for path in doc_paths(&text) {
             let top = path
                 .trim_start_matches("./")
@@ -167,6 +180,7 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
                 .any(|kept| path.trim_start_matches("./").starts_with(kept));
             if names_repository
                 && !path_in_template
+                && !planned.contains(&path)
                 && !root.join(path.trim_end_matches('/')).exists()
             {
                 problems.push(format!(
@@ -195,6 +209,21 @@ fn doc_paths(text: &str) -> Vec<&str> {
                 && !token.contains(char::is_whitespace)
                 && !token.contains(PATTERN_CHARACTERS)
         }));
+    }
+    paths
+}
+
+/// The backticked paths in a plan's [`PLANNED_SECTIONS`].
+fn planned_paths(plan: &str) -> Vec<&str> {
+    let mut in_planned_section = false;
+    let mut paths = Vec::new();
+    for line in plan.lines() {
+        if line.starts_with("## ") {
+            in_planned_section = PLANNED_SECTIONS.contains(&line.trim());
+        }
+        if in_planned_section {
+            paths.extend(doc_paths(line));
+        }
     }
     paths
 }
@@ -327,7 +356,7 @@ mod tests {
     use super::{
         AGENTS_MAX_LINES, ALLOW_ATTRIBUTE, INNER_ALLOW_ATTRIBUTE, MAX_PRODUCTION_LINES,
         TASK_MARKER, check, check_agents_length, check_doc_paths, check_file, check_required_lines,
-        doc_paths, is_commented_out_code, is_constant_item, is_history_comment,
+        doc_paths, is_commented_out_code, is_constant_item, is_history_comment, planned_paths,
     };
 
     #[test]
@@ -436,6 +465,45 @@ mod tests {
         let problems = problems.expect("readable docs");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].starts_with("plans/7-demo.md: `crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn planned_paths_come_only_from_the_creates_and_deletes_sections() {
+        let text = "## Creates\n\n- `crates/a.rs`\n\n## Allowed files\n\n- `crates/b.rs`\n\n\
+                    ## Deletes\n\n- `crates/c.rs`\n- `docs/d.md`\n\n## Steps\n\n- `crates/e.rs`\n";
+        assert_eq!(
+            planned_paths(text),
+            ["crates/a.rs", "crates/c.rs", "docs/d.md"]
+        );
+    }
+
+    #[test]
+    fn a_plan_may_name_the_files_it_creates_or_deletes_and_nothing_else() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-planned-{}", std::process::id()));
+        for dir in ["plans", "crates", "docs"] {
+            fs::create_dir_all(root.join(dir)).expect("create dir");
+        }
+        fs::write(root.join("AGENTS.md"), "No paths.\n").expect("write AGENTS.md");
+        fs::write(
+            root.join("plans/7-x.md"),
+            "## Creates\n\n- `crates/new.rs`\n\n## Deletes\n\n- `crates/old.rs`\n\n\
+             ## Steps\n\nWrite `crates/new.rs`, delete `crates/old.rs`, edit `crates/other.rs`.\n",
+        )
+        .expect("write plan");
+        fs::write(root.join("plans/8-y.md"), "Reuse `crates/new.rs`.\n").expect("write plan");
+        fs::write(root.join("docs/a.md"), "## Creates\n\n- `crates/new.rs`\n").expect("write doc");
+        let problems = check_doc_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let mut problems = problems.expect("readable docs");
+        problems.sort();
+        assert_eq!(
+            problems,
+            [
+                "docs/a.md: `crates/new.rs` does not exist; fix or drop the reference",
+                "plans/7-x.md: `crates/other.rs` does not exist; fix or drop the reference",
+                "plans/8-y.md: `crates/new.rs` does not exist; fix or drop the reference",
+            ]
+        );
     }
 
     #[test]
