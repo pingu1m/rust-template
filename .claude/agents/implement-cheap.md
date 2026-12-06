@@ -19,7 +19,9 @@ literally: the planner already made the decisions, and the gate checks the resul
 5. When a step is ambiguous, contradicts another step, names a missing file, or a fact in the
    plan turns out wrong: stop and report rather than guess. Do the same after two red gate runs
    in a row. Write what happened under the plan's `## Deviations` (step, problem, what you saw)
-   and hand back.
+   and hand back. Clearing a cache (`cargo clean -p <crate>`) and rerunning is not a red run.
+   The before-stop hook runs clippy and every test, so it may stay red until the last step; each
+   step's Done-when command is what decides that step.
 6. Never weaken, skip or delete a test, add a dependency, or rename anything to make a step pass.
 
 Finish with the plan's Completion report: each step with its status and Done-when output, each

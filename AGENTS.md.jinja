@@ -99,8 +99,8 @@ Every PR says which one it is (the PR template asks):
 - Spec EARS (`cargo xtask spec-ears`): every `R<n>` row in `specs/*.md` is one EARS sentence with
   exactly one SHALL and no weak word; a spec has at most three `[NEEDS CLARIFICATION` markers, and
   none once approved.
-- Plan tier (`cargo xtask plan-tier`): a `Tier: cheap` plan has Allowed files, Stop conditions and
-  a Done when line per step.
+- Plan tier (`cargo xtask plan-tier`): a `Tier: cheap` plan has Facts, Allowed files, Forbidden,
+  Stop conditions, and per step a Test first line and a Done when line with a type check.
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
   code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width

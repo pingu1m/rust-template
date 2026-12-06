@@ -1,9 +1,10 @@
 //! `cargo xtask plan-tier`: a plan written for a cheap implementer carries what it can't work
 //! out alone.
 //!
-//! A plan whose `Tier:` line says `cheap` must have an `## Allowed files` section, a
-//! `## Stop conditions` section and at least one `### Step` heading, and every step must hold a
-//! "Done when" line (plans/README.md, research sp-02). Cheap models follow a plan literally and
+//! A plan whose `Tier:` line says `cheap` must have `## Facts`, `## Allowed files`, `## Forbidden`
+//! and `## Stop conditions` sections and at least one `### Step` heading; every step must hold a
+//! "Test first" line and a "Done when" line that runs a type check (`cargo check`, `cargo clippy`
+//! or the gate) (plans/README.md, research sp-02). Cheap models follow a plan literally and
 //! rarely ask when it is ambiguous, so a missing stop rule or finish line is filled by a guess.
 //! Plans for other tiers are not checked. Every Markdown file in `plans/` but its README is a
 //! plan, `_template-cheap.md` included.
@@ -13,9 +14,11 @@ use std::path::Path;
 
 use crate::say;
 
-/// The sections a cheap-tier plan needs, each with what it must say.
-const REQUIRED_SECTIONS: [(&str, &str); 2] = [
+/// The sections a cheap-tier plan needs, each with what it must say; a heading may add words.
+const REQUIRED_SECTIONS: [(&str, &str); 4] = [
+    ("## Facts", "list the call shapes and paths you checked"),
     ("## Allowed files", "list the files the steps may touch"),
+    ("## Forbidden", "list what no step may do"),
     (
         "## Stop conditions",
         "say when the implementer stops and hands back",
@@ -24,6 +27,23 @@ const REQUIRED_SECTIONS: [(&str, &str); 2] = [
 
 /// Opens one step of a plan.
 const STEP_HEADING: &str = "### Step";
+
+/// Commands that type-check the whole workspace: `cargo nextest run` builds only the tests it
+/// runs and runs no clippy, so a step finished on it alone can leave the next step red.
+const TYPE_CHECKS: [&str; 3] = ["cargo check", "cargo clippy", "cargo xtask ci"];
+
+/// What one step of a cheap-tier plan holds, as far as the check cares.
+#[derive(Default)]
+struct Step<'a> {
+    /// The `### Step` heading line.
+    heading: &'a str,
+    /// Whether a line names the test written first.
+    test_first: bool,
+    /// Whether a line says when the step is done.
+    done_when: bool,
+    /// Whether a Done when line runs one of [`TYPE_CHECKS`].
+    type_check: bool,
+}
 
 /// Checks every plan in `plans/`.
 ///
@@ -72,31 +92,69 @@ fn cheap_plan_problems(text: &str) -> Vec<String> {
     }
     let mut problems: Vec<String> = REQUIRED_SECTIONS
         .iter()
-        .filter(|(heading, _)| !lines.contains(heading))
+        .filter(|(heading, _)| {
+            !lines.iter().any(|line| {
+                line.strip_prefix(heading)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+            })
+        })
         .map(|(heading, fix)| {
             format!(
                 "`Tier: cheap` plan has no `{heading}` section; {fix}, or plan for a higher tier"
             )
         })
         .collect();
-    let mut steps: Vec<(&str, bool)> = Vec::new();
-    let mut in_step = false;
-    for line in &lines {
-        if line.starts_with(STEP_HEADING) {
-            steps.push((line, false));
-            in_step = true;
-        } else if line.starts_with("## ") || line.starts_with("### ") {
-            in_step = false;
-        } else if let Some((_, done)) = steps.last_mut().filter(|_| in_step) {
-            *done |= line.to_ascii_lowercase().contains("done when");
-        }
-    }
+    let steps = steps(&lines);
     if steps.is_empty() {
         problems.push(format!("`Tier: cheap` plan has no `{STEP_HEADING}` headings; write each step with its own Done when line, or plan for a higher tier"));
     }
-    for (heading, _) in steps.iter().filter(|(_, done)| !done) {
+    for step in &steps {
+        problems.extend(step_problems(step));
+    }
+    problems
+}
+
+/// Each `### Step` of a plan, read up to the next heading of level 2 or 3.
+fn steps<'a>(lines: &[&'a str]) -> Vec<Step<'a>> {
+    let mut steps: Vec<Step<'a>> = Vec::new();
+    let mut in_step = false;
+    for line in lines {
+        if line.starts_with(STEP_HEADING) {
+            steps.push(Step {
+                heading: line,
+                ..Step::default()
+            });
+            in_step = true;
+        } else if line.starts_with("## ") || line.starts_with("### ") {
+            in_step = false;
+        } else if let Some(step) = steps.last_mut().filter(|_| in_step) {
+            let lower = line.to_ascii_lowercase();
+            step.test_first |= lower.contains("test first");
+            if lower.contains("done when") {
+                step.done_when = true;
+                step.type_check |= TYPE_CHECKS.iter().any(|command| line.contains(command));
+            }
+        }
+    }
+    steps
+}
+
+/// What one step of a cheap-tier plan lacks, each phrased with its fix.
+fn step_problems(step: &Step<'_>) -> Vec<String> {
+    let heading = step.heading;
+    let mut problems = Vec::new();
+    if !step.test_first {
+        problems.push(format!(
+            "step `{heading}` has no Test first line; give the test file, name and assertions"
+        ));
+    }
+    if !step.done_when {
         problems.push(format!(
             "step `{heading}` has no Done when line; add the command and its expected output"
+        ));
+    } else if !step.type_check {
+        problems.push(format!(
+            "step `{heading}` has no type check in its Done when line; `cargo nextest run` builds only the tests it runs and runs no clippy, so add `cargo clippy --workspace --all-targets -- -D warnings` (or `cargo check`, or end with `cargo xtask ci`)"
         ));
     }
     problems
@@ -110,16 +168,24 @@ mod tests {
     use super::{cheap_plan_problems, check};
 
     /// The parts of a complete cheap-tier plan, by name.
-    const SECTIONS: [(&str, &str); 3] = [
+    const SECTIONS: [(&str, &str); 5] = [
+        (
+            "facts",
+            "## Facts (verified 2026-12-05)\n\n- `parse` takes one `&str`\n",
+        ),
         ("allowed", "## Allowed files\n\n- `xtask/src/x.rs`\n"),
+        ("forbidden", "## Forbidden\n\n- No new dependencies\n"),
         (
             "stop",
             "## Stop conditions\n\n- 2 consecutive red gate runs\n",
         ),
         (
             "steps",
-            "## Steps\n\n### Step 1: parse\n\n**Done when:** `cargo nextest run` passes\n\n\
-             ### Step 2: render\n\nDone when: `cargo xtask ci` passes\n",
+            "## Steps\n\n### Step 1: parse\n\n**Test first** (xtask/src/x.rs, `parses`)\n\n\
+             **Done when:** `cargo clippy --workspace --all-targets -- -D warnings` passes and \
+             `cargo nextest run` prints 1 passed\n\n\
+             ### Step 2: render\n\n**Test first** (xtask/src/x.rs, `renders`)\n\n\
+             Done when: `cargo xtask ci` passes\n",
         ),
     ];
 
@@ -161,6 +227,19 @@ mod tests {
     }
 
     #[test]
+    fn a_cheap_tier_plan_without_facts_or_forbidden_fails() {
+        let plan = cheap_plan(&["facts", "forbidden"]);
+        let near_misses = format!("{plan}\n## Factsheet\n\n## Forbiddance\n");
+        assert_eq!(
+            cheap_plan_problems(&near_misses),
+            [
+                "`Tier: cheap` plan has no `## Facts` section; list the call shapes and paths you checked, or plan for a higher tier",
+                "`Tier: cheap` plan has no `## Forbidden` section; list what no step may do, or plan for a higher tier",
+            ]
+        );
+    }
+
+    #[test]
     fn a_cheap_tier_plan_with_no_steps_fails() {
         assert_eq!(
             cheap_plan_problems(&cheap_plan(&["steps"])),
@@ -180,6 +259,53 @@ mod tests {
                 "step `### Step 2: render` has no Done when line; add the command and its expected output"
             ]
         );
+    }
+
+    #[test]
+    fn a_step_without_a_test_first_line_fails_and_is_named() {
+        let plan = cheap_plan(&[]).replace("**Test first** (xtask/src/x.rs, `renders`)", "");
+        let after_next_heading = format!("{plan}\n## Deviations\n\nTest first: never\n");
+        assert_eq!(
+            cheap_plan_problems(&after_next_heading),
+            [
+                "step `### Step 2: render` has no Test first line; give the test file, name and assertions"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_done_when_line_that_only_runs_tests_fails() {
+        let plan = cheap_plan(&[]).replace(
+            "`cargo clippy --workspace --all-targets -- -D warnings` passes and ",
+            "",
+        );
+        let check_elsewhere = plan.replace(
+            "**Test first** (xtask/src/x.rs, `parses`)",
+            "**Test first** (xtask/src/x.rs, `parses`); then run `cargo check`",
+        );
+        assert_eq!(
+            cheap_plan_problems(&check_elsewhere),
+            [
+                "step `### Step 1: parse` has no type check in its Done when line; `cargo nextest run` builds only the tests it runs and runs no clippy, so add `cargo clippy --workspace --all-targets -- -D warnings` (or `cargo check`, or end with `cargo xtask ci`)"
+            ]
+        );
+    }
+
+    #[test]
+    fn cargo_check_clippy_or_the_gate_is_a_type_check() {
+        for command in [
+            "`cargo check --workspace --all-targets`",
+            "`cargo clippy --workspace --all-targets -- -D warnings`",
+            "`cargo xtask ci`",
+        ] {
+            let plan =
+                cheap_plan(&[]).replace("`cargo xtask ci` passes", &format!("{command} passes"));
+            assert_eq!(
+                cheap_plan_problems(&plan),
+                Vec::<String>::new(),
+                "{command}"
+            );
+        }
     }
 
     #[test]

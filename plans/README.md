@@ -11,7 +11,9 @@ Every plan starts with a `Tier:` line ([below](#tier)).
 1. **Goal and issue:** one paragraph and the issue link.
 2. **Relation:** equivalence, same contract, bug fix or new behavior.
 3. **Files and APIs touched:** real paths in this repository. `cargo xtask tidy` fails on a
-   backticked path that doesn't exist.
+   backticked path that doesn't exist. A plan lists the files its own work creates or deletes,
+   one backticked path per bullet, in `## Creates` and `## Deletes` sections; the check skips
+   those paths in that plan only. Every other path in a plan, and every other page, stays strict.
 4. **Steps.**
 5. **Progress:** what is done; update it before a handoff or a context compaction.
 6. **Surprises and discoveries.**
@@ -44,7 +46,17 @@ this plan fixes in advance.
   Each step is at most about 150 diff lines. If the plan does not meet this, the task is not
   a cheap-tier task.
 
+**Re-tier instead of stretching.** When a cheap plan's steps exceed about 150 diff lines, or the
+plan only works by carrying whole files' contents, write `Tier: mid` (or `frontier`) with that
+reason on the `Tier reason:` line, even when cheap was asked for. New behavior is frontier work
+([agent-cost.md](../docs/agent-cost.md#model-routing-default)), and so is replacing the example
+domain in a new project ([repository-setup.md](../docs/repository-setup.md#starting-a-new-project)):
+in a test drive that plan was 20 steps and about 6,700 lines, because the planner wrote every
+file first. Split such work into a frontier or mid plan for the new code and cheap plans for the
+follow-ups that fit.
+
 A `Tier: cheap` plan starts from [_template-cheap.md](_template-cheap.md). `cargo xtask plan-tier`
-(a gate) fails one without Allowed files, Stop conditions, or a Done when line in each step
-(`xtask/src/plan_tier.rs`). Which tier does which work:
+(a gate) fails one without Facts, Allowed files, Forbidden or Stop conditions, or with a step that
+has no Test first line or no Done when line that runs `cargo clippy`, `cargo check` or
+`cargo xtask ci` (`xtask/src/plan_tier.rs`). Which tier does which work:
 [agent-cost.md](../docs/agent-cost.md#model-routing-default).

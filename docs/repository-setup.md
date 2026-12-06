@@ -42,8 +42,9 @@ stays safe even when `main` goes red. The real options:
    that pass [Should this be proved?](deeper-verification.md#should-this-be-proved); you can turn
    it on later ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)).
 2. **Set ownership:** the owner line of the example spec (the rename below keeps it; your own spec
-   gets yours). The crates carry no `repository` URL: they are never published (`publish = false`),
-   so there is nothing to point at the template.
+   gets yours), and the opening paragraph of `AGENTS.md` (it describes the example domain). The
+   crates carry no `repository` URL: they are never published (`publish = false`), so there is
+   nothing to point at the template.
 3. **Branch protection on `main`** (a ruleset):
    - Require a pull request before merging.
    - Require status checks: `gate`, `kani`, `fuzz` and `mutants`, plus `lean` in a project with
@@ -97,7 +98,9 @@ stays safe even when `main` goes red. The real options:
 **A solo project:** GitHub refuses `gh pr review --approve` on your own PR, so with one person
 nobody can record an approval and "require review from code owners" can't be on. Until a second
 person or an agent identity (step 4) exists, the owner's merge of a spec PR is the approval; say so
-in the PR.
+in the PR. The same holds in lane D (a migration, a stored-event change, a gate): write
+`Human reviewer: solo owner: my merge is the review` and the "Why this is correct" paragraph
+yourself before merging, naming the evidence you checked; the agent never drafts it.
 
 ## Starting a new project
 
@@ -145,7 +148,10 @@ cite the same test, so the new spec names its own.
 **3. The implementation PR:** replace the example domain, write the evidence the spec names, and
 set the spec to `approved`; from then on spec-evidence is strict and replay-check reads
 `contracts/<domain>/` and every version folder in `contracts/events/<domain>/`. Delete the example
-spec, scenarios and corpus with the example code. Replace each item below, or delete it; keep the
+spec, scenarios and corpus with the example code, in the same step that approves yours: the example
+spec cites the example's tests, so spec-evidence fails once they are gone. This PR is new behavior
+in every crate, so plan it at the frontier or mid tier, not as one cheap plan
+([plans/README.md](../plans/README.md#tier)). Replace each item below, or delete it; keep the
 shape. `cargo xtask ci --keep-going` names every failing gate in one run. When you delete an
 example file, tidy lists every doc that still names it: that list is the docs to update (the docs
 that describe the example, such as `docs/operations.md` and `docs/persistence.md`, name its files
@@ -156,17 +162,19 @@ on purpose).
 | The domain code | `crates/domain/src/` (account, command, event, money, error, upcasting, projection, invariants) | Write your deciders with the `decider-core` skill; keep the core `no_std` |
 | Its evidence | `crates/domain/tests/it/` (properties, contracts runner), `crates/domain/src/proofs.rs` (Kani), `crates/store-laws/`, `crates/app/tests/it/` | One property, proof or law per invariant; `crates/domain/tests/it/contracts.rs` runs `contracts/<domain>/`. New Kani harnesses are checked by the `kani` CI job (below) |
 | The shell | `crates/app/`, `crates/store-pg/`, `crates/http-api/`, `crates/cli/` and its fuzz target `fuzz/fuzz_targets/parse_command.rs` | Keep the effects here; regenerate `.sqlx/` with `cargo sqlx prepare --workspace` |
-| The store schema | `migrations/` | The template's `0001_events.sql` creates the generic `events` and `projection_checkpoints` tables and the example's `account_summaries`. Either keep it and add `0002_<yours>.sql` (retire `account_summaries` with a later contract migration: [persistence.md](persistence.md#retiring-a-table)), or replace it through the allowance below: write your own `0001_<yours>.sql` first, then delete the example's (`git rm` of the folder's only file removes the folder too). `PROJECTIONS` in `crates/store-pg/src/projection.rs` names every checkpoint row |
+| The store schema | `migrations/` | The template's `0001_events.sql` creates the generic `events` and `projection_checkpoints` tables and the example's `account_summaries`. Either keep it and add `0002_<yours>.sql` (retire `account_summaries` with a later contract migration: [persistence.md](persistence.md#retiring-a-table)), or replace it through the allowance below: write your own `0001_<yours>.sql` first, then delete the example's (`git rm` of the folder's only file removes the folder too). `PROJECTIONS` in `crates/store-pg/src/projection.rs` names every checkpoint row. Either way, no migration in this PR drops `account_summaries`: squawk (CI's `store-integration` job, and `cargo xtask ci` when it is installed) bans `DROP TABLE`, so keep the unused table and retire it later |
 | The event corpus | `contracts/events/<domain>/` | Delete the example corpus files (the rename put them in the allowance) and add your own in a new folder, with its own `expected-state.json`: your domain's name, or `v2` if the domain kept the renamed name, because a listed path may be deleted but never written again. Point `crates/app/tests/it/corpus.rs` and `crates/cli/tests/it/replay_check.rs` at it; the gate's replay-check finds every version folder itself |
-| The API contract | `contracts/api/<domain>.openapi.json` | Regenerate it: `cargo run -p http-api -- openapi > contracts/api/<domain>.openapi.json` |
+| The HTTP layer and the API contract | `crates/http-api/src/` and `crates/http-api/tests/it/`, `contracts/api/<domain>.openapi.json` | Change the routes and their tests together, then regenerate the contract in the same step with `cargo run -p http-api -- openapi > contracts/api/<domain>.openapi.json` and commit it; `crates/http-api/tests/it/contract.rs` fails on a stale one |
 | The rejection codes | the code table in `docs/operations.md` | One row per error code. `cargo xtask skill-eval` compares codes with this repository's own `error.rs`, so it follows your domain |
 | Telemetry and SLOs | `crates/http-api/src/telemetry.rs` and `ops/slo.yaml` | Keep the metric names and the SLO in step |
 | The Lean model and oracle (formal model only) | the `lean-model` folder in `verification/`, and `lean_oracle.rs` in `crates/domain/tests/it/` (the oracle's sequence separator is `---`; point `LEAN_ORACLE` at an oracle built elsewhere); also `spec-mutants.sh` and `TRUSTED-BASE.md` in `verification/` and the evidence table in [deeper-verification.md](deeper-verification.md#running-examples), which name the example's theorems | Model your rules, or drop Lean (below). `spec-mutants.sh` mutates the example's model by exact text and stops at the first text it can't find, so rewrite its mutations with the model; keep one trusted-base row per check. The CI `mutants` jobs skip the oracle's tests by module (`lean_oracle::`), so their names are yours to choose |
 | Aeneas (formal model only) | the `aeneas` folder in `verification/` and `extract-items.txt` in it (the Rust items it translates) | List your `decide` and `evolve` rules, then either regenerate the translation (`extract.sh` in that folder, or commit the file the `aeneas` job uploads when it is stale) and re-prove, or drop Aeneas (below) in the same series |
+| The trusted base | `verification/TRUSTED-BASE.md` | Keep one row per check. Without the formal model the file has only the Kani rows; rewrite them for your harnesses' names |
 | The `replay-matches` requirement | `REQUIRED_INVARIANT` in `xtask/src/spec_evidence.rs` | Keep it (every domain is event-sourced); point your spec's `replay-matches` row at your replay property |
 | The skill eval | `.claude/skills/decider-core/SKILL.md` and its eval cases in `.claude/skills/decider-core/eval/cases.md` | Rewrite the cases for your domain's commands |
 | The issue form | `.github/ISSUE_TEMPLATE/change-request.yml` | Its `area` example uses placeholders; add your paths if you like |
 | The owner | CODEOWNERS, `LICENSE` and `ops/slo.yaml` (Copier filled them in) and your spec's header | Use the same owner everywhere |
+| Example words in prose | anywhere tidy doesn't look: `ARCHITECTURE.md`'s codemap, `README.md`, endpoint names in `docs/persistence.md` and `docs/operations.md` | Tidy lists stale paths, not bare file names or words. Before the implementation PR, run `git grep -n -i -e account -e deposit -e withdraw -e balance` and rewrite or delete each hit that describes your project. The template's manual (`docs/` pages such as functional-patterns, code-quality, deeper-verification, test-quality, verification-stack) uses the bank example to explain the template itself, and `copier update` keeps it in sync: leave those examples, and fix only the paths tidy lists |
 | If you rename `crates/domain` | `REQUIRED_LINES` in `xtask/src/tidy.rs`, `xtask/layers.toml`, the `exclude_globs` in `.cargo/mutants.toml`, the `-p domain` arguments in `.github/workflows/ci.yml`, and the codemap in `ARCHITECTURE.md` | Change them together |
 
 **Replacing the example corpus and migration once.** Tidy keeps `migrations/` and the corpus
