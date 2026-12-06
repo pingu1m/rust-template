@@ -1,7 +1,7 @@
 name: verify-main
 
 # The watermark: every merge to main runs the whole CI workflow (gate, kani, lean, fuzz,
-# store-integration, package and the evidence bundle) plus mutation testing over the workspace,
+# kani-slow, store-integration, package and the evidence bundle) plus mutation testing over the workspace,
 # and only when all of it passes does `refs/heads/verified` move to that commit. A deploy takes
 # `verified`, never `main` (docs/release.md).
 on:
@@ -71,25 +71,36 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
+          # $1 is gh's output for the refused move; its `gh: <message> (HTTP <status>)` line says why.
           # The workflow token can't hold the `workflows` permission, so GitHub refuses it a ref to
           # a commit whose .github/workflows/ differ from main's. That happens when a newer merge
           # changed a workflow while this run went on; that merge's run moves verified instead.
           refused() {
-            main=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
-            if [ "$main" != "$SHA" ] && gh api "repos/$REPO/compare/$SHA...$main" --jq '.files[].filename' | grep -q '^\.github/workflows/'; then
-              echo "::warning::GitHub refused to point verified at $SHA: main ($main) has changed .github/workflows/ since. The next green verify-main run moves verified (docs/release.md)."
-              exit 0
+            reason=$(printf '%s\n' "$1" | grep '^gh: ' | tail -n 1)
+            status=$(printf '%s\n' "$reason" | sed -n 's/.*(HTTP \([0-9][0-9]*\))$/\1/p')
+            case "$status" in
+              403 | 422)
+                main=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+                if [ "$main" != "$SHA" ] && gh api "repos/$REPO/compare/$SHA...$main" --jq '.files[].filename' | grep -q '^\.github/workflows/'; then
+                  echo "::warning::GitHub refused to point verified at $SHA ($reason): main ($main) has changed .github/workflows/ since. The next green verify-main run moves verified (docs/release.md)."
+                  exit 0
+                fi
+                ;;
+            esac
+            if [ "$status" = 403 ]; then
+              echo "::error::GitHub refused to move verified to $SHA ($reason). Check that the verified branch's ruleset lets GitHub Actions update it (docs/repository-setup.md, step 10)."
+            else
+              echo "::error::Moving verified to $SHA failed: ${reason:-$1}"
             fi
-            echo "::error::GitHub refused to move verified to $SHA. Check that the verified branch's ruleset lets GitHub Actions update it (docs/repository-setup.md, step 10)."
             exit 1
           }
           # gh prints a 404 body on stdout, so test the exit status, not the output.
           if ! current=$(gh api "repos/$REPO/git/ref/heads/verified" --jq .object.sha 2> /dev/null); then
-            gh api --method POST "repos/$REPO/git/refs" -f ref=refs/heads/verified -f sha="$SHA" || refused
+            out=$(gh api --method POST "repos/$REPO/git/refs" -f ref=refs/heads/verified -f sha="$SHA" 2>&1) || refused "$out"
           else
             relation=$(gh api "repos/$REPO/compare/$current...$SHA" --jq .status)
             case "$relation" in
-              ahead) gh api --method PATCH "repos/$REPO/git/refs/heads/verified" -f sha="$SHA" -F force=false || refused ;;
+              ahead) out=$(gh api --method PATCH "repos/$REPO/git/refs/heads/verified" -f sha="$SHA" -F force=false 2>&1) || refused "$out" ;;
               identical | behind) echo "verified ($current) already contains $SHA" ;;
               *) echo "::error::$SHA and verified ($current) have diverged"; exit 1 ;;
             esac

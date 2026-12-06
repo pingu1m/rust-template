@@ -17,19 +17,25 @@ fn contracts_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/ledger")
 }
 
-/// Parses `<id> <open|deposit N|withdraw N|close>`.
-fn parse_command(text: &str) -> Command {
+/// Parses `<id> <open|deposit N|withdraw N|close>`. A verb the core doesn't know is an error, not
+/// a panic: a spec PR's `.scenario.pending` file may use a command its implementation PR adds.
+fn parse_command(text: &str) -> Result<Command, String> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let id = CommandId::new(words[0].parse().expect("command id is a number"));
-    let amount = || Amount::new(words[2].parse().expect("amount is a number"));
+    let amount = || {
+        words
+            .get(2)
+            .map(|word| Amount::new(word.parse().expect("amount is a number")))
+            .ok_or_else(|| format!("`{text}` has no amount"))
+    };
     let kind = match words[1] {
         "open" => CommandKind::Open,
-        "deposit" => CommandKind::Deposit(amount()),
-        "withdraw" => CommandKind::Withdraw(amount()),
+        "deposit" => CommandKind::Deposit(amount()?),
+        "withdraw" => CommandKind::Withdraw(amount()?),
         "close" => CommandKind::Close,
-        other => panic!("unknown command `{other}`"),
+        other => return Err(format!("unknown command `{other}`")),
     };
-    Command { id, kind }
+    Ok(Command { id, kind })
 }
 
 /// One `<command> => <expected outcome>` line of a scenario file.
@@ -84,7 +90,11 @@ pub(crate) fn scenario_lines(text: &str) -> Vec<ScenarioLine<'_>> {
 fn scenario_problem(text: &str) -> Option<String> {
     let mut account = Account::default();
     for line in scenario_lines(text) {
-        let result = decide(&account, parse_command(line.command));
+        let command = match parse_command(line.command) {
+            Ok(command) => command,
+            Err(problem) => return Some(format!("line {}: {problem}", line.number)),
+        };
+        let result = decide(&account, command);
         let outcome = describe(&result);
         if outcome != line.expected {
             return Some(format!(
@@ -126,4 +136,16 @@ fn a_scenario_the_core_breaks_is_reported_at_its_line() {
         Some("line 2: `2 open` gave `error already-open`, expected `opened`")
     );
     assert_eq!(scenario_problem("1 open => opened\n"), None);
+}
+
+#[test]
+fn a_command_the_core_does_not_know_yet_does_not_hold() {
+    assert_eq!(
+        scenario_problem("1 open => opened\n2 freeze => frozen\n").as_deref(),
+        Some("line 2: unknown command `freeze`")
+    );
+    assert_eq!(
+        scenario_problem("1 deposit => deposited 1\n").as_deref(),
+        Some("line 1: `1 deposit` has no amount")
+    );
 }

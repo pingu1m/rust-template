@@ -16,7 +16,9 @@ expert-found issues and raise many false flags (study), so it never blocks a mer
 ## Rules
 
 - **Read-only.** Never edit the spec, the contracts or the code. Post exactly one PR comment
-  (`gh pr comment <number> --body-file <file>`); never request changes or fail a check.
+  (`gh pr comment <number> -R <owner>/<repo> --body-file <file>`, the body in a temporary file
+  outside the repository, such as one from `mktemp`, so it never reaches a commit; `-R` because
+  a checkout's default repository may be a fork or unset); never request changes or fail a check.
 - **At most 10 findings, correctness only.** No style, wording or formatting notes. Each finding
   quotes the row id or exact sentence, says what is wrong, and gives the concrete input or case
   that shows it. Drop any finding you cannot tie to a quoted line. Fewer than 10 is fine, and so

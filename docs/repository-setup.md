@@ -16,7 +16,7 @@ stays safe even when `main` goes red. The real options:
 |---|---|
 | Make the repository public | Every rule below, free |
 | A paid plan (GitHub Pro for a personal account, Team or Enterprise for an organization) | Every rule below on a private repository |
-| Stay private and free | CI results are advisory: a bot or merge controller holds the only merge credential and merges only green PRs ([trusted-merge.md](trusted-merge.md#private-repositories-on-a-free-plan)); people agree not to merge red; `verify-main` is the alarm after merge |
+| Stay private and free | CI results are advisory: a bot or merge controller holds the only merge credential and merges only green PRs ([trusted-merge.md](trusted-merge.md#private-repositories-on-a-free-plan)); people agree not to merge red; `verify-main` is the alarm after merge. The free plan's 2,000 private Actions minutes last about 25 merges a month with this pipeline; after that no job starts until you set a spending limit, go public or trim jobs ([ci-budget.md](ci-budget.md#private-repositories-on-the-free-plan)) |
 
 ## Checklist for a new project
 
@@ -194,7 +194,7 @@ them in parallel with Kani's terse output: each starts with `Thread <n>: Checkin
 <name>...`, and that thread's result block ends in `VERIFICATION:- SUCCESSFUL` or `FAILED` with
 the failed check, a count such as `2 of 2 cover properties satisfied`, and `Verification Time`. A
 cover that is not satisfied means the harness proves nothing for that path; run the harness alone
-(`cargo kani -p domain -Z function-contracts -Z stubbing --harness <name>`) to see one
+(`cargo kani -p domain -Z function-contracts -Z stubbing -Z unstable-options --harness-timeout 5m --harness <name>`) to see one
 `SATISFIED` or `UNSATISFIABLE` line per `kani::cover!`. Each harness has a time limit
 ([ci-budget.md](ci-budget.md#kani)); a slow one is narrowed as in
 [deeper-verification.md](deeper-verification.md#slow-kani-harnesses).
@@ -208,7 +208,7 @@ for a project that answered true, and adding them later is in
 
 | Drop | Delete | CI job | Required check |
 |---|---|---|---|
-| Kani | `proofs.rs` in `crates/domain/src/` and its `mod proofs` in `crates/domain/src/lib.rs`, the `kani` row in `docs/ci-budget.md`, the `cfg(kani)` line in `Cargo.toml`, the `exclude_globs` entry in `.cargo/mutants.toml` | `kani` in `ci.yml`, and `kani` from `evidence-bundle`'s `needs` and arguments | remove `kani` |
+| Kani | `proofs.rs` in `crates/domain/src/` and its `mod proofs` in `crates/domain/src/lib.rs`, the `kani` and `kani-slow` rows in `docs/ci-budget.md`, the `cfg(kani)` line in `Cargo.toml`, the `kani-slow` feature in `crates/domain/Cargo.toml`, the `exclude_globs` entry in `.cargo/mutants.toml` | `kani` and `kani-slow` in `ci.yml`, and both from `evidence-bundle`'s `needs` and arguments | remove `kani` |
 | Lean model | the `lean-model` folder and `spec-mutants.sh` in `verification/`, `lean_oracle.rs` in `crates/domain/tests/it/` and its `mod` line, the `lean` row in `docs/ci-budget.md`, the Lean rows of `verification/TRUSTED-BASE.md`, the `lean_oracle::` filter in the `mutants` steps of `ci.yml` and `verify-main.yml` | `lean` in `ci.yml`, and `lean` from `evidence-bundle` | remove `lean` |
 | Aeneas | the `aeneas` folder in `verification/` and its line in `.dockerignore`, its row in `docs/ci-budget.md`, the Aeneas section of `verification/TRUSTED-BASE.md` | the `aeneas.yml` workflow | none (advisory) |
 | Lean and Aeneas both | also `check-axioms.sh` in `verification/` | as above | as above |

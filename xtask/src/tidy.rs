@@ -80,6 +80,13 @@ const DOC_DIRECTORIES: &[&str] = &["docs", PLANS];
 /// Where plans live; only a plan may name paths its own work creates or deletes.
 const PLANS: &str = "plans";
 
+/// Where ADRs live. A decided ADR (any status but `proposed`) is a record of its time, so the
+/// paths it names may later move or go; a proposed one is still being written and is checked.
+const ADRS: &str = "docs/adr";
+
+/// The start of an ADR's status line, as `docs/adr/0000-template.md` writes it.
+const ADR_STATUS: &str = "- **Status:** ";
+
 /// The sections of a plan that list the files its work creates or deletes.
 const PLANNED_SECTIONS: [&str; 2] = ["## Creates", "## Deletes"];
 
@@ -162,6 +169,9 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
     for doc in &docs {
         let text = fs::read_to_string(doc).map_err(|e| format!("read {}: {e}", doc.display()))?;
         let shown = doc.strip_prefix(root).unwrap_or(doc).display().to_string();
+        if doc.parent() == Some(&root.join(ADRS)) && is_decided_adr(&text) {
+            continue;
+        }
         let planned = if doc.parent() == Some(&root.join(PLANS)) {
             planned_paths(&text)
         } else {
@@ -190,6 +200,13 @@ fn check_doc_paths(root: &Path) -> Result<Vec<String>, String> {
         }
     }
     Ok(problems)
+}
+
+/// Whether an ADR's status line says anything but `proposed`.
+fn is_decided_adr(text: &str) -> bool {
+    text.lines()
+        .find_map(|line| line.strip_prefix(ADR_STATUS))
+        .is_some_and(|status| !status.starts_with("proposed"))
 }
 
 /// Backticked tokens outside code blocks that look like one path: a `/`, no spaces, no pattern.
@@ -422,6 +439,42 @@ mod tests {
         let problems = problems.expect("readable docs");
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("`crates/gone.rs` does not exist"));
+    }
+
+    #[test]
+    fn only_a_proposed_adr_must_name_paths_that_exist() {
+        let root = std::env::temp_dir().join(format!("xtask-tidy-adr-{}", std::process::id()));
+        fs::create_dir_all(root.join("docs/adr")).expect("create adr folder");
+        fs::write(root.join("AGENTS.md"), "No paths.\n").expect("write AGENTS.md");
+        for (file, status) in [
+            ("0001-a.md", "accepted"),
+            ("0002-b.md", "superseded by ADR 0003"),
+            ("0003-c.md", "proposed"),
+            ("0004-d.md", "proposed | accepted | rejected"),
+        ] {
+            fs::write(
+                root.join("docs/adr").join(file),
+                format!("# ADR\n\n- **Status:** {status}\n\nSee `docs/gone.md`.\n"),
+            )
+            .expect("write adr");
+        }
+        fs::write(
+            root.join("docs/live.md"),
+            "- **Status:** accepted\n`docs/gone.md`\n",
+        )
+        .expect("write doc");
+        let problems = check_doc_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let mut problems = problems.expect("readable docs");
+        problems.sort();
+        assert_eq!(
+            problems,
+            [
+                "docs/adr/0003-c.md: `docs/gone.md` does not exist; fix or drop the reference",
+                "docs/adr/0004-d.md: `docs/gone.md` does not exist; fix or drop the reference",
+                "docs/live.md: `docs/gone.md` does not exist; fix or drop the reference",
+            ]
+        );
     }
 
     #[test]

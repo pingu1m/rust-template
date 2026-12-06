@@ -26,7 +26,10 @@ characterization tests before a refactor) are in [code-quality.md](code-quality.
 
 - **Scoped to the change.** The `mutants` job runs `cargo mutants --in-diff` on the PR's diff
   against its base, so only mutants on changed lines run, with nextest and a 120-second timeout per
-  mutant. A few minutes on a small diff ([ci-budget.md](ci-budget.md)).
+  mutant. A few minutes on a small diff ([ci-budget.md](ci-budget.md)). Locally, run it with the
+  job's flags (`AGENTS.md`, The gate): the Postgres tests are ignored by default, so without
+  `-- --run-ignored all` and a migrated database in `DATABASE_URL` every store-pg mutant is
+  reported missed.
 - **Missed and timed-out mutants fail the job;** a timeout is not a kill. Unviable mutants (ones
   that don't compile) are reported but don't fail it.
 - **Exclusions carry a reason.** `.cargo/mutants.toml` excludes the Kani harnesses (Kani checks

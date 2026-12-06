@@ -1,4 +1,4 @@
-//! The pure decision core of the example ledger: commands in, events out, state folded from events.
+//! The pure decision core of the example domain: commands in, events out, state folded from events.
 //!
 //! This crate must not depend on I/O, clocks, randomness or any runtime crate. Three things enforce
 //! that mechanically:
@@ -21,7 +21,7 @@
 //! invariants as predicates that the property tests and `replay-check` share, and [`describe`]
 //! spells an outcome in the contract vocabulary.
 //!
-//! Replace the ledger with your own domain, but keep that shape (the `decider-core` skill in
+//! Replace the example domain with your own, but keep that shape (the `decider-core` skill in
 //! `.claude/skills/` scaffolds it).
 
 #![no_std]
