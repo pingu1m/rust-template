@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # After every edit: format, then type-check the workspace. Exit 2 sends the errors back to the agent.
 set -uo pipefail
-cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
+input=$(cat)
+# The session's own tree: `cwd` follows the agent into a worktree, CLAUDE_PROJECT_DIR stays put.
+dir=$(printf '%s' "$input" | sed -n 's/.*"cwd" *: *"\([^"]*\)".*/\1/p')
+root=$(git -C "${dir:-${CLAUDE_PROJECT_DIR:-.}}" rev-parse --show-toplevel 2>/dev/null) || exit 0
+cd "$root" || exit 0
 
 cargo fmt --all >/dev/null 2>&1
 

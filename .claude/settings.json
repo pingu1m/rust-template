@@ -73,7 +73,9 @@
       "Edit(./Dockerfile)",
       "Write(./Dockerfile)",
       "Edit(./copier.yml)",
-      "Write(./copier.yml)"
+      "Write(./copier.yml)",
+      "Edit(./.pre-commit-config.yaml)",
+      "Write(./.pre-commit-config.yaml)"
     ],
     "deny": [
       "Bash(cargo publish:*)",
@@ -95,10 +97,23 @@
       "Bash(gh pr merge:*)",
       "Bash(gh repo edit:*)",
       "Bash(gh ruleset:*)",
-      "Bash(git commit --no-verify:*)"
+      "Bash(git commit --no-verify:*)",
+      "Bash(git commit -n:*)",
+      "Bash(git push --no-verify:*)"
     ]
   },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/before-bash.sh"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",

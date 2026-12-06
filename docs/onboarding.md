@@ -10,10 +10,17 @@ read every diff. This page gets you to the point where you can do both.
 
 ```bash
 rustup toolchain install          # the pinned toolchain from rust-toolchain.toml
-cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli
+cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli cargo-shear@1.14.1
+cargo install --locked prek@0.6.0                           # git hooks; also gitleaks 8.30.1, as CI
 cargo install --locked cargo-mutants                        # optional; CI runs it on PRs
 cargo install --locked kani-verifier && cargo kani setup    # optional; CI runs it
 ```
+
+Then install the git hooks once per clone: `cargo xtask hooks` (it runs `prek install`). People
+install them; agents never install, skip or edit hooks, and never use `--no-verify`. Pre-commit
+checks the staged change in under 2 s (secrets, merge markers, large files, private keys, format,
+typos); pre-push runs `cargo xtask fast`. They are fast feedback; the required CI checks are the
+gate ([ci-budget.md](ci-budget.md)).
 
 Kani downloads its own toolchain, so most people never run it locally: the `kani` CI job checks
 every harness, including the ones a PR adds, and the spec rows that cite them are verified there,

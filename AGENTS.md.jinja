@@ -13,6 +13,7 @@ in the same PR.
 ```bash
 cargo xtask ci          # every gate CI runs; must pass before you say "done" (--keep-going: all)
 cargo xtask evidence    # the same gates, plus target/evidence/evidence.json
+cargo xtask fast        # clippy, tests, cargo shear: what the Stop hook and git pre-push run
 cargo xtask --help      # the single checks: layers, tidy, spec-evidence, spec-ears, plan-tier,
                         # skill-eval
 ```
@@ -212,4 +213,5 @@ not allowed (use an enum that names both cases).
 ## Git
 
 - Stage only the files you changed. Never `git add -A` or `git add .`, never force-push, never `--no-verify`.
+- Git hooks: people install them once per clone (`cargo xtask hooks`); agents never install, skip or edit them, and never use `--no-verify` or `-n`.
 - Never delete a file you didn't create without asking.

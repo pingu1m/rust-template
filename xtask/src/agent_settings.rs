@@ -157,6 +157,26 @@ mod tests {
     }
 
     #[test]
+    fn the_bash_guard_runs_before_every_shell_command_and_skipping_hooks_is_denied() {
+        let settings = read(".claude/settings.json");
+        let start = settings
+            .find("\"PreToolUse\": [")
+            .expect("a PreToolUse hook");
+        let entry = &settings[start..];
+        let entry = &entry[..entry.find(']').expect("the entry ends")];
+        assert!(entry.contains("\"matcher\": \"Bash\""), "{entry}");
+        assert!(entry.contains(".claude/hooks/before-bash.sh"), "{entry}");
+        let deny = permission_list(&settings, "deny");
+        for rule in [
+            "Bash(git commit --no-verify:*)",
+            "Bash(git commit -n:*)",
+            "Bash(git push --no-verify:*)",
+        ] {
+            assert!(deny.contains(&rule.to_owned()), "deny list lacks {rule}");
+        }
+    }
+
+    #[test]
     fn every_edit_rule_has_a_matching_write_rule() {
         let settings = read(".claude/settings.json");
         for list in ["ask", "deny"] {

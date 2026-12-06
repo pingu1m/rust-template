@@ -112,6 +112,15 @@ const GATES: &[(&str, Check)] = &[
         },
     ),
     (
+        "shear",
+        // Parses the sources, so it finds unused dependencies machete's text search misses.
+        Check::Program {
+            program: "cargo",
+            args: &["shear"],
+            env: &[],
+        },
+    ),
+    (
         "typos",
         Check::Program {
             program: "typos",
@@ -129,10 +138,44 @@ const GATES: &[(&str, Check)] = &[
     ("skill-eval", Check::Internal(skill_eval::check)),
 ];
 
+/// The gates `cargo xtask fast` runs: the Stop hook and the pre-push git hook call it, so a change
+/// gets clippy, the tests and the dependency check in seconds; `ci` runs them again with the rest.
+const FAST: &[&str] = &["clippy", "test", "shear"];
+
 /// Runs the gates and returns the result of every gate that ran.
 pub(crate) fn run_all(root: &Path, mode: Mode) -> Vec<GateResult> {
+    run_gates(root, GATES.iter(), mode)
+}
+
+/// Runs the [`FAST`] gates, stopping at the first failure.
+pub(crate) fn run_fast(root: &Path) -> Vec<GateResult> {
+    let fast = GATES.iter().filter(|(name, _)| FAST.contains(name));
+    run_gates(root, fast, Mode::StopAtFirstFailure)
+}
+
+/// The commands a gate starts, as a hook would spell them: `cargo <subcommand>` or the program.
+pub(crate) fn gate_commands() -> Vec<String> {
+    GATES
+        .iter()
+        .filter_map(|(_, check)| match check {
+            Check::Program { program, args, .. } if *program == "cargo" => {
+                args.first().map(|subcommand| format!("cargo {subcommand}"))
+            }
+            Check::Program { program, .. } | Check::MigrationLint { program } => {
+                Some((*program).to_owned())
+            }
+            Check::Internal(_) => None,
+        })
+        .collect()
+}
+
+fn run_gates<'a>(
+    root: &Path,
+    gates: impl Iterator<Item = &'a (&'static str, Check)>,
+    mode: Mode,
+) -> Vec<GateResult> {
     let mut results = Vec::new();
-    for (name, check) in GATES {
+    for (name, check) in gates {
         say(&format!("== {name}"));
         let started = Instant::now();
         let outcome = run_one(root, check);
@@ -317,7 +360,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        Check, GATES, GateResult, Mode, replay_check, replay_check_paths, run_all, run_one, verdict,
+        Check, FAST, GATES, GateResult, Mode, gate_commands, replay_check, replay_check_paths,
+        run_all, run_fast, run_one, verdict,
     };
 
     /// An empty folder outside any Cargo workspace, where every gate fails fast.
@@ -375,6 +419,36 @@ mod tests {
         let expected: Vec<&str> = GATES.iter().map(|(name, _)| *name).collect();
         assert_eq!(names, expected);
         assert!(!results[0].passed);
+    }
+
+    #[test]
+    fn fast_runs_its_gates_in_gate_order_and_stops_at_the_first_failure() {
+        let names: Vec<&str> = GATES.iter().map(|(name, _)| *name).collect();
+        let positions: Vec<usize> = FAST
+            .iter()
+            .map(|fast| names.iter().position(|name| name == fast).expect(fast))
+            .collect();
+        assert!(positions.is_sorted(), "{FAST:?} is out of gate order");
+        let root = empty_repo("fast");
+        let results = run_fast(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let ran: Vec<(&str, bool)> = results.iter().map(|r| (r.name, r.passed)).collect();
+        assert_eq!(ran, [("clippy", false)]);
+    }
+
+    #[test]
+    fn gate_commands_name_cargo_subcommands_and_programs() {
+        let commands = gate_commands();
+        for expected in [
+            "cargo fmt",
+            "cargo clippy",
+            "cargo shear",
+            "cargo-machete",
+            "typos",
+        ] {
+            assert!(commands.contains(&expected.to_owned()), "{commands:?}");
+        }
+        assert!(!commands.iter().any(|command| command.contains("tidy")));
     }
 
     #[test]

@@ -45,7 +45,6 @@ app = { path = "crates/app" }
 cli = { path = "crates/cli" }
 store-laws = { path = "crates/store-laws" }
 store-pg = { path = "crates/store-pg" }
-http-api = { path = "crates/http-api" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

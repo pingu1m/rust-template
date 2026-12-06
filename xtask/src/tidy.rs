@@ -20,6 +20,9 @@
 //! - `AGENTS.md` stays at most [`AGENTS_MAX_LINES`] lines: rules an agent wouldn't infer, not a tour.
 //! - No tracked or new text file holds a zero-width or bidirectional control character (see
 //!   [`crate::hidden_chars`]).
+//! - `.claude/settings.json` and `.vscode/tasks.json` run only what the template allows (see
+//!   [`crate::agent_config`]), and every git hook is a thin trigger for the gate (see
+//!   [`crate::git_hooks`]).
 //! - The golden event corpus and the migrations are append-only (see [`crate::append_only`]).
 //! - Each Copier template copy renders back to its file (see [`crate::template_copies`]).
 //! - Every contract copied from another repository matches its lock (see
@@ -28,7 +31,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{append_only, contract_locks, hidden_chars, say, template_copies};
+use crate::{
+    agent_config, append_only, contract_locks, git_hooks, hidden_chars, say, template_copies,
+};
 
 /// The largest a file may grow before it must be split (house standard: split above ~800).
 const MAX_PRODUCTION_LINES: usize = 800;
@@ -124,6 +129,8 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
     problems.extend(check_agents_length(root));
     problems.extend(check_doc_paths(root)?);
     problems.extend(hidden_chars::check(root));
+    problems.extend(agent_config::check(root));
+    problems.extend(git_hooks::check(root));
     problems.extend(append_only::check(root));
     problems.extend(template_copies::check(root));
     problems.extend(contract_locks::check(root));

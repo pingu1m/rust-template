@@ -77,7 +77,7 @@ arrived through each of the agent-config paths ([security.md](security.md)).
 
 - Intent: `specs/`, `contracts/`, `docs/adr/`
 - Agent config: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.codex/`, `.gemini/`, `.cursor/`, `.vscode/`
-- Repository policy: `.github/workflows/`, `.github/CODEOWNERS`, `renovate.json`
+- Repository policy: `.github/workflows/`, `.github/CODEOWNERS`, `renovate.json`, `.pre-commit-config.yaml` (git hooks)
 - Toolchain and package-manager policy: `rust-toolchain.toml`, `deny.toml`, `.cargo/config.toml`, `Cargo.toml`
 - Gates: `xtask/`, `clippy.toml`, `verification/`, `fuzz/`, `crates/domain/src/proofs.rs` (Kani reference)
 - Stored history: `migrations/`, `contracts/events/`, the upcaster `crates/domain/src/upcasting.rs`

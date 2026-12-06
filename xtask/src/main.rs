@@ -4,17 +4,23 @@
 //!   anyone says "done". `cargo xtask ci --keep-going` runs every gate and names every failure.
 //! - `cargo xtask evidence` runs every gate without stopping and writes
 //!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
+//! - `cargo xtask fast` runs clippy, the tests and `cargo shear`: what the Stop hook and the pre-push
+//!   git hook run.
+//! - `cargo xtask hooks` installs the git hooks in `.pre-commit-config.yaml` with prek.
 //! - `cargo xtask evidence-bundle name=result ...` merges every required CI job's result with the
 //!   gate evidence into `target/evidence/bundle.json`.
 //! - `cargo xtask layers`, `tidy`, `spec-evidence`, `spec-ears` and `plan-tier` run one check.
 //! - `cargo xtask skill-eval [WORKSPACE]` grades a workspace against the `decider-core` skill eval.
 
+mod agent_config;
 mod agent_settings;
 mod append_only;
 mod bundle;
+mod claude_hooks;
 mod contract_locks;
 mod evidence;
 mod gates;
+mod git_hooks;
 mod hidden_chars;
 mod layers;
 mod plan_tier;
@@ -40,9 +46,12 @@ commands:
   ci [--keep-going]
                  run every gate, stop at the first failure (--keep-going: run them all
                  and name every failed gate)
+  fast           run clippy, the tests and cargo shear (the Stop hook and pre-push run this)
   evidence       run every gate, write target/evidence/evidence.json
   evidence-bundle NAME=RESULT...
                  merge CI job results and the gate evidence into target/evidence/bundle.json
+  hooks          install the git hooks in .pre-commit-config.yaml (prek install); people
+                 run it once per clone, agents never do
   layers         check crate dependencies against xtask/layers.toml
   skill-eval [WORKSPACE]
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
@@ -57,7 +66,8 @@ commands:
                  docs/repository-setup.md
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
                  history and commented-out comments, required lines, doc and plan paths,
-                 the length of AGENTS.md, invisible characters in every text file, and
+                 the length of AGENTS.md, invisible characters in every text file, agent
+                 hook and editor task allow-lists, git hook entries and pins, and
                  append-only corpus and migration files, Copier template copies, and
                  contract copies against their locks
 ";
@@ -95,6 +105,8 @@ fn run(command: &str, rest: &[String], root: &Path) -> Option<Result<(), String>
                 "unknown arguments {rest:?}; the only one is {KEEP_GOING}"
             )),
         },
+        "fast" => gates::verdict(&gates::run_fast(root)),
+        "hooks" => git_hooks::install(root, git_hooks::PREK),
         "rename" => rename::run(root, rest),
         "evidence" => evidence::write(root),
         "evidence-bundle" => bundle::write(root, rest),
@@ -209,6 +221,19 @@ mod tests {
         assert!(error(spec_evidence).starts_with("read "));
         assert!(error(spec_ears).starts_with("read "));
         assert!(error(plan_tier).starts_with("read "));
+    }
+
+    #[test]
+    fn fast_and_hooks_are_commands() {
+        let root = empty_repo("fast-hooks");
+        let fast = run("fast", &[], &root);
+        let hooks = run("hooks", &[], &root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(fast, Some(Err("failed gates: clippy".to_owned())));
+        assert!(
+            hooks.is_some_and(|outcome| outcome.is_err()),
+            "no git repo to install into"
+        );
     }
 
     #[test]

@@ -96,6 +96,14 @@ Google, Meta, Uber, BMW, GitHub and Shopify all run three stages (study, self-re
 | Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` runs on `pull_request` only |
 | Full post-merge run | Catches what selection missed; a failure triggers a revert | `verify-main.yml` on `push` to main reruns `ci` and mutates the whole workspace, then moves the `verified` branch (the "last fully verified" marker above, which gates deploy); Aeneas (advisory) runs weekly and when the core changes |
 
+**Git hooks are fast feedback only; the required `gate` job is the gate.** Agents and tools skip
+them (`--no-verify`, Aider's default, some editors' commit buttons), so every hook check also runs
+in `cargo xtask ci`. `.pre-commit-config.yaml`, installed by `cargo xtask hooks`, runs a pre-commit
+stage under 2 s (gitleaks on staged changes, merge markers, files over 512 KB, private keys,
+`cargo fmt --check`, typos) and a pre-push stage under 30 s
+on a warm cache (`cargo xtask fast`, the same command as the Stop hook). If pre-push grows past
+30 s warm, move the slow part to CI; don't add skips.
+
 `ci.yml` cancels a superseded run on a PR branch; `verify-main.yml` never cancels: every merge
 gets its own post-merge run, so a failure points at one merge and bisection has a finished run on
 each side.

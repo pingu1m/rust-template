@@ -225,7 +225,8 @@ Keep `gate`, `fuzz` and `mutants`: they cost minutes and need no proof skills.
 
 ```bash
 rustup toolchain install                       # the pinned toolchain
-cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli
+cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli cargo-shear@1.14.1
+cargo install --locked prek@0.6.0              # git hooks (`cargo xtask hooks`); needs gitleaks 8.30.1
 cargo install --locked cargo-mutants           # optional locally; CI runs it on PRs
 cargo install --locked kani-verifier && cargo kani setup   # optional locally; CI runs it
 ```
