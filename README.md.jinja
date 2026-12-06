@@ -7,14 +7,16 @@ Made from [`pingu1m/rust-template`](https://github.com/pingu1m/rust-template) wi
 [docs/template-sync.md](docs/template-sync.md) says how to pull in later template changes. Owner:
 @{{ owner }}.
 
-Until the example domain is replaced, the code is the template's example ledger. Agents start at
+Until the example domain is replaced, the code is the template's example: bank accounts with
+deposits and withdrawals. Agents start at
 [AGENTS.md](AGENTS.md); people start at [docs/onboarding.md](docs/onboarding.md).
 
 ## Setting it up
 
-1. Rename the example domain: `cargo xtask rename <name>`, then `cargo fmt --all` and the gate,
-   as one PR.
-2. Write your spec with `**Status:** draft` and merge it as a spec PR; then replace the example
+1. Rename the example domain to the product's name: `cargo xtask rename <name>`, then
+   `cargo fmt --all` and the gate, as one PR.
+2. Write your spec under the domain's name (not the product's: the example keeps that name until
+   the next step) with `**Status:** draft`, and merge it as a spec PR; then replace the example
    domain and set the spec to `approved` in the implementation PR.
 3. Configure GitHub. On a free private repository GitHub enforces no ruleset, so read the top of
    [docs/repository-setup.md](docs/repository-setup.md) first.

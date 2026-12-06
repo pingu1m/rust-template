@@ -2,7 +2,7 @@
 
 This template uses eight functional programming techniques. Each one turns a kind of agent mistake
 into something a machine catches: the compiler, a lint, a property test, a contract scenario or a
-proof. Keep them when you replace the example ledger with your own domain.
+proof. Keep them when you replace the example domain with your own.
 
 ## 1. Pure functional core, imperative shell
 

@@ -105,7 +105,7 @@ minus the checkpoint; not exposed as a metric yet.
   (`sqlx::migrate!`), each in one transaction. Forward only: no down scripts; roll back by rolling
   forward.
 - `squawk --assume-in-transaction` (2.74.0) checks every migration in the `store-integration` job,
-  and in `cargo xtask ci` when `squawk` is on your `PATH` (`pipx install squawk-cli==2.74.0`); the
+  and in `cargo xtask ci` when `squawk` is on your `PATH` (`uv tool install squawk-cli==2.74.0`); the
   gate says when it skipped it, so a green local gate without squawk can still fail CI's lint.
   Each file sets `lock_timeout` and `statement_timeout` before its DDL, so a migration waiting on a
   lock fails fast instead of queueing every query behind it (official: PostgreSQL docs).

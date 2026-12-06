@@ -160,7 +160,7 @@ wrong entry point are not proof-shaped. Key custody and agent access are in
 
 ## Running examples
 
-Each of these runs in CI on the example ledger. Copy the pattern for your own domain. Every
+Each of these runs in CI on the example domain. Copy the pattern for your own domain. Every
 project has these:
 
 | Technique | Where | CI job | What it establishes |
@@ -198,6 +198,37 @@ verification/spec-mutants.sh
 cargo nextest run -p domain --run-ignored only lean_oracle
 AENEAS_DIR=/path/to/aeneas-release verification/aeneas/extract.sh --check   # after core changes
 ```
+
+## Slow Kani harnesses
+
+The `kani` job gives each harness 5 minutes on a pull request and 10 on main; budget half of that
+([ci-budget.md](ci-budget.md#kani)). The example's harnesses only add and subtract. Real business
+arithmetic is where Kani stops scaling: in one project's drive (December 2026) a token bucket's
+harnesses (millitokens times rate times elapsed milliseconds, all `u64`) took 1.5 to 2.5 minutes
+each on a laptop, and one with a symbolic request time didn't finish in 15. The solver turns each
+multiplication or division of two symbolic 64-bit values into a large circuit, so narrow those:
+
+- **Stub what the obligation doesn't depend on.** `#[kani::stub(original, replacement)]` (the job
+  already passes `-Z stubbing`) runs a replacement that returns `kani::any()` within the same bounds.
+  Stubbing the retry-after division took that project's capacity harness from over 10 minutes to
+  seconds. `#[kani::stub_verified(f)]` reuses a proved contract instead of the body, as the example
+  does for `Amount::checked_add`.
+- **Assume only what the domain guarantees, with `kani::assume`**, and say why next to it: a valid
+  plan, a rate under its maximum. An arbitrary invalid value can overflow and make the law false as
+  well as slow (Kani found exactly that in 6 s). A `kani::cover!` shows the assumed inputs exist.
+- **Fix one symbolic value.** A request at the bucket's own time drops the `elapsed * rate` product
+  (62 s instead of no answer). Move what that leaves out ("refill after a wait") to a property test
+  and, with the formal model, a Lean theorem, and say so in the spec's Evidence cell.
+- **Use a smaller width where the domain allows it**, such as `u32` for a count: the circuit for a
+  product grows with the square of the width.
+- **Split a harness by case** (one per command or status), so each case gets its own limit.
+- **Try another solver for one harness:** `#[kani::solver(cadical)]` or `kissat`; per-harness
+  solver choice is the tuning that cut one project's run from hours to minutes
+  ([ci-budget.md](ci-budget.md)).
+
+Time one harness before CI with `cargo kani -p domain -Z function-contracts -Z stubbing --harness
+<name>`; its output ends with `Verification Time`. CI's runner can be several times slower than a
+laptop, so a harness that takes more than a minute locally is worth narrowing first.
 
 ## Rules learned from running the examples
 

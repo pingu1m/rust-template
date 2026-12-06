@@ -5,7 +5,6 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
 publish.workspace = true
 
 # Standard library only, so the tooling adds nothing to the supply chain.

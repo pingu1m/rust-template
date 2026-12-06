@@ -70,9 +70,21 @@ yet; its result is in the evidence bundle.
   private repository on a free plan that protection is refused, so `verified` is an ordinary branch
   anyone with write access can push; `verify-main` still only moves it forward to green commits.
 - **`verified` trails `main`** by about the length of `verify-main`'s whole-workspace `mutants`
-  run: 20–23 minutes on a project made from the template
-  ([ci-budget.md](ci-budget.md#job-timeouts)). Merges that land inside that window are
+  run: 20–23 minutes on a project made from the template, 25–31 on a private repository's 2-vCPU
+  runners ([ci-budget.md](ci-budget.md#job-timeouts)). Merges that land inside that window are
   verified by their own runs, in order.
+- **A red `verify-main` leaves `verified` behind, and nothing else says so:** the merge already
+  passed its PR checks, and no PR shows the failure. After a merge, look at the `verify-main` run
+  for its commit (`gh run list --workflow verify-main`), or compare `git rev-parse origin/verified`
+  with `origin/main` once the run has had time to finish. A job cut off at its time limit shows
+  `The operation was canceled.`, its dependants (`evidence-bundle`, `mark-verified`) are failed or
+  skipped, and `verified` stays at the last green commit; for `kani`, narrow the slow harness
+  ([ci-budget.md](ci-budget.md#kani)).
+- **When a newer merge changed a workflow,** GitHub refuses the workflow token a `verified` ref to
+  the older commit, because its `.github/workflows/` differ from `main`'s (the token can't hold the
+  `workflows` permission). `mark-verified` then passes with a warning, `verified` stays where it is,
+  and the newer merge's run moves it. A new project meets this on its first push when the rename
+  PR (which changes the image tag in `ci.yml`) merges before that push's half-hour run ends.
 
 ### A new project's first merges
 
@@ -80,7 +92,8 @@ yet; its result is in the evidence bundle.
 with Copier the expected path is:
 
 1. The first push of the generated project: `verify-main` runs the template's code, which passes,
-   and creates `verified` at that commit.
+   and creates `verified` at that commit (or, if the rename PR merged first, leaves that to the
+   rename's run, as above).
 2. The rename PR (`cargo xtask rename <name>`): the same code under new names; it passes as the
    template did, so `verified` moves.
 3. The spec PR, with the spec at `**Status:** draft`: its missing evidence is pending, not failing,

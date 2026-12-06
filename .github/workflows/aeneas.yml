@@ -45,6 +45,12 @@ jobs:
           name: aeneas-domain-lean
           path: verification/aeneas/Domain.generated.lean
           if-no-files-found: ignore
+      # The Lean toolchain and Mathlib's cache fill about 12 GB, all the free disk a private
+      # repository's runner has, so remove preinstalled SDKs this job doesn't use.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - name: Install elan (the Lean toolchain manager), pinned to a release
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
