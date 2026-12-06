@@ -20,7 +20,8 @@ You are implementing this plan literally.
 3. If a step is wrong, ambiguous, contradicts another step, or is impossible, stop and check the
    Stop conditions. Never silently simplify, rename, reorder, merge or skip an instruction or a test.
 4. Never weaken a test to make it pass.
-5. Finish with the Completion report below. "All green" without it is not done.
+5. Finish with the Completion report below, written in your reply, not in this file (only
+   Deviations is appended here). "All green" without it is not done.
 6. The before-stop hook runs clippy and every test, so it can stay red until the last step; each
    step's own Done when command is what tells you the step is done.
 
@@ -77,8 +78,11 @@ Stop, write what happened under Deviations, and hand back when:
 <Writing a Done when line: a step whose tests need PostgreSQL puts the variable in the command
 and runs the ignored tests
 (`DATABASE_URL=postgres://... cargo nextest run -p store-pg --run-ignored all`), since without
-them those tests are skipped and pass. A Change that edits existing text quotes the old text byte
-for byte, copied from the file, in a ```text block.>
+them those tests are skipped and pass. Select tests by name and expect `0 failed`, never a count
+such as `2 passed`: a count breaks when the crate has tests the planner didn't count. Scope format
+and test checks to the step's crate (`cargo fmt -p <crate> --check`): other crates may hold someone
+else's uncommitted work. A Change that edits existing text quotes the old text byte for byte,
+copied from the file, in a ```text block.>
 
 ### Step 1: <short name>
 
@@ -94,8 +98,8 @@ ids, retries, state transitions) give the code itself, with the reason in one cl
 **Interfaces:** consumes <functions, types, events it calls or reads>; produces <functions, types,
 events a later step uses>.
 
-**Done when:** `cargo clippy --workspace --all-targets -- -D warnings` passes and `cargo nextest run -p <crate> <test name>` prints
-`<N> passed`. `cargo nextest run` builds only the tests it runs and runs no clippy, so a step done
+**Done when:** `cargo clippy --workspace --all-targets -- -D warnings` passes, `cargo fmt -p <crate> --check`
+passes and `cargo nextest run -p <crate> -E 'test(/<test name>/)'` prints `0 failed`. `cargo nextest run` builds only the tests it runs and runs no clippy, so a step done
 on it alone leaves the next step a red build or lint.
 
 ### Step 2: <short name>
@@ -121,6 +125,8 @@ empty history, a retry after a conflict, a closed account), so the reviewer know
 <The implementer appends one entry per problem: step, problem, what was done instead, why.>
 
 ## Completion report
+
+<The implementer writes this in its reply, not in this file:>
 
 - Each step: status and its Done when output.
 - Each deviation above.

@@ -186,7 +186,10 @@ The formal model, in this repository and in projects generated with `formal_mode
 Local commands:
 
 ```bash
-cargo kani -p domain -Z function-contracts -Z stubbing
+# the `kani` job's command; add `--harness <name>` to time one harness
+cargo kani -p domain -Z function-contracts -Z stubbing -Z unstable-options --jobs --output-format terse --harness-timeout 5m
+# the `kani-slow` job's command (main only): the `slow` module too, with its larger limit
+cargo kani -p domain --features kani-slow -Z function-contracts -Z stubbing -Z unstable-options --jobs --output-format terse --harness-timeout 30m
 cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60
 ```
 
@@ -213,6 +216,16 @@ multiplication or division of two symbolic 64-bit values into a large circuit, s
   Stubbing the retry-after division took that project's capacity harness from over 10 minutes to
   seconds. `#[kani::stub_verified(f)]` reuses a proved contract instead of the body, as the example
   does for `Amount::checked_add`.
+- **A function with a contract can only be `stub_verified`, never plainly stubbed:**
+  `#[kani::stub(f, ...)]` on a function carrying `kani::ensures` fails to compile (`Failed to find
+  contract closure`). When some harnesses need a plain stub and others the contract, put the
+  contract on an inner function (`pub(crate) fn rounded_charge` with the `ensures`, the target of
+  `proof_for_contract` and `stub_verified`) and make the public function a contract-free wrapper
+  around it, which harnesses may stub.
+- **`stub_verified` costs what its contract states.** The solver assumes the `ensures` clause in
+  place of the body, so a contract that restates the expensive arithmetic (`u128::from(usage) *
+  u128::from(rate)`) is about as slow as the body: one drive's harness took 47 to 55 s with the stub.
+  Prefer a contract that needs only comparisons (`result <= limit`, `result >= previous`).
 - **Assume only what the domain guarantees, with `kani::assume`**, and say why next to it: a valid
   plan, a rate under its maximum. An arbitrary invalid value can overflow and make the law false as
   well as slow (Kani found exactly that in 6 s). A `kani::cover!` shows the assumed inputs exist.
@@ -224,10 +237,30 @@ multiplication or division of two symbolic 64-bit values into a large circuit, s
 - **Split a harness by case** (one per command or status), so each case gets its own limit.
 - **Try another solver for one harness:** `#[kani::solver(cadical)]` or `kissat`; per-harness
   solver choice is the tuning that cut one project's run from hours to minutes
-  ([ci-budget.md](ci-budget.md)).
+  ([ci-budget.md](ci-budget.md)). Time both ways: in one drive kissat halved a rounding law
+  (110 s instead of 210 to 238 s) and made another harness 12 times slower.
 
-Time one harness before CI with `cargo kani -p domain -Z function-contracts -Z stubbing --harness
-<name>`; its output ends with `Verification Time`. CI's runner can be several times slower than a
+**A law that is slow by nature** (the law *is* the 128-bit product and division, so no tactic above
+shrinks it; one drive's rounding law took 110 s on a laptop with the best solver, so about 7 to 13
+minutes on a private runner, over the pull request's 5) goes in a `slow` module of the proofs:
+
+```rust
+// in crates/domain/src/proofs.rs
+#[cfg(feature = "kani-slow")]
+mod slow;
+```
+
+The `kani` job doesn't enable the domain's `kani-slow` feature, so it never builds them. The
+`kani-slow` job runs on every push to main with the feature on and a 30-minute limit per harness,
+and proves every harness, the slow ones included; it belongs to the `ci` workflow, so `verified`
+moves only after it passes. A slow law therefore never runs only on request, but a pull request
+that breaks one merges and fails on main: `verified` stays behind until a fix lands. Keep the
+module small, say in the spec's Evidence cell that the harness runs on main, and move a law out of
+`slow` as soon as narrowing brings it under budget. Put the feature gate only on the `slow` module.
+
+Time one harness before CI with the `kani` job's command under [Running examples](#running-examples) plus `--harness <name>`; its output ends
+with `Verification Time`. Kani's per-harness limit (`--harness-timeout`) needs `-Z unstable-options`,
+and the contracts and stubs need `-Z function-contracts -Z stubbing`, so copy the whole command. CI's runner can be several times slower than a
 laptop, so a harness that takes more than a minute locally is worth narrowing first.
 
 ## Rules learned from running the examples

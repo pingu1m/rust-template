@@ -162,6 +162,7 @@ December 2026, first one cold): budget with that column when your repository is 
 |---|---|---:|---|---|
 | `gate` | yes | 20 | 0.4–0.9 min | 0.8–2.2 min |
 | `kani` | yes | 30 (60 on main) | 0.5–0.8 min | 0.7–0.9 min with the example's harnesses; 27 min for one real domain's four harnesses before they were narrowed ([Kani](#kani)) |
+| `kani-slow` (push to main only) | no; `verified` waits for it | 90 | about the `kani` job's time while no harness is in the `slow` module | not measured yet |
 | `lean` (formal model only) | yes | 20 | 0.6–0.8 min | 1.2–1.6 min |
 | `fuzz` | yes | 15 | 1.8–2.0 min | 2.3–2.6 min |
 | `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) | 0.8–1.7 min on small diffs; 5.5 min on a 2,500-line domain replacement (134 mutants) |
@@ -198,3 +199,30 @@ under 15 minutes in the pull request's log. Each harness's block in the log star
 `Thread <n>: Checking harness <name>...` and ends with `Verification Time: <seconds>`. Narrow a
 slow harness ([deeper-verification.md](deeper-verification.md#slow-kani-harnesses)) rather than
 raising a limit; a limit is a gate setting, so raising one is the owner's call.
+
+A law that stays over budget after narrowing, because the expensive arithmetic is the law itself,
+moves to the proofs' `slow` module behind the domain's `kani-slow` feature. The `kani` job never
+builds it; the `kani-slow` job, on every push to main, runs every harness with the feature on and
+30 minutes per harness (job capped at 90), in parallel with the other post-merge jobs. It is part
+of the `ci` workflow that `verify-main` calls, so `verified` moves only when it passes: every
+harness runs on main before a deploy can see the commit. The cost is the delay: a pull request
+that breaks a slow law merges, fails on main and holds `verified` back until a fix lands. With
+nothing in `slow` the job reruns the fast harnesses, about a minute.
+
+## Private repositories on the free plan
+
+GitHub's free plan includes 2,000 Actions minutes a month for private repositories (public ones
+are free and unmetered). This pipeline spends about 60 to 90 runner minutes per merged PR on a
+private 2-vCPU runner: the PR's jobs and `verify-main` (its whole-workspace
+`mutants` alone is 25 to 31 minutes). That is roughly **25 merges a month**. When the minutes run
+out, every job is refused before it starts (`The job was not started because recent account
+payments have failed or your spending limit needs to be increased`), so PRs get no evidence and
+`verified` stops moving; deploys wait, by design, since nothing moves `verified` by hand. Choose
+before it happens:
+
+- make the repository public (minutes are free, and the rulesets work: [repository-setup.md](repository-setup.md));
+- set an Actions spending limit above zero under the account's Billing settings (or buy a plan
+  with more minutes);
+- trim what runs per merge, such as running `verify-main`'s whole-workspace `mutants` on a
+  schedule instead of on every push (`verified` then moves less often). Each trim is a gate
+  change, so the owner makes it in its own PR.

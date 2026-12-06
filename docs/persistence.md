@@ -75,6 +75,10 @@ what 11 and 12 of its 25 engineers used (study).
   `expected-state.json` (it may only gain keys). Existing files stay as they are. replay-check,
   `crates/app/tests/it/corpus.rs` and `crates/cli/tests/it/replay_check.rs` find the new file
   themselves.
+- A new summary (projection) field: the older entries of `expected-state.json` have no key for it
+  and may not be edited, so `crates/app/tests/it/corpus.rs` reads it with a default when the key
+  is absent (`summary.get("<field>").map_or(<default>, ...)`), the default being what replaying
+  those streams gives. New entries carry the key.
 - Copy-and-replace is the last resort and needs an ADR: copied events reach projections as new
   ones and can repeat side effects such as an email or a charge (guideline: Young).
 - Snapshots: none while streams are short. A snapshot must carry the core's schema version and be

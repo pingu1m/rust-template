@@ -33,36 +33,49 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-#[test]
-fn the_contracts_and_every_corpus_stream_pass() {
-    let corpus = repo("contracts/events/ledger/v1");
-    let output = replay_check(&[&repo("contracts/ledger"), &corpus]);
-    let text = stdout(&output);
-    let mut streams: Vec<String> = fs::read_dir(&corpus)
-        .expect("read the corpus folder")
+/// The names of the files in `dir` with this extension, sorted, leaving out `expected-state.json`.
+fn file_names(dir: &Path, extension: &str) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .expect("read the folder")
         .map(|entry| {
             entry
-                .expect("a corpus entry")
+                .expect("a folder entry")
                 .file_name()
                 .to_string_lossy()
                 .into_owned()
         })
         .filter(|name| {
-            Path::new(name).extension().is_some_and(|ext| ext == "json")
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == extension)
                 && name != "expected-state.json"
         })
         .collect();
-    streams.sort();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_contracts_and_every_corpus_stream_pass() {
+    let contracts = repo("contracts/ledger");
+    let corpus = repo("contracts/events/ledger/v1");
+    let output = replay_check(&[&contracts, &corpus]);
+    let text = stdout(&output);
+    let files = [
+        file_names(&contracts, "scenario"),
+        file_names(&corpus, "json"),
+    ]
+    .concat();
     let lines: Vec<&str> = text.lines().collect();
     assert!(output.status.success(), "{text}");
     assert_eq!(
         lines.len(),
-        1 + streams.len(),
-        "one scenario and every corpus stream: {text}"
+        files.len(),
+        "every scenario and every corpus stream: {text}"
     );
-    for (line, stream) in lines.iter().skip(1).zip(&streams) {
+    for (line, file) in lines.iter().zip(&files) {
         assert!(
-            line.contains(stream.as_str()) && line.ends_with("): ok"),
+            line.contains(file.as_str()) && line.ends_with(": ok"),
             "{text}"
         );
     }

@@ -50,7 +50,11 @@ plans, apply these rules, each because a smaller model follows the plan literall
    collect the tests in a final step: a trimmed last step hides every gap before it.
 3. **A Done-when command per step** with its expected output, and it includes a type check:
    `cargo clippy --workspace --all-targets -- -D warnings` passes and
-   `cargo nextest run -p domain <test name>` prints `3 passed`, or `cargo xtask ci`.
+   `cargo nextest run -p domain -E 'test(/<test name>/)'` prints `0 failed`, or `cargo xtask ci`.
+   Select tests by name and expect `0 failed`, never a count such as `3 passed`: a count breaks
+   as soon as the crate holds a test the planner didn't count. Scope a step's format and test
+   checks to the step's crate (`cargo fmt -p <crate> --check`), since other crates may hold
+   someone else's uncommitted work.
    `cargo nextest run` builds only the tests it runs and runs no clippy, so a step finished on it
    alone can leave the next step red; `plan-tier` fails a cheap step whose Done when line has none.
    Order the steps so the workspace builds after each one. Put `DATABASE_URL=...` and
@@ -89,4 +93,4 @@ words, no rules the spec already states.
       whole file).
 - [ ] No two instructions conflict; where they could, the plan says which wins.
 - [ ] The completion report asks for each step's Done-when output, each deviation and each test
-      weakened or skipped.
+      weakened or skipped, and goes in the implementer's reply, not the plan file.

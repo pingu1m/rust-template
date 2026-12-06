@@ -26,7 +26,7 @@ so this repository stays a runnable, gated project. Three questions:
 `owner` has no default on purpose: pressing Enter must not make the template's author the owner of
 a new project. The project README is its own short page (name, setup steps, commands, links),
 rendered from the README twin; this repository's `README.md` is the template's pitch and doesn't
-reach projects. CODEOWNERS, `LICENSE`, `ops/slo.yaml`, `AGENTS.md`, `specs/ledger.md`,
+reach projects. CODEOWNERS, `LICENSE`, `ops/slo.yaml`, `AGENTS.md`, the example spec in `specs/`,
 `verification/TRUSTED-BASE.md`, `ci.yml`, `verify-main.yml` and `crates/domain/tests/it/main.rs`
 each have a twin ending in `.jinja` next to them: Copier renders the twin to the plain file's path
 and skips the plain file. Each twin must render, with this repository's own answers

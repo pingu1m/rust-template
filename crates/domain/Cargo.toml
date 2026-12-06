@@ -9,6 +9,11 @@ publish.workspace = true
 
 # No runtime dependencies, on purpose. `cargo xtask layers` fails if one appears.
 
+[features]
+# Builds the Kani harnesses in `proofs::slow`, which only the `kani-slow` CI job runs, on main
+# (docs/deeper-verification.md#slow-kani-harnesses). Turns on no code outside the proofs.
+kani-slow = []
+
 [dev-dependencies]
 proptest.workspace = true
 

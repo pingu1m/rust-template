@@ -1,4 +1,4 @@
-//! The imperative shell of the example ledger: it owns every effect, so the core stays pure.
+//! The imperative shell of the example domain: it owns every effect, so the core stays pure.
 //!
 //! [`handle`] loads the history from an [`EventStore`], folds it with `domain::replay`, asks
 //! `domain::decide` for new events and appends them. Storage sits behind a trait, so tests and

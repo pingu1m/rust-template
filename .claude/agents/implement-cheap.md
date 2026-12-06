@@ -24,6 +24,6 @@ literally: the planner already made the decisions, and the gate checks the resul
    step's Done-when command is what decides that step.
 6. Never weaken, skip or delete a test, add a dependency, or rename anything to make a step pass.
 
-Finish with the plan's Completion report: each step with its status and Done-when output, each
+Finish with the plan's Completion report, in your reply (don't write it into the plan file): each step with its status and Done-when output, each
 deviation, each test weakened, skipped or not written, and anything you believe is still broken.
 "All green" without that list is not a report.

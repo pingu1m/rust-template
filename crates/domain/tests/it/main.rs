@@ -6,11 +6,7 @@
 //!   scenarios (ignored unless it's built).
 //! - `errors`: the stable error messages.
 
-#![expect(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test helpers state expectations"
-)]
+#![expect(clippy::expect_used, reason = "test helpers state expectations")]
 
 mod contracts;
 mod errors;
