@@ -4,6 +4,7 @@
 
 Relation: <!-- equivalence | same contract | bug fix | new behavior -->
 Plan: <!-- plans/<issue>-<slug>.md, or "none" for a change too small to need one -->
+Tier: <!-- frontier | mid | cheap: the tier that implemented it (plans/README.md) -->
 Launched by: <!-- the person who started the agent, plus agent and model -->
 Human reviewer: <!-- someone other than the launcher; "none" only in lanes A–C -->
 

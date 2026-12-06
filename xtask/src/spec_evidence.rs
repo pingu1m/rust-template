@@ -16,6 +16,12 @@
 //! else stays strict for a draft too (each row names evidence, `replay-matches` exists, names are
 //! unambiguous). Any other status, or none, is checked strictly, so a spec can't be approved with
 //! evidence that doesn't exist.
+//!
+//! A spec PR that changes an approved spec keeps it approved and starts each new row's Evidence
+//! cell with `pending:`: only that row's missing evidence is pending, and every other row stays
+//! strict. A cited `*.pending` file (a scenario no test runs yet) counts as missing, so only a
+//! pending row may cite one. A pending row whose evidence all exists fails, so the implementation
+//! PR drops the marker (docs/spec-governance.md#changing-an-approved-spec).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -35,21 +41,27 @@ const STATUS_FIELD: &str = "**Status:**";
 /// The status under which evidence that does not exist yet is pending, not missing.
 const DRAFT: &str = "draft";
 
+/// Opens the Evidence cell of a row whose evidence the spec's next version still waits for.
+const PENDING_MARK: &str = "pending:";
+
+/// Ends a contract file of the spec's next version, such as `desk.scenario.pending`.
+const PENDING_SUFFIX: &str = ".pending";
+
 /// How a spec treats evidence that does not exist yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Strictness {
-    /// `**Status:** draft`: missing evidence is pending.
+    /// `**Status:** draft`, or a `pending:` row: missing evidence is pending.
     Draft,
     /// Any other status, or none: missing evidence fails.
     Strict,
 }
 
-/// What the check found: failures, and the evidence draft specs still wait for.
+/// What the check found: failures, and the evidence drafts and pending rows still wait for.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Review {
     /// Problems that fail the gate.
     pub(crate) problems: Vec<String>,
-    /// Evidence a draft spec names that does not exist yet.
+    /// Evidence a draft spec or a pending row names that does not exist yet.
     pub(crate) pending: Vec<String>,
     /// How many invariant rows were read.
     pub(crate) invariants: usize,
@@ -64,7 +76,7 @@ pub(crate) struct Review {
 pub(crate) fn check(root: &Path) -> Result<(), String> {
     let found = review(root)?;
     for line in &found.pending {
-        say(&format!("pending (draft spec): {line}"));
+        say(&format!("pending: {line}"));
     }
     if found.problems.is_empty() {
         say(&format!(
@@ -102,23 +114,33 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
                 "{shown}: missing the `{REQUIRED_INVARIANT}` row (every domain is event-sourced)"
             ));
         }
-        let strictness = if is_draft(&text) {
-            Strictness::Draft
-        } else {
-            Strictness::Strict
-        };
+        let draft = is_draft(&text);
         for (id, evidence) in rows {
             found.invariants = found.invariants.saturating_add(1);
+            let marked = evidence.starts_with(PENDING_MARK);
+            let strictness = if draft || marked {
+                Strictness::Draft
+            } else {
+                Strictness::Strict
+            };
             let names = backticked(&evidence);
             if names.is_empty() {
                 found
                     .problems
                     .push(format!("{shown}: row `{id}` names no evidence"));
             }
-            for name in names {
-                cite(&mut citations, &name, &shown);
+            let mut absent = false;
+            for name in &names {
+                cite(&mut citations, name, &shown);
                 let cited = format!("{shown}: row `{id}` cites `{name}`");
-                found.judge(&cited, occurrences(root, &declared, &name), strictness);
+                let count = occurrences(root, &declared, name);
+                absent |= count == 0;
+                found.judge(name, &cited, count, strictness);
+            }
+            if marked && !names.is_empty() && !absent {
+                found.problems.push(format!(
+                    "{shown}: row `{id}` is marked `{PENDING_MARK}` but all its evidence exists; drop the marker"
+                ));
             }
         }
     }
@@ -139,12 +161,17 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
 
 impl Review {
     /// Records one cited piece of evidence by how often it exists: never, once, or ambiguously.
-    fn judge(&mut self, cited: &str, count: usize, strictness: Strictness) {
+    fn judge(&mut self, name: &str, cited: &str, count: usize, strictness: Strictness) {
+        let why = if name.ends_with(PENDING_SUFFIX) {
+            "which waits for the next version"
+        } else if strictness == Strictness::Draft {
+            "which does not exist yet"
+        } else {
+            "which does not exist"
+        };
         match count {
-            0 if strictness == Strictness::Draft => self
-                .pending
-                .push(format!("{cited}, which does not exist yet")),
-            0 => self.problems.push(format!("{cited}, which does not exist")),
+            0 if strictness == Strictness::Draft => self.pending.push(format!("{cited}, {why}")),
+            0 => self.problems.push(format!("{cited}, {why}")),
             1 => {}
             _ => self.problems.push(format!(
                 "{cited}, which is declared {count} times; cite a name declared once"
@@ -163,10 +190,11 @@ fn cite(citations: &mut BTreeMap<String, BTreeSet<String>>, name: &str, spec: &s
     }
 }
 
-/// How many times a cited piece of evidence exists: a path once or never, a function per `fn`.
+/// How many times a cited piece of evidence exists: a path once or never (a `*.pending` file
+/// always never), a function per `fn`.
 fn occurrences(root: &Path, declared: &BTreeMap<String, usize>, name: &str) -> usize {
     if name.contains('/') {
-        usize::from(root.join(name).exists())
+        usize::from(root.join(name).exists() && !name.ends_with(PENDING_SUFFIX))
     } else {
         declared.get(name).copied().unwrap_or(0)
     }
@@ -397,6 +425,76 @@ mod tests {
         assert!(
             problems.contains("`not_written_yet`, which does not exist"),
             "{problems}"
+        );
+    }
+
+    /// An approved spec whose rows follow its `replay-matches` row.
+    fn approved(rows: &str) -> String {
+        format!(
+            "- **Status:** approved\n\n{HEADER}| `replay-matches` | r | `replay_is_exact` |\n{rows}"
+        )
+    }
+
+    /// Reviews a scratch repository holding `spec` and `contracts/demo/new.scenario.pending`.
+    fn review_spec(name: &str, spec: &str) -> super::Review {
+        let root = scratch_repo(name, "");
+        fs::write(root.join("specs/demo.md"), spec).expect("write spec");
+        fs::create_dir_all(root.join("contracts/demo")).expect("create contracts");
+        fs::write(root.join("contracts/demo/new.scenario.pending"), "").expect("write scenario");
+        let found = review(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        found.expect("readable repo")
+    }
+
+    #[test]
+    fn a_pending_row_of_an_approved_spec_waits_and_the_other_rows_stay_strict() {
+        let found = review_spec(
+            "pending-row",
+            &approved(
+                "| `desk` | d | pending: `later` and `contracts/demo/new.scenario.pending` |\n\
+                 | `old` | o | `gone` |\n",
+            ),
+        );
+        assert_eq!(
+            found.pending,
+            [
+                "specs/demo.md: row `desk` cites `later`, which does not exist yet",
+                "specs/demo.md: row `desk` cites `contracts/demo/new.scenario.pending`, which waits for the next version",
+            ]
+        );
+        assert_eq!(
+            found.problems,
+            ["specs/demo.md: row `old` cites `gone`, which does not exist"]
+        );
+    }
+
+    #[test]
+    fn only_a_pending_row_may_cite_a_pending_scenario() {
+        let found = review_spec(
+            "pending-cite",
+            &approved("| `desk` | d | `contracts/demo/new.scenario.pending` |\n"),
+        );
+        assert_eq!(
+            found.problems,
+            [
+                "specs/demo.md: row `desk` cites `contracts/demo/new.scenario.pending`, which waits for the next version"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pending_row_whose_evidence_all_exists_must_drop_the_marker() {
+        let found = review_spec(
+            "pending-done",
+            &approved("| `desk` | d | pending: property `replay_is_exact` |\n"),
+        );
+        assert!(
+            found.problems.contains(
+                &"specs/demo.md: row `desk` is marked `pending:` but all its evidence exists; drop the marker"
+                    .to_owned()
+            ),
+            "{:?}",
+            found.problems
         );
     }
 

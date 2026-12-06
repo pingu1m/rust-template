@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
-use crate::{layers, say, skill_eval, spec_evidence, tidy};
+use crate::{layers, plan_tier, say, skill_eval, spec_ears, spec_evidence, tidy};
 
 /// The migration linter; CI's `store-integration` job runs the same pinned release.
 const SQUAWK: &str = "squawk";
@@ -124,6 +124,8 @@ const GATES: &[(&str, Check)] = &[
     ("layers", Check::Internal(layers::check)),
     ("tidy", Check::Internal(tidy::check)),
     ("spec-evidence", Check::Internal(spec_evidence::check)),
+    ("spec-ears", Check::Internal(spec_ears::check)),
+    ("plan-tier", Check::Internal(plan_tier::check)),
     ("skill-eval", Check::Internal(skill_eval::check)),
 ];
 
@@ -224,22 +226,34 @@ fn replay_check(root: &Path) -> Result<(), String> {
 
 /// The scenario and corpus folders of every spec that is not a draft, relative to `root`.
 ///
+/// A draft has no corpus: stored events come with the code that writes them, and a released spec
+/// changes by `pending:` rows while it stays approved, so its histories are never skipped. The
+/// replay-check program skips `*.scenario.pending` files in a folder.
+///
 /// # Errors
 ///
-/// Returns an error when `specs/` can't be read, a spec that is not a draft has no
-/// `contracts/<spec>/` folder, or no spec has anything to check.
+/// Returns an error when `specs/` can't be read, a draft has a corpus, a spec that is not a draft
+/// has no `contracts/<spec>/` folder, or no spec has anything to check.
 pub(crate) fn replay_check_paths(root: &Path) -> Result<Vec<String>, String> {
     let mut paths = Vec::new();
     for spec in spec_evidence::spec_files(&root.join("specs"))? {
         let text =
             fs::read_to_string(&spec).map_err(|e| format!("read {}: {e}", spec.display()))?;
-        if spec_evidence::is_draft(&text) {
-            continue;
-        }
         let name = spec
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or_default();
+        let corpus = format!("contracts/events/{name}");
+        if spec_evidence::is_draft(&text) {
+            if root.join(&corpus).is_dir() {
+                return Err(format!(
+                    "specs/{name}.md is a draft but `{corpus}/` holds a corpus; keep a released \
+                     spec approved and mark its new rows `pending:` \
+                     (docs/spec-governance.md#changing-an-approved-spec)"
+                ));
+            }
+            continue;
+        }
         let scenarios = format!("contracts/{name}");
         if !root.join(&scenarios).is_dir() {
             return Err(format!(
@@ -247,7 +261,6 @@ pub(crate) fn replay_check_paths(root: &Path) -> Result<Vec<String>, String> {
             ));
         }
         paths.push(scenarios);
-        let corpus = format!("contracts/events/{name}");
         let mut versions: Vec<String> = fs::read_dir(root.join(&corpus))
             .into_iter()
             .flatten()
@@ -392,6 +405,25 @@ mod tests {
         );
         let problem = missing.expect_err("an approved spec needs scenarios");
         assert!(problem.contains("`contracts/lost/`"), "{problem}");
+    }
+
+    #[test]
+    fn a_draft_spec_with_an_event_corpus_fails_replay_check() {
+        let root = empty_repo("replay-draft-corpus");
+        for dir in ["specs", "contracts/kept", "contracts/events/planned/v1"] {
+            fs::create_dir_all(root.join(dir)).expect("create folder");
+        }
+        fs::write(root.join("specs/kept.md"), "- **Status:** approved\n").expect("write spec");
+        fs::write(root.join("specs/planned.md"), "- **Status:** draft\n").expect("write spec");
+        let found = replay_check_paths(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problem = found.expect_err("a draft has no corpus");
+        assert!(
+            problem.starts_with(
+                "specs/planned.md is a draft but `contracts/events/planned/` holds a corpus"
+            ),
+            "{problem}"
+        );
     }
 
     #[test]

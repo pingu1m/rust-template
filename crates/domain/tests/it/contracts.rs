@@ -3,6 +3,10 @@
 //! Agents may read the scenarios but must not change them; CI and CODEOWNERS route any change
 //! there to a human. A failing scenario means the code changed behavior, not that the scenario is
 //! wrong.
+//!
+//! A `*.scenario.pending` file is a scenario of the spec's next version, merged by a spec PR before
+//! its implementation (docs/spec-governance.md#changing-an-approved-spec). It must not hold yet:
+//! once the core satisfies it, the implementation PR renames it to `.scenario`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,16 +40,27 @@ pub(crate) struct ScenarioLine<'text> {
     pub(crate) expected: &'text str,
 }
 
-/// Every `contracts/ledger/*.scenario` file, sorted.
-pub(crate) fn scenario_files() -> Vec<PathBuf> {
-    let mut scenarios: Vec<PathBuf> = fs::read_dir(contracts_dir())
+/// Every `contracts/ledger/*<suffix>` file, sorted.
+fn files_ending_with(suffix: &str) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(contracts_dir())
         .expect("contracts/ledger exists")
         .map(|entry| entry.expect("directory entry is readable").path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "scenario"))
+        .filter(|path| path.to_string_lossy().ends_with(suffix))
         .collect();
-    scenarios.sort();
+    files.sort();
+    files
+}
+
+/// Every `contracts/ledger/*.scenario` file, sorted.
+pub(crate) fn scenario_files() -> Vec<PathBuf> {
+    let scenarios = files_ending_with(".scenario");
     assert!(!scenarios.is_empty(), "at least one scenario must exist");
     scenarios
+}
+
+/// Every `contracts/ledger/*.scenario.pending` file: the spec's next version, not yet true.
+fn pending_scenario_files() -> Vec<PathBuf> {
+    files_ending_with(".scenario.pending")
 }
 
 /// The command lines of a scenario, skipping blanks and `#` comments.
@@ -65,29 +80,50 @@ pub(crate) fn scenario_lines(text: &str) -> Vec<ScenarioLine<'_>> {
         .collect()
 }
 
-fn check_scenario(path: &Path) {
-    let text = fs::read_to_string(path).expect("scenario file is readable");
+/// Where the core first disagrees with a scenario, or `None` when it holds throughout.
+fn scenario_problem(text: &str) -> Option<String> {
     let mut account = Account::default();
-    for line in scenario_lines(&text) {
+    for line in scenario_lines(text) {
         let result = decide(&account, parse_command(line.command));
-        assert_eq!(
-            describe(&result),
-            line.expected,
-            "{}:{}: `{} => {}`",
-            path.display(),
-            line.number,
-            line.command,
-            line.expected
-        );
+        let outcome = describe(&result);
+        if outcome != line.expected {
+            return Some(format!(
+                "line {}: `{}` gave `{outcome}`, expected `{}`",
+                line.number, line.command, line.expected
+            ));
+        }
         for event in result.iter().flatten() {
             account = evolve(account, event).expect("decide only emits replayable events");
         }
     }
+    None
 }
 
 #[test]
 fn every_scenario_holds() {
-    for scenario in &scenario_files() {
-        check_scenario(scenario);
+    for path in &scenario_files() {
+        let text = fs::read_to_string(path).expect("scenario file is readable");
+        assert_eq!(scenario_problem(&text), None, "{}", path.display());
     }
+}
+
+#[test]
+fn no_pending_scenario_holds_yet() {
+    let holding: Vec<PathBuf> = pending_scenario_files()
+        .into_iter()
+        .filter(|path| scenario_problem(&fs::read_to_string(path).expect("readable")).is_none())
+        .collect();
+    assert!(
+        holding.is_empty(),
+        "the core satisfies these; rename each to `.scenario`: {holding:?}"
+    );
+}
+
+#[test]
+fn a_scenario_the_core_breaks_is_reported_at_its_line() {
+    assert_eq!(
+        scenario_problem("1 open => opened\n2 open => opened\n").as_deref(),
+        Some("line 2: `2 open` gave `error already-open`, expected `opened`")
+    );
+    assert_eq!(scenario_problem("1 open => opened\n"), None);
 }

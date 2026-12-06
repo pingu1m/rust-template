@@ -1,7 +1,7 @@
 # Spec governance
 
-**Status:** spec packages, contract scenarios, the owner-approval rule, the `spec-evidence` gate,
-the change-request form, the spec and ADR templates and the `plans/` convention are in the
+**Status:** spec packages, contract scenarios, the owner-approval rule, the `spec-evidence` and
+`spec-ears` gates, the change-request form, the spec and ADR templates and the `plans/` convention are in the
 template. The spec-adequacy checks below are to **build** as the project grows.
 
 ## Why the spec is the thing humans own
@@ -64,9 +64,13 @@ does not change meaning" needs no RFC; official):
 | new behavior | **yes, a separate spec PR merged first** | yes | spec owner (CODEOWNERS) |
 
 A spec PR changes `specs/` and `contracts/` only; the implementation lands in later PRs against the
-merged spec. The spec PR sets the spec's `**Status:** draft`, so the tests it names that don't
-exist yet are pending rather than failing ([below](#the-spec-package)), and the implementation PR
-sets it to `approved` once that evidence exists. Plans follow [plans/README.md](../plans/README.md). Design decisions that change
+merged spec. For a new spec, the spec PR sets `**Status:** draft`, so the tests it names that
+don't exist yet are pending rather than failing ([below](#the-spec-package)), and the
+implementation PR sets it to `approved` once that evidence exists. A spec that is already
+`approved` stays approved: the spec PR marks only the new version's rows and scenarios pending
+([changing an approved spec](#changing-an-approved-spec)). Plans follow [plans/README.md](../plans/README.md).
+Specs are tier-independent: they state meaning, never implementation steps. Tier-specific detail
+belongs in the plan. Design decisions that change
 structure, a dependency, an interface or a gate become ADRs (`docs/adr/0000-template.md`; the
 triggers are in `AGENTS.md`). ADRs are cheap but nearly evidence-free on outcomes: about 63% of
 5,800 open-source ADRs were created already "accepted", and links to quality were small (study).
@@ -90,8 +94,8 @@ exist, or if the `replay-matches` invariant is missing.
 
 | `**Status:**` | Evidence that doesn't exist yet | Everything else |
 |---|---|---|
-| `draft` | reported as `pending (draft spec): ...`; the gate passes | strict: each row names evidence, `replay-matches` exists, names are unambiguous |
-| `approved`, anything else, or none | fails the gate | strict |
+| `draft` | reported as `pending: ...`; the gate passes | strict: each row names evidence, `replay-matches` exists, names are unambiguous; no event corpus yet |
+| `approved`, anything else, or none | fails the gate, except in a row marked `pending:` ([below](#changing-an-approved-spec)) | strict |
 
 So the lifecycle is: the spec PR merges the spec as `draft` (green, with its pending list in the
 gate log); the implementation PR writes the tests and sets `approved`, which makes the check
@@ -102,6 +106,48 @@ another domain's tests. The gate's `replay-check` reads the scenarios (`contract
 corpus (`contracts/events/<spec>/`) of every spec that is not a draft, so a draft's scenarios wait
 for the code that can run them.
 
+A draft has no event corpus (`contracts/events/<domain>/`): stored events come with the code that
+writes them, in the implementation PR. replay-check fails a draft that has one, because a draft's
+histories are not replayed, and setting a released spec back to draft would silently stop checking
+them.
+
+### Changing an approved spec
+
+After release the spec stays `approved`, so replay-check and the contract tests keep running every
+existing scenario and corpus folder through the PR. The spec PR (`specs/` and `contracts/` only)
+writes the new version:
+
+- **New rows:** start the Evidence cell with `pending:`. Only that row's missing evidence is
+  pending; every unmarked row stays strict. A pending row whose evidence all exists fails the gate,
+  so the implementation PR drops the marker.
+
+  ```markdown
+  | `R5` | WHEN a deposit exceeds 10000 THE SYSTEM SHALL ask for confirmation | pending: test `a_large_deposit_asks_first` |
+  ```
+
+- **A changed row:** keep the approved row as it is and add the new wording as a new pending row
+  with its own id; the implementation PR deletes the old row and drops the marker. The approved row
+  stays enforced until then.
+- **New scenarios:** name them `contracts/<domain>/<name>.scenario.pending` and cite them by that
+  path from a pending row; a `.pending` path counts as missing evidence, so an unmarked row can't
+  lean on it. Neither replay-check nor the contract test runs them as contracts, and the contract
+  test (`no_pending_scenario_holds_yet`) fails once the core satisfies one, so the implementation
+  PR renames it to `.scenario` (and its citation). Never rename an existing scenario to `.pending`:
+  it holds, so the same test fails.
+- **A new event version's corpus folder** (`contracts/events/<domain>/v2/`) lands in the
+  implementation PR, with the upcaster that reads it ([persistence.md](persistence.md)).
+
+The implementation PR writes the evidence, drops every `pending:` marker, renames the pending
+scenarios and their citations, and adds the corpus folder; the gate is then strict on the whole
+spec again.
+
+`cargo xtask spec-ears` fails if a requirement row is not one EARS sentence (`WHEN <trigger> THE
+SYSTEM SHALL <response>`, or the WHILE, IF … THEN and WHERE forms) with exactly one SHALL, or if it
+uses a weak word (ISO/IEC/IEEE 29148 terms to avoid). Split a requirement with two SHALL clauses
+into two rows. A `pending:` row is checked like any other. It also fails an approved spec that
+still has a `[NEEDS CLARIFICATION` marker, and any spec with more than three; a marker inside an
+HTML comment, like the template's instruction, doesn't count.
+
 Keep specs small. Write invariants only for rules that would actually hurt if broken; a handful per
 domain is right, dozens is a burden.
 
@@ -109,7 +155,7 @@ A new domain starts from `specs/_template.md`: requirement ids with EARS lines, 
 interfaces, non-functional rows (each with a number and a check), and a Changes section that lists
 ADDED, MODIFIED and REMOVED requirement ids per version (OpenSpec's delta model; official). Copy the
 formats, not the toolkits (Spec Kit, Kiro, OpenSpec): none publishes outcome evidence.
-`cargo xtask spec-evidence` skips files whose names start with `_`.
+`cargo xtask spec-evidence` and `cargo xtask spec-ears` skip files whose names start with `_`.
 
 ## Copying another repository's contracts
 

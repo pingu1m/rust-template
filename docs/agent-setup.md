@@ -1,7 +1,8 @@
 # Agent setup
 
-**Status:** `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` (permissions and hooks) and the
-`decider-core` skill are in the template. The skills, MCP servers and parallel-agent setup below are
+**Status:** `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` (permissions and hooks), the
+`decider-core`, `incident-rca`, `spec-interview`, `spec-review` and `write-plan` skills and the
+tier implementer subagents are in the template. The skills, MCP servers and parallel-agent setup below are
 installed per machine.
 
 ## Instructions
@@ -34,6 +35,16 @@ Policy:
 The repository fits this: `.claude/skills/` holds one in-house skill, `decider-core`, for the long,
 occasional job of adding business logic in the template's shape; it is versioned with the code,
 `AGENTS.md` names it, and it has a small eval (below). Keep must-apply rules out of it.
+
+The other skills are named in `AGENTS.md` with their triggers too. `incident-rca` ("investigating
+an alert or incident") has no eval yet, because there are no incidents to replay.
+`spec-interview` ("turn an issue into a draft spec", adapted from an MIT skill with its upstream
+commit recorded in the file) asks at most five questions on the issue and ends in a
+`Status: draft` spec PR; `spec-review` ("review a spec PR") posts at most 10 correctness findings
+as one comment, never a failing check; `write-plan` ("write the plan for this issue") writes
+`plans/<issue>-<slug>.md` for the implementing tier. None of these has an eval yet; treat their
+output as a draft. `.claude/agents/implement-cheap.md` (Haiku) and `implement-mid.md` (Sonnet)
+implement a plan of their tier ([agent-cost.md](agent-cost.md#model-routing-default)).
 
 ### Evaluating the skill
 

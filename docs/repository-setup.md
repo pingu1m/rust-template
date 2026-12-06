@@ -122,7 +122,10 @@ words that aren't the name (`account`, `deposit`) change when you replace the do
 `specs/_template.md` with `**Status:** draft`, and your scenarios in `contracts/<domain>/`. A
 draft's evidence that doesn't exist yet is reported as pending, so this PR is green before the
 implementation exists ([spec-governance.md](spec-governance.md#the-spec-package)); the gate's
-replay-check and the example's contract tests skip a draft's scenarios. Keep the renamed example
+replay-check and the example's contract tests skip a draft's scenarios. The event corpus
+(`contracts/events/<domain>/`) waits for step 3, with the code that writes it: replay-check fails a
+draft spec that has one. A later change to an approved spec keeps it approved
+([changing an approved spec](spec-governance.md#changing-an-approved-spec)). Keep the renamed example
 spec and its scenarios until step 3: the example's tests check against them. No two specs may
 cite the same test, so the new spec names its own. If your domain keeps the renamed name, write
 the new spec over the example one in step 3 instead, and use step 2 for a second domain only.

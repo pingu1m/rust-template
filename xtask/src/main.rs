@@ -6,7 +6,7 @@
 //!   `target/evidence/evidence.json`, the machine-readable record a merge bot checks.
 //! - `cargo xtask evidence-bundle name=result ...` merges every required CI job's result with the
 //!   gate evidence into `target/evidence/bundle.json`.
-//! - `cargo xtask layers` and `cargo xtask tidy` run the two structural checks on their own.
+//! - `cargo xtask layers`, `tidy`, `spec-evidence`, `spec-ears` and `plan-tier` run one check.
 //! - `cargo xtask skill-eval [WORKSPACE]` grades a workspace against the `decider-core` skill eval.
 
 mod agent_settings;
@@ -17,8 +17,10 @@ mod evidence;
 mod gates;
 mod hidden_chars;
 mod layers;
+mod plan_tier;
 mod rename;
 mod skill_eval;
+mod spec_ears;
 mod spec_evidence;
 mod template_copies;
 mod tidy;
@@ -45,6 +47,11 @@ commands:
   skill-eval [WORKSPACE]
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
   spec-evidence  check every row of a spec's evidence table names evidence that exists
+                 (missing evidence of a draft spec or a `pending:` row is pending)
+  spec-ears      check every requirement row (R<n>) in specs/ is one EARS sentence with one
+                 SHALL and no weak word; at most three open questions, none once approved
+  plan-tier      check every `Tier: cheap` plan has Allowed files, Stop conditions and a
+                 Done when line in each step
   rename NAME    rename the example domain (ledger) to NAME everywhere; see
                  docs/repository-setup.md
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
@@ -99,6 +106,8 @@ fn run(command: &str, rest: &[String], root: &Path) -> Option<Result<(), String>
         "layers" => layers::check(root),
         "tidy" => tidy::check(root),
         "spec-evidence" => spec_evidence::check(root),
+        "spec-ears" => spec_ears::check(root),
+        "plan-tier" => plan_tier::check(root),
         _ => return None,
     };
     Some(outcome)
@@ -186,6 +195,8 @@ mod tests {
         let layers = run("layers", &[], &root);
         let tidy = run("tidy", &[], &root);
         let spec_evidence = run("spec-evidence", &[], &root);
+        let spec_ears = run("spec-ears", &[], &root);
+        let plan_tier = run("plan-tier", &[], &root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         let error = |outcome: Option<Result<(), String>>| {
             outcome
@@ -195,6 +206,8 @@ mod tests {
         assert!(error(layers).starts_with("read layers.toml:"));
         assert!(error(tidy).starts_with("read "));
         assert!(error(spec_evidence).starts_with("read "));
+        assert!(error(spec_ears).starts_with("read "));
+        assert!(error(plan_tier).starts_with("read "));
     }
 
     #[test]
