@@ -151,15 +151,17 @@ fn is_ears(words: &[&str]) -> bool {
     else {
         return false;
     };
-    let names_system = |the: usize| {
-        words[the].eq_ignore_ascii_case("THE")
-            && words[the + 1..shall].iter().all(|word| {
-                word.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            })
-            && clauses(&words[..the], 0)
+    let (before, response) = words.split_at(shall);
+    let names_system = |name_start: usize| {
+        let (head, name) = before.split_at(name_start);
+        head.split_last().is_some_and(|(the, clause_words)| {
+            the.eq_ignore_ascii_case("THE") && clauses(clause_words, 0)
+        }) && name.iter().all(|word| {
+            word.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
     };
-    shall + 1 < words.len() && (0..shall.saturating_sub(1)).any(names_system)
+    response.len() > 1 && (1..before.len()).any(names_system)
 }
 
 /// Whether `words` are EARS clauses in order, from `stage` of [`OPENERS`] on: each an opener and a
@@ -305,6 +307,7 @@ mod tests {
             "WHILE open, WHEN close arrives THE SYSTEM SHALL close it",
             "WHILE open, IF N is 0 THEN THE SYSTEM SHALL reject it",
             "WHEN a command arrives THE EVENT_STORE SHALL NOT record a rejection",
+            "THE READ-MODEL SHALL list each account",
             "when asked the system shall answer",
         ] {
             assert_eq!(requirement_problems(text), Vec::<String>::new(), "{text}");
@@ -320,6 +323,7 @@ mod tests {
             "WHEN asked SHALL answer",
             "WHERE a store exists, WHILE open THE SYSTEM SHALL use it",
             "WHEN a, b THE SYSTEM SHALL answer",
+            "WHEN a,b THE SYSTEM SHALL answer",
             "WHEN , THE SYSTEM SHALL answer",
             "WHILE open, THEN THE SYSTEM SHALL answer",
             "WHEN asked THE SYSTEM'S STORE SHALL answer",
