@@ -93,6 +93,18 @@ fn a_scenario_with_comments_passes_and_a_malformed_one_fails() {
 }
 
 #[test]
+fn a_folder_s_pending_scenario_is_not_replayed() {
+    let dir = scratch("pending");
+    fs::write(dir.join("basic.scenario"), "1 open => opened\n").expect("write");
+    fs::write(dir.join("next.scenario.pending"), "1 open\n").expect("write");
+    let output = replay_check(&[&dir]);
+    let text = stdout(&output);
+    fs::remove_dir_all(&dir).expect("remove scratch folder");
+    assert!(output.status.success(), "{text}");
+    assert_eq!(text.lines().count(), 1, "only basic.scenario: {text}");
+}
+
+#[test]
 fn no_paths_is_a_usage_error() {
     let output = replay_check(&[]);
     assert_eq!(output.status.code(), Some(USAGE_ERROR));

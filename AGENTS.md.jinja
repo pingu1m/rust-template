@@ -13,7 +13,8 @@ in the same PR.
 ```bash
 cargo xtask ci          # every gate CI runs; must pass before you say "done" (--keep-going: all)
 cargo xtask evidence    # the same gates, plus target/evidence/evidence.json
-cargo xtask --help      # the single checks: layers, tidy, spec-evidence, skill-eval
+cargo xtask --help      # the single checks: layers, tidy, spec-evidence, spec-ears, plan-tier,
+                        # skill-eval
 ```
 
 Run the full gate once per feature or milestone, not after every edit.
@@ -33,9 +34,10 @@ or contradict `specs/`, ask at most five targeted questions in the issue, label 
 | bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; a failing test first | machine evidence |
 | new behavior | **yes, a separate spec PR merged first** | yes | spec owner (CODEOWNERS) |
 
-A spec PR changes `specs/` and `contracts/` only, with the spec at `**Status:** draft` (evidence not
-written yet is pending, not failing); the implementation PR adds the evidence and sets `approved`.
-Never edit a spec and the core in the same PR.
+A spec PR changes `specs/` and `contracts/` only. A new spec is at `**Status:** draft` (evidence
+not written yet is pending, not failing) and the implementation PR sets `approved`; an approved spec
+stays approved and marks its new rows `pending:` and new scenarios `.scenario.pending`
+(docs/spec-governance.md#changing-an-approved-spec). Never edit a spec and the core in the same PR.
 Propose an ADR (`docs/adr/0000-template.md`, status `proposed`) when a change alters structure
 (layers, crates, the core/shell split), a non-functional choice (security, availability, a
 performance budget), a dependency or toolchain, an interface (a published API, event schema or
@@ -91,8 +93,14 @@ Every PR says which one it is (the PR template asks):
 - Purity: `domain` is `no_std` (no files, network, clocks, env or threads), and denies raw integer
   arithmetic and slice indexing. Use checked operations and the newtypes.
 - Spec evidence: every invariant row in `specs/*.md` names a test, Kani harness or contract that
-  exists (pending only while the spec is `draft`), declared once and cited by one spec; every spec
-  has `replay-matches` (`cargo xtask spec-evidence`).
+  exists (pending only while the spec is `draft` or the row is `pending:`), declared once and cited
+  by one spec; every spec has `replay-matches` (`cargo xtask spec-evidence`). A draft has no event
+  corpus (replay-check).
+- Spec EARS (`cargo xtask spec-ears`): every `R<n>` row in `specs/*.md` is one EARS sentence with
+  exactly one SHALL and no weak word; a spec has at most three `[NEEDS CLARIFICATION` markers, and
+  none once approved.
+- Plan tier (`cargo xtask plan-tier`): a `Tier: cheap` plan has Allowed files, Stop conditions and
+  a Done when line per step.
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
   code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width
@@ -106,6 +114,8 @@ Every PR says which one it is (the PR template asks):
 
 The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
 Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-core/`) first.
+Turning an issue into a draft spec, reviewing a spec PR, or writing a plan? Load `spec-interview`,
+`spec-review` or `write-plan`.
 
 - Every domain is event-sourced: state is a fold of events (required; this template is not for CRUD).
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
@@ -125,6 +135,8 @@ Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-co
 - One task per session and a fresh session per PR; never carry a session across PRs.
 - For a multi-step task, write `plans/<issue>-<slug>.md` first ([plans/README.md](plans/README.md));
   update its Progress section before a compaction or handoff; at the end, check the diff against it.
+- Write the plan for the tier that will implement it (`plans/README.md`). Don't over-specify for a
+  frontier implementer; don't under-specify for a cheap one.
 - Explore in a subagent that returns a short summary (at most about 2,000 tokens).
 - Keep MCP servers few; prefer CLI tools with trimmed output.
 - Don't edit `AGENTS.md`, `CLAUDE.md` or `.claude/` mid-session: it breaks the prompt cache, which

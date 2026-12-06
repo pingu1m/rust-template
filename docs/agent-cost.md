@@ -53,11 +53,26 @@ The headline metric is **cost per merged PR, including failed and abandoned atte
 
 ## Model routing default
 
-Plan with the strongest model (Opus 5.5, or Claude Code's `opusplan`), implement with Sonnet 5.5,
-explore read-only in a subagent on Haiku 4.5. Escalate to Opus only after a failed attempt. Changes
-to `specs/`, `contracts/`, `crates/domain/src/proofs.rs`, `verification/`, type and API design and
-`unsafe` review start on the strongest model; a cheaper model can fill in function bodies under the
-compiler and tests. The plan file is the handoff: in one study the saving came from the cheap
+Research sp-02 (Dec 2026). The tier table is a synthesis of adjacent evidence, not a measured
+result: nobody has tested the same task with frontier and exact plans across implementer sizes.
+
+| Work | Tier | Plan |
+|---|---|---|
+| `specs/`, `contracts/`, `verification/`, `crates/domain/src/proofs.rs`, type and API design, `unsafe` review, new behavior | frontier | frontier plan |
+| Same contract, more than one crate | mid (Sonnet 5.5 / GPT-6.2 Sol) | mid plan |
+| Equivalence refactor, codemod, single-file fix with a failing test, docs | cheap (Haiku 5.5 / GPT-6 Luna / DeepSeek V4.1 Flash) | cheap plan written by a frontier or mid model |
+| Read-only exploration | cheap subagent | none |
+
+The plan shapes are in [plans/README.md](../plans/README.md#tier); the implementer subagents are
+`.claude/agents/implement-cheap.md` and `.claude/agents/implement-mid.md`. The compiler and tests
+check what a cheaper model writes inside a function body.
+
+Escalate one tier after 2 consecutive red gate runs, reusing the plan file as the handoff. Keep
+cheap-tier context under 100k tokens (Haiku 5.5's price rises 5× above it). Recalibrate the tier
+table after the first 200 merged PRs per tier, using cost per merged PR including review minutes
+and reverts.
+
+The plan file is the handoff: in one study the saving came from the cheap
 handoff, not the router (study; Aider's architect/editor split reports a gain too, vendor ⚠).
 Re-run a small evaluation on your own repository when models change; public leaderboards say
 little about your code.

@@ -105,6 +105,8 @@ cargo xtask tidy        # file size, lint-exception reasons, to-do markers, cons
                         # history and commented-out comments, required lines, doc and
                         # plan paths, invisible characters, AGENTS.md length
 cargo xtask spec-evidence   # every invariant in specs/ names evidence that exists
+cargo xtask spec-ears   # every requirement row in specs/ is one EARS sentence
+cargo xtask plan-tier   # every cheap-tier plan has allowed files, stop conditions, done-when lines
 cargo xtask skill-eval  # decider-core eval: check the cases, grade this repository
 cargo xtask rename NAME # rename the example domain everywhere (a new project's first PR)
 cargo kani -p domain    # prove the core's obligations
