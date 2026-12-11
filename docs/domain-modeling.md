@@ -91,7 +91,8 @@ Don't turn every failure into a `Result` "just because": only what the domain ne
 ## 4. Dependencies and effects: the sandwich
 
 Every use case is **gather → decide (pure) → act**: load events (and any facts such as time or
-rates), call `decide`, append the result and perform any returned effects. `crates/app::handle` is
+rates), call `decide`, append the result and perform any returned effects. `handle` in
+`crates/app/src/lib.rs` is
 the example. When a decision seems to need more data midway, try in this order (Seemann):
 
 1. return the decision as a value and let the shell act on it;
