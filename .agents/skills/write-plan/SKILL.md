@@ -30,7 +30,7 @@ Tier reason: <one line: why this tier can do it>
 
 What each tier's plan must hold is in `plans/README.md` (Tier). For `cheap`, copy
 `plans/_template-cheap.md`; the `plan-tier` gate fails a cheap plan without Facts, Allowed files,
-Forbidden and Stop conditions, or with a step that lacks a Test first line or a Done when line
+Forbidden, Stop conditions and Completion report, or with a step that lacks a Test first line or a Done when line
 that runs `cargo clippy`, `cargo check` or the gate.
 
 Re-tier when cheap doesn't fit, even if cheap was asked for: new behavior and the replacement of

@@ -100,7 +100,7 @@ Every PR says which one it is (the PR template asks):
   exactly one SHALL and no weak word; a spec has at most three `[NEEDS CLARIFICATION` markers, and
   none once approved.
 - Plan tier (`cargo xtask plan-tier`): a `Tier: cheap` plan has Facts, Allowed files, Forbidden,
-  Stop conditions, and per step a Test first line and a Done when line with a type check.
+  Stop conditions, a Completion report, and per step a Test first and a type-checked Done when.
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
   code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width
