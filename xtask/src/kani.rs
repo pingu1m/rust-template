@@ -288,7 +288,13 @@ VERIFICATION:- SUCCESSFUL
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("repo root");
-        let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
+        let ci = root.join(".github/workflows/ci.yml");
+        // A prototype project has no CI: `cargo xtask kani` is the only way its proofs run.
+        if crate::template_copies::is_prototype(root) {
+            assert!(!ci.exists(), "a prototype project has no CI");
+            return;
+        }
+        let workflow = fs::read_to_string(ci).expect("ci.yml");
         let job = workflow.split("\n  kani:\n").nth(1).expect("a kani job");
         let args = job.split("args: >-").nth(1).expect("the action's args");
         let args: Vec<&str> = args
