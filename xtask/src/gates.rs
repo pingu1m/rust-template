@@ -138,19 +138,79 @@ const GATES: &[(&str, Check)] = &[
     ("skill-eval", Check::Internal(skill_eval::check)),
 ];
 
+/// A tool a gate needs beyond the toolchain: the gate, the program and arguments that print the
+/// tool's version, and how to install it (README, Tools).
+type Tool = (&'static str, &'static str, &'static [&'static str], &'static str);
+
+/// The tools the gates need beyond rustup's components; `ci` and `fast` check them before the
+/// first build, so a missing tool fails in seconds, not at the end of a long run.
+const TOOLS: &[Tool] = &[
+    (
+        "test",
+        "cargo",
+        &["nextest", "--version"],
+        "cargo install --locked cargo-nextest",
+    ),
+    (
+        "deny",
+        "cargo",
+        &["deny", "--version"],
+        "cargo install --locked cargo-deny",
+    ),
+    (
+        "machete",
+        "cargo-machete",
+        &["--version"],
+        "cargo install --locked cargo-machete",
+    ),
+    (
+        "shear",
+        "cargo",
+        &["shear", "--version"],
+        "cargo install --locked cargo-shear@1.14.1",
+    ),
+    (
+        "typos",
+        "typos",
+        &["--version"],
+        "cargo install --locked typos-cli",
+    ),
+];
+
 /// The gates `cargo xtask fast` runs: the Stop hook and the pre-push git hook call it, so a change
 /// gets clippy, the tests and the dependency check in seconds; `ci` runs them again with the rest.
 const FAST: &[&str] = &["clippy", "test", "shear"];
 
 /// Runs the gates and returns the result of every gate that ran.
 pub(crate) fn run_all(root: &Path, mode: Mode) -> Vec<GateResult> {
-    run_gates(root, GATES.iter(), mode)
+    run_gates(root, GATES.iter(), mode, TOOLS)
 }
 
 /// Runs the [`FAST`] gates, stopping at the first failure.
 pub(crate) fn run_fast(root: &Path) -> Vec<GateResult> {
     let fast = GATES.iter().filter(|(name, _)| FAST.contains(name));
-    run_gates(root, fast, Mode::StopAtFirstFailure)
+    run_gates(root, fast, Mode::StopAtFirstFailure, TOOLS)
+}
+
+/// The tools in `tools` that the named gates need and that don't run, each with its install line.
+fn missing_tools(gates: &[&str], tools: &[Tool]) -> Vec<String> {
+    tools
+        .iter()
+        .filter(|(gate, ..)| gates.contains(gate))
+        .filter(|(_, program, args, _)| {
+            !Command::new(program)
+                .args(*args)
+                .output()
+                .is_ok_and(|output| output.status.success())
+        })
+        .map(|(gate, program, args, install)| {
+            let shown = match args.first() {
+                Some(subcommand) if *program == "cargo" => format!("cargo {subcommand}"),
+                _ => (*program).to_owned(),
+            };
+            format!("{shown} (gate `{gate}`): {install}")
+        })
+        .collect()
 }
 
 /// The commands a gate starts, as a hook would spell them: `cargo <subcommand>` or the program.
@@ -169,12 +229,33 @@ pub(crate) fn gate_commands() -> Vec<String> {
         .collect()
 }
 
+/// Runs `gates` in order. Before a fail-fast run in a Cargo workspace, every tool the gates need
+/// is checked first and each missing one named, so the run stops before the first build instead
+/// of after the slow gates. `evidence` records every gate, so it runs them all regardless.
 fn run_gates<'a>(
     root: &Path,
     gates: impl Iterator<Item = &'a (&'static str, Check)>,
     mode: Mode,
+    tools: &[Tool],
 ) -> Vec<GateResult> {
+    let gates: Vec<&(&'static str, Check)> = gates.collect();
     let mut results = Vec::new();
+    if mode == Mode::StopAtFirstFailure && root.join("Cargo.toml").is_file() {
+        let names: Vec<&str> = gates.iter().map(|(name, _)| *name).collect();
+        let missing = missing_tools(&names, tools);
+        if !missing.is_empty() {
+            say(&format!(
+                "!! preflight failed: missing tools, install each and rerun:\n   {}",
+                missing.join("\n   ")
+            ));
+            results.push(GateResult {
+                name: "preflight",
+                passed: false,
+                seconds: 0.0,
+            });
+            return results;
+        }
+    }
     for (name, check) in gates {
         say(&format!("== {name}"));
         let started = Instant::now();
@@ -360,8 +441,8 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        Check, FAST, GATES, GateResult, Mode, gate_commands, replay_check, replay_check_paths,
-        run_all, run_fast, run_one, verdict,
+        Check, FAST, GATES, GateResult, Mode, TOOLS, gate_commands, missing_tools, replay_check,
+        replay_check_paths, run_all, run_fast, run_gates, run_one, verdict,
     };
 
     /// An empty folder outside any Cargo workspace, where every gate fails fast.
@@ -399,6 +480,34 @@ mod tests {
             Err("failed gates: clippy, tidy".to_owned())
         );
         assert_eq!(verdict(&[passed("fmt")]), Ok(()));
+    }
+
+    #[test]
+    fn a_missing_tool_is_named_before_any_gate_runs() {
+        let root = empty_repo("preflight");
+        fs::write(root.join("Cargo.toml"), "").expect("write a manifest");
+        let tools = [
+            ("fmt", "xtask-no-such-tool", &[][..], "install it"),
+            ("clippy", "cargo", &["--version"][..], "comes with rustup"),
+        ];
+        let results = run_gates(&root, GATES.iter(), Mode::StopAtFirstFailure, &tools);
+        let everything = run_gates(&root, GATES.iter().take(1), Mode::RunEverything, &tools);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let names: Vec<(&str, bool)> = results.iter().map(|r| (r.name, r.passed)).collect();
+        assert_eq!(names, [("preflight", false)]);
+        assert_eq!(everything.first().map(|r| r.name), Some("fmt"));
+        assert_eq!(
+            missing_tools(&["fmt", "clippy"], &tools),
+            ["xtask-no-such-tool (gate `fmt`): install it"]
+        );
+        assert!(missing_tools(&["clippy"], &tools).is_empty());
+    }
+
+    #[test]
+    fn every_tool_belongs_to_a_gate() {
+        for (gate, ..) in TOOLS {
+            assert!(GATES.iter().any(|(name, _)| name == gate), "{gate}");
+        }
     }
 
     #[test]
