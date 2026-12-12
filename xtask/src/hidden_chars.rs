@@ -64,8 +64,11 @@ fn check_with(root: &Path, exempt: &[&str]) -> Vec<String> {
         .filter(|path| NEVER_EXEMPT.iter().any(|never| path.starts_with(never)))
         .map(|path| format!("{path}: agent instructions and intent can't be exempt test data"))
         .collect();
+    // A list that names agent config exempts nothing; decided once, before the scan adds
+    // problems, so the outcome does not depend on the order the files are listed in.
+    let exemptions_valid = problems.is_empty();
     for shown in repository_files(root) {
-        let exempted = exempt.contains(&shown.as_str()) && problems.is_empty();
+        let exempted = exemptions_valid && exempt.contains(&shown.as_str());
         if !exempted && let Ok(text) = fs::read_to_string(root.join(&shown)) {
             problems.extend(hidden_characters(&shown, &text));
         }
