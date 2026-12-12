@@ -22,7 +22,7 @@ The `kani` and `mutants` CI jobs, locally with CI's flags (without `--run-ignore
 database the store-pg mutants all count as missed):
 
 ```bash
-cargo kani -p domain -Z function-contracts -Z stubbing -Z unstable-options --jobs --output-format terse --harness-timeout 5m
+cargo xtask kani      # CI's flags, a budget that kills cbmc too, and covers checked
 git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgres://<migrated database> \
   cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
 ```

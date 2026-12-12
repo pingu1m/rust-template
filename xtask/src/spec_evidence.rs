@@ -21,6 +21,10 @@
 //! unambiguous). Any other status, or none, is checked strictly, so a spec can't be approved with
 //! evidence that doesn't exist.
 //!
+//! A Kani harness parked with `#[cfg_attr(kani_slow, kani::proof)]` is not evidence: no job runs
+//! it (docs/deeper-verification.md#slow-kani-harnesses), so a row that cites one fails, even with
+//! other evidence beside it. The rule it was meant to prove needs a test, property or contract.
+//!
 //! A spec PR that changes an approved spec keeps it approved and starts each new row's Evidence
 //! cell with `pending:`: only that row's missing evidence is pending, and every other row stays
 //! strict. A cited `*.pending` file (a scenario no test runs yet) counts as missing, so only a
@@ -32,6 +36,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::say;
+use crate::tidy::collect_files;
 
 /// The invariant every spec package must contain: replaying the event log reproduces the state.
 const REQUIRED_INVARIANT: &str = "replay-matches";
@@ -55,6 +60,10 @@ const EVIDENCE_COLUMNS: [&str; 3] = ["Evidence", "Pinned by", "Check"];
 
 /// The status under which evidence that does not exist yet is pending, not missing.
 const DRAFT: &str = "draft";
+
+/// The attribute that parks a Kani harness: it compiles with every Kani run but is proved only on
+/// request (`cargo xtask kani --slow`).
+const PARKED_HARNESS: &str = "#[cfg_attr(kani_slow, kani::proof)]";
 
 /// Opens the Evidence cell of a row whose evidence the spec's next version still waits for.
 const PENDING_MARK: &str = "pending:";
@@ -120,6 +129,7 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
     };
     // A Kani harness and the Lean theorem it mirrors may share a name; the Rust function is meant.
     let declared: BTreeMap<String, usize> = theorems.into_iter().chain(functions).collect();
+    let parked = parked_harnesses(root)?;
     let mut found = Review::default();
     let mut citations: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for spec in spec_files(&root.join("specs"))? {
@@ -159,6 +169,12 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
                 let count = occurrences(root, &declared, name);
                 absent |= count == 0;
                 found.judge(name, &cited, count, strictness);
+                if parked.contains(name) {
+                    found.problems.push(format!(
+                        "{cited}, a Kani harness parked behind `kani_slow` that no job runs; cite \
+                         the test, property or contract that carries the rule"
+                    ));
+                }
             }
             if marked && !names.is_empty() && !absent {
                 found.problems.push(format!(
@@ -201,6 +217,30 @@ impl Review {
             )),
         }
     }
+}
+
+/// The names of the Kani harnesses under `crates/` parked with [`PARKED_HARNESS`].
+///
+/// # Errors
+///
+/// Returns an error when a source file can't be read.
+fn parked_harnesses(root: &Path) -> Result<BTreeSet<String>, String> {
+    let mut files = Vec::new();
+    collect_files(&root.join("crates"), "rs", &mut files)?;
+    let mut parked = BTreeSet::new();
+    for file in files {
+        let text =
+            fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
+        parked.extend(parked_names(&text));
+    }
+    Ok(parked)
+}
+
+/// The name of the function after each [`PARKED_HARNESS`] attribute in a source file.
+fn parked_names(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(PARKED_HARNESS)
+        .skip(1)
+        .filter_map(|after| declared_names(after, "fn ").next())
 }
 
 /// Records that `spec` cites the function `name`; paths may be shared, so they aren't recorded.
@@ -356,7 +396,7 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use super::{check, declared_names, evidence_rows, review, status};
+    use super::{check, declared_names, evidence_rows, parked_names, review, status};
 
     /// The header of an invariant table, as in `specs/ledger.md`.
     const HEADER: &str = "| Id | Invariant | Evidence |\n|---|---|---|\n";
@@ -377,6 +417,31 @@ mod tests {
         let result = check(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         result
+    }
+
+    #[test]
+    fn a_parked_harness_is_no_evidence() {
+        let root = scratch_repo(
+            "parked",
+            "| `replay-matches` | x | `replay_is_exact` |\n| `law` | y | `replay_is_exact`, `big_law` |\n",
+        );
+        fs::write(
+            root.join("crates/demo/proofs.rs"),
+            "#[cfg_attr(kani_slow, kani::proof)]\n#[cfg_attr(kani_slow, kani::unwind(3))]\nfn big_law() {}\n",
+        )
+        .expect("write proofs");
+        let result = check(&root);
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        let problems = result.expect_err("a parked harness is cited");
+        assert!(problems.contains("row `law` cites `big_law`, a Kani harness parked"), "{problems}");
+        assert!(!problems.contains("`replay-matches`"), "{problems}");
+    }
+
+    #[test]
+    fn parked_harness_names_skip_their_other_attributes() {
+        let source = "#[kani::proof]\nfn fast() {}\n#[cfg_attr(kani_slow, kani::proof)]\n\
+                      #[cfg_attr(kani_slow, kani::unwind(2))]\nfn slow_one() {}\n";
+        assert_eq!(parked_names(source).collect::<Vec<_>>(), ["slow_one"]);
     }
 
     #[test]

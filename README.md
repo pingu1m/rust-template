@@ -114,7 +114,7 @@ cargo xtask spec-ears   # every requirement row in specs/ is one EARS sentence
 cargo xtask plan-tier   # every cheap-tier plan has allowed files, stop conditions, done-when lines
 cargo xtask skill-eval  # decider-core eval: check the cases, grade this repository
 cargo xtask rename NAME # rename the example domain everywhere (a new project's first PR)
-cargo kani -p domain    # prove the core's obligations
+cargo xtask kani        # prove the core's obligations, as the kani job does
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```
 

@@ -57,8 +57,9 @@ redundant_lifetimes = "warn"
 trivial_numeric_casts = "warn"
 unsafe_op_in_unsafe_fn = "warn"
 unused_lifetimes = "warn"
-# Kani proof harnesses live behind `#[cfg(kani)]`.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+# Kani proof harnesses live behind `#[cfg(kani)]`; a harness too slow for the `kani` job is parked
+# with `#[cfg_attr(kani_slow, kani::proof)]` (docs/deeper-verification.md#slow-kani-harnesses).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(kani_slow)"] }
 
 [workspace.lints.clippy]
 # All major groups (Microsoft M-STATIC-VERIFICATION). CI runs clippy with -D warnings.

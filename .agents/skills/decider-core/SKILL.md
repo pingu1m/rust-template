@@ -60,7 +60,7 @@ include a `replay-matches` invariant or `cargo xtask spec-evidence` fails.
 ```bash
 cargo nextest run -p domain
 cargo xtask ci
-cargo kani -p domain     # if installed; CI runs it
+cargo xtask kani         # if Kani is installed; CI runs it
 ```
 
 Never weaken a spec row, scenario, property or harness to make a change pass. If a law is wrong,

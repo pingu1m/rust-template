@@ -7,6 +7,8 @@
 //! - `cargo xtask fast` runs clippy, the tests and `cargo shear`: what the Stop hook and the pre-push
 //!   git hook run.
 //! - `cargo xtask hooks` installs the git hooks in `.pre-commit-config.yaml` with prek.
+//! - `cargo xtask kani` proves the core with CI's Kani flags under a time budget, killing the whole
+//!   process group when it runs out, and fails on a cover property Kani could not satisfy.
 //! - `cargo xtask evidence-bundle name=result ...` merges every required CI job's result with the
 //!   gate evidence into `target/evidence/bundle.json`.
 //! - `cargo xtask layers`, `tidy`, `spec-evidence`, `spec-ears` and `plan-tier` run one check.
@@ -23,6 +25,7 @@ mod evidence;
 mod gates;
 mod git_hooks;
 mod hidden_chars;
+mod kani;
 mod layers;
 mod plan_tier;
 mod rename;
@@ -53,6 +56,13 @@ commands:
                  merge CI job results and the gate evidence into target/evidence/bundle.json
   hooks          install the git hooks in .pre-commit-config.yaml (prek install); people
                  run it once per clone, agents never do
+  kani [--slow] [--harness NAME]
+                 prove the core with CI's Kani flags in its own process group under a time
+                 budget (the whole group is killed when it runs out) and fail on an
+                 unsatisfied cover; --slow also proves the harnesses parked behind
+                 --cfg kani_slow
+  kani --covers LOG
+                 fail on an unsatisfied cover in a Kani log (CI's kani job)
   layers         check crate dependencies against xtask/layers.toml
   skill-eval [WORKSPACE]
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
@@ -108,6 +118,7 @@ fn run(command: &str, rest: &[String], root: &Path) -> Option<Result<(), String>
         },
         "fast" => gates::verdict(&gates::run_fast(root)),
         "hooks" => git_hooks::install(root, git_hooks::PREK),
+        "kani" => kani::run(root, rest),
         "rename" => rename::run(root, rest),
         "evidence" => evidence::write(root),
         "evidence-bundle" => bundle::write(root, rest),

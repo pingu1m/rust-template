@@ -1,0 +1,332 @@
+//! `cargo xtask kani`: the Kani proofs of the core, with CI's flags, under a time budget.
+//!
+//! Kani is for small pure rules that prove in seconds (`docs/deeper-verification.md`). This runner
+//! adds what `cargo kani` alone does not do:
+//!
+//! - **A budget for the whole run.** Kani runs in its own process group, and when the budget runs
+//!   out the whole group is killed. Killing only `cargo kani` (a `timeout` or `perl alarm` around
+//!   it) leaves `cbmc` running, and one such proof used 57 GB and froze a machine.
+//! - **Covers that count.** Kani reports a `kani::cover!` it cannot satisfy or reach and still
+//!   says `VERIFICATION:- SUCCESSFUL` with exit code 0, so a harness whose assumptions rule out the
+//!   case it claims to check passes. This runner reads Kani's log and fails on any such harness.
+//!
+//! `--slow` also proves the harnesses parked with `#[cfg_attr(kani_slow, kani::proof)]`, with a
+//! longer limit. CI runs the `kani` action with [`KANI_ARGS`] and then `cargo xtask kani --covers
+//! <log>` on its log.
+
+use std::fs;
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus};
+use std::time::{Duration, Instant};
+
+use crate::say;
+
+/// The `cargo kani` arguments CI's `kani` job passes (a test keeps the two in step). A harness
+/// gets two minutes on a CI runner, about half a minute on a laptop: a proof that needs more is
+/// narrowed or parked.
+pub(crate) const KANI_ARGS: &[&str] = &[
+    "-p",
+    "domain",
+    "-Z",
+    "function-contracts",
+    "-Z",
+    "stubbing",
+    "-Z",
+    "unstable-options",
+    "--jobs",
+    "--output-format",
+    "terse",
+    "--harness-timeout",
+    "2m",
+    "--log-file",
+    LOG,
+];
+
+/// Where Kani writes each harness's result, relative to the repository root.
+const LOG: &str = "target/kani/kani.log";
+
+/// The per-harness limit for parked harnesses under `--slow`.
+const SLOW_HARNESS_TIMEOUT: &str = "30m";
+
+/// The budget for a whole run: the CI job's own limit.
+const BUDGET: Duration = Duration::from_secs(30 * 60);
+
+/// The budget for a `--slow` run, which proves every parked harness too.
+const SLOW_BUDGET: Duration = Duration::from_secs(4 * 60 * 60);
+
+/// How often the runner checks whether Kani has finished.
+const POLL: Duration = Duration::from_millis(200);
+
+/// Runs `cargo xtask kani [--slow] [--harness NAME] | --covers LOG`.
+///
+/// # Errors
+///
+/// Returns an error for unknown arguments, a failing or over-budget run, or a harness with a
+/// cover property Kani could not satisfy.
+pub(crate) fn run(root: &Path, rest: &[String]) -> Result<(), String> {
+    let mut slow = false;
+    let mut harness = None;
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--slow" => slow = true,
+            "--harness" => harness = Some(arguments.next().ok_or("--harness needs a name")?),
+            "--covers" => {
+                let log = arguments.next().ok_or("--covers needs a log file")?;
+                return check_log(&root.join(log));
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument `{other}`; usage: cargo xtask kani [--slow] [--harness NAME] \
+                     | --covers LOG"
+                ));
+            }
+        }
+    }
+    let log = root.join(LOG);
+    if let Some(dir) = log.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    }
+    let mut command = Command::new("cargo");
+    command
+        .arg("kani")
+        .args(kani_args(slow, harness.map(String::as_str)))
+        .current_dir(root);
+    if slow {
+        command.env("RUSTFLAGS", "--cfg kani_slow");
+    }
+    let budget = if slow { SLOW_BUDGET } else { BUDGET };
+    let status = run_capped(&mut command, budget)?;
+    if !status.success() {
+        return Err(format!("cargo kani exited with {status}; details in {LOG}"));
+    }
+    check_log(&log)
+}
+
+/// The `cargo kani` arguments for one run: CI's, plus the parked harnesses' limit and a filter.
+fn kani_args(slow: bool, harness: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = KANI_ARGS.iter().map(|arg| (*arg).to_owned()).collect();
+    if slow
+        && let Some(limit) = args.iter().position(|arg| arg == "--harness-timeout")
+        && let Some(value) = args.get_mut(limit + 1)
+    {
+        SLOW_HARNESS_TIMEOUT.clone_into(value);
+    }
+    if let Some(name) = harness {
+        args.extend(["--harness".to_owned(), name.to_owned()]);
+    }
+    args
+}
+
+/// Runs `command` in its own process group and kills the whole group when `budget` runs out.
+///
+/// # Errors
+///
+/// Returns an error when the command can't start or runs past its budget.
+fn run_capped(command: &mut Command, budget: Duration) -> Result<ExitStatus, String> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(command, 0);
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("could not start {command:?}: {e}"))?;
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| format!("wait: {e}"))? {
+            return Ok(status);
+        }
+        if started.elapsed() >= budget {
+            kill_group(&mut child);
+            return Err(format!(
+                "ran past its {} s budget; killed its whole process group (cbmc included). \
+                 Narrow the slowest harness or park it (docs/deeper-verification.md)",
+                budget.as_secs()
+            ));
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+/// Kills `child` and every process in its group, then reaps it.
+fn kill_group(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let _ignored = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .status();
+    }
+    let _ignored = child.kill();
+    let _ignored = child.wait();
+}
+
+/// Fails when Kani's log shows a harness with a cover property it could not satisfy.
+///
+/// # Errors
+///
+/// Returns an error naming each such harness, or when the log can't be read.
+fn check_log(log: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(log).map_err(|e| format!("read {}: {e}", log.display()))?;
+    let uncovered = unsatisfied_covers(&text);
+    if uncovered.is_empty() {
+        say("kani: every cover property satisfied");
+        Ok(())
+    } else {
+        Err(format!(
+            "a cover property was not satisfied, so these harnesses may prove nothing: {}; \
+             loosen the assumptions or fix the cover (docs/deeper-verification.md)",
+            uncovered.join(", ")
+        ))
+    }
+}
+
+/// The harnesses in a Kani log whose `** N of M cover properties satisfied` line has `N < M`.
+///
+/// With `--jobs`, each line is prefixed by its worker (`Thread 3: Checking harness x...`) and a
+/// result follows a bare `Thread 3: ` line, so the worker names the harness the result is for.
+fn unsatisfied_covers(log: &str) -> Vec<String> {
+    let mut running: Vec<(String, String)> = Vec::new();
+    let mut current = String::new();
+    let mut found = Vec::new();
+    for line in log.lines() {
+        let (worker, rest) = match line.split_once(": ") {
+            Some((worker, rest)) if worker.starts_with("Thread ") => (worker, rest),
+            _ => ("", line),
+        };
+        if let Some(name) = rest
+            .strip_prefix("Checking harness ")
+            .map(|name| name.trim_end_matches("...").trim())
+        {
+            running.retain(|(held, _)| held != worker);
+            running.push((worker.to_owned(), name.to_owned()));
+            name.clone_into(&mut current);
+        } else if !worker.is_empty() && rest.trim().is_empty() {
+            if let Some((_, name)) = running.iter().find(|(held, _)| held == worker) {
+                name.clone_into(&mut current);
+            }
+        } else if let Some(counts) = rest
+            .trim()
+            .strip_prefix("** ")
+            .and_then(|counts| counts.strip_suffix(" cover properties satisfied"))
+            && let Some((satisfied, total)) = counts.split_once(" of ")
+            && satisfied != total
+        {
+            found.push(current.clone());
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::{KANI_ARGS, kani_args, run, run_capped, unsatisfied_covers};
+
+    /// Kani's log for two parallel harnesses, one whose cover can't be satisfied (Kani 0.68).
+    const LOG: &str = "\
+Thread 11: Checking harness proofs::fine...
+Thread 10: Checking harness proofs::vacuous...
+Thread 10: \n\
+VERIFICATION RESULT:
+ ** 0 of 1 failed
+ ** 0 of 1 cover properties satisfied
+VERIFICATION:- SUCCESSFUL
+Thread 11: \n\
+VERIFICATION RESULT:
+ ** 0 of 33 failed
+ ** 1 of 1 cover properties satisfied
+VERIFICATION:- SUCCESSFUL
+";
+
+    #[test]
+    fn an_unsatisfied_cover_names_its_harness_even_with_parallel_workers() {
+        assert_eq!(unsatisfied_covers(LOG), ["proofs::vacuous"]);
+        let serial = "Checking harness one...\n ** 2 of 2 cover properties satisfied\n\
+                      Checking harness two...\n ** 1 of 2 cover properties satisfied\n";
+        assert_eq!(unsatisfied_covers(serial), ["two"]);
+        assert!(unsatisfied_covers("Checking harness x...\n ** 0 of 3 failed\n").is_empty());
+    }
+
+    #[test]
+    fn ci_runs_kani_with_the_same_arguments() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("repo root");
+        let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
+        let job = workflow
+            .split("\n  kani:\n")
+            .nth(1)
+            .expect("a kani job");
+        let args = job.split("args: >-").nth(1).expect("the action's args");
+        let args: Vec<&str> = args
+            .lines()
+            .skip(1)
+            .take_while(|line| line.starts_with("            "))
+            .flat_map(str::split_whitespace)
+            .collect();
+        assert_eq!(args, KANI_ARGS);
+        assert!(job.contains("cargo xtask kani --covers target/kani/kani.log"), "{job}");
+    }
+
+    #[test]
+    fn slow_runs_get_the_longer_limit_and_a_harness_filter_is_passed() {
+        let fast = kani_args(false, None);
+        assert_eq!(fast, KANI_ARGS);
+        let slow = kani_args(true, Some("proofs::big"));
+        assert!(slow.windows(2).any(|pair| pair == ["--harness-timeout", "30m"]));
+        assert!(slow.ends_with(&["--harness".to_owned(), "proofs::big".to_owned()]));
+    }
+
+    #[test]
+    fn unknown_or_incomplete_arguments_run_nothing() {
+        let root = Path::new("/nonexistent");
+        let error = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+            run(root, &args).expect_err("refused")
+        };
+        assert!(error(&["--fast"]).starts_with("unknown argument `--fast`"));
+        assert_eq!(error(&["--harness"]), "--harness needs a name");
+        assert!(error(&["--covers", "missing.log"]).starts_with("read "));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_past_its_budget_loses_its_whole_process_group() {
+        let dir = std::env::temp_dir().join(format!("xtask-kani-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("scratch dir");
+        let pid_file = dir.join("grandchild.pid");
+        let mut command = Command::new("sh");
+        command.args([
+            "-c",
+            &format!("sleep 30 & echo $! > {}; wait", pid_file.display()),
+        ]);
+        let started = Instant::now();
+        let outcome = run_capped(&mut command, Duration::from_secs(1));
+        let elapsed = started.elapsed();
+        let grandchild = fs::read_to_string(&pid_file).expect("the grandchild started");
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
+        let message = outcome.expect_err("over budget");
+        assert!(message.contains("killed its whole process group"), "{message}");
+        assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
+        let mut alive = true;
+        for _ in 0..50 {
+            alive = Command::new("kill")
+                .args(["-0", grandchild.trim()])
+                .status()
+                .is_ok_and(|status| status.success());
+            if !alive {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(!alive, "the grandchild `sleep` outlived the budget");
+    }
+
+    #[test]
+    fn a_run_inside_its_budget_returns_its_status() {
+        let status = run_capped(Command::new("true").current_dir("/"), Duration::from_secs(10));
+        assert!(status.expect("ran").success());
+    }
+}
