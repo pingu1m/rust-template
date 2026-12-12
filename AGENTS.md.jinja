@@ -6,7 +6,11 @@ point. Read [ARCHITECTURE.md](ARCHITECTURE.md) for the codemap and
 [docs/README.md](docs/README.md) for the engineering manual (how changes are verified and merged).
 
 If this file or `docs/` disagrees with the code or the gate, the code wins; say so, and fix the doc
+{% if delivery == 'prototype' %}
+in the same commit.
+{% else %}
 in the same PR.
+{% endif %}
 
 ## The gate
 
@@ -31,7 +35,11 @@ database the store-pg mutants all count as missed):
 {% endif %}
 
 ```bash
+{% if delivery == 'prototype' %}
+cargo xtask kani      # the proofs, a budget that kills cbmc too, and covers checked
+{% else %}
 cargo xtask kani      # CI's flags, a budget that kills cbmc too, and covers checked
+{% endif %}
 {% if formal_model %}
 git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgres://<migrated database> \
   cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
@@ -45,7 +53,11 @@ Run the full gate once per feature or milestone, not after every edit.
 Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
 [security](docs/security.md), [agent cost](docs/agent-cost.md).
 
+{% if delivery == 'prototype' %}
+## From request to release
+{% else %}
 ## From request to PR
+{% endif %}
 
 Before coding, classify the request. If expected behavior, area or acceptance criteria are missing
 or contradict `specs/`, ask at most five targeted questions in the issue, label it
@@ -56,12 +68,28 @@ or contradict `specs/`, ask at most five targeted questions in the issue, label 
 | equivalence | no | only if it touches more than one crate | machine evidence |
 | same contract | no | if it touches more than one crate | machine evidence |
 | bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; a failing test first | machine evidence |
+{% if delivery == 'prototype' %}
+| new behavior | **yes, a separate spec commit shipped first** | yes | spec owner (the task says they approved) |
+{% else %}
 | new behavior | **yes, a separate spec PR merged first** | yes | spec owner (CODEOWNERS) |
+{% endif %}
 
+{% if delivery == 'prototype' %}
+A spec commit changes `specs/` and `contracts/` only. A new spec is at `**Status:** draft` (evidence
+{% else %}
 A spec PR changes `specs/` and `contracts/` only. A new spec is at `**Status:** draft` (evidence
+{% endif %}
+{% if delivery == 'prototype' %}
+not written yet is pending, not failing) and the implementation commit sets `approved`; an approved spec
+{% else %}
 not written yet is pending, not failing) and the implementation PR sets `approved`; an approved spec
+{% endif %}
 stays approved and marks its new rows `pending:` and new scenarios `.scenario.pending`
+{% if delivery == 'prototype' %}
+(docs/spec-governance.md#changing-an-approved-spec). Never edit a spec and the core in the same commit.
+{% else %}
 (docs/spec-governance.md#changing-an-approved-spec). Never edit a spec and the core in the same PR.
+{% endif %}
 Propose an ADR (`docs/adr/0000-template.md`, status `proposed`) when a change alters structure
 (layers, crates, the core/shell split), a non-functional choice (security, availability, a
 performance budget), a dependency or toolchain, an interface (a published API, event schema or
@@ -128,7 +156,11 @@ Every PR says which one it is (the PR template asks):
 
 ## Rules the gate enforces
 
+{% if delivery == 'prototype' %}
+- Lints: the workspace block in `Cargo.toml`; every warning is an error in the gate. An exception is
+{% else %}
 - Lints: the workspace block in `Cargo.toml`; every warning is an error in CI. An exception is
+{% endif %}
   `#[expect(lint, reason = "…")]`, never a bare `#[allow]`.
 - Layers: a crate depends only on its own layer or lower (`xtask/layers.toml`). `domain` reaches no
   runtime, clock, randomness, network or storage crate.
@@ -179,7 +211,11 @@ Skills are in `.agents/skills/`. Load the one that fits before you start: adding
 
 ## Context
 
+{% if delivery == 'prototype' %}
+- One task per session and a fresh session per change; never carry a session across changes.
+{% else %}
 - One task per session and a fresh session per PR; never carry a session across PRs.
+{% endif %}
 - For a multi-step task, write `plans/<issue>-<slug>.md` first ([plans/README.md](plans/README.md));
   update its Progress section before a compaction or handoff; at the end, check the diff against it.
 - Write the plan for the tier that will implement it (`plans/README.md`). Don't over-specify for a
@@ -188,7 +224,11 @@ Skills are in `.agents/skills/`. Load the one that fits before you start: adding
 - Keep MCP servers few; prefer CLI tools with trimmed output.
 - Don't edit `AGENTS.md`, `CLAUDE.md` or `.claude/` mid-session: it breaks the prompt cache, which
   is most of the bill ([docs/agent-cost.md](docs/agent-cost.md)).
+{% if delivery == 'prototype' %}
+- After two red gate runs in a row on one change, stop, write the handoff in the plan, and re-plan.
+{% else %}
 - After two red gate runs in a row on one PR, stop, write the handoff in the plan, and re-plan.
+{% endif %}
 
 ## Code quality
 
@@ -241,10 +281,18 @@ issue or your report. Nothing prompts in the session: CODEOWNERS review of the P
 - Never weaken a gate, a property, a contract or a proof to make a change pass.
 {% if formal_model %}
 - Never edit shipped code, a reference rule (the Kani reference, the Lean model) or an assumption
+{% if delivery == 'prototype' %}
+  just to make a proof pass; say in the commit which inputs now behave differently.
+{% else %}
   just to make a proof pass; say in the PR which inputs now behave differently.
+{% endif %}
 {% else %}
 - Never edit shipped code, a reference rule (the Kani reference) or an assumption just to make a
+{% if delivery == 'prototype' %}
+  proof pass; say in the commit which inputs now behave differently.
+{% else %}
   proof pass; say in the PR which inputs now behave differently.
+{% endif %}
 {% endif %}
 
 ## Git
