@@ -249,6 +249,19 @@ mod tests {
     }
 
     #[test]
+    fn kani_is_a_command() {
+        let outcome = run(
+            "kani",
+            &["--covers".to_owned(), "no-such.log".to_owned()],
+            Path::new("/nonexistent"),
+        );
+        assert!(
+            outcome.is_some_and(|result| result.is_err_and(|e| e.starts_with("read "))),
+            "the kani command reads the log it is given"
+        );
+    }
+
+    #[test]
     fn rename_is_a_command_that_needs_a_name() {
         let outcome = run("rename", &[], Path::new("/nonexistent"));
         assert_eq!(

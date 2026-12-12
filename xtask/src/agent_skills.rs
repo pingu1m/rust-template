@@ -213,6 +213,14 @@ mod tests {
         assert_eq!(found.len(), 2, "{found:?}");
         assert!(found.iter().any(|p| p.contains("needs `name: demo`")));
         assert!(found.iter().any(|p| p.contains("lines (max 120)")));
+        let at_the_limit = format!(
+            "---\nname: demo\ndescription: x\n---\n{}",
+            "line\n".repeat(116)
+        );
+        assert_eq!(
+            skill_file_problems("f", "demo", &at_the_limit),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

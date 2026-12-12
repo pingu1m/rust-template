@@ -199,17 +199,18 @@ fn check_log(log: &Path) -> Result<(), String> {
 
 /// The harnesses in a Kani log whose `** N of M cover properties satisfied` line has `N < M`.
 ///
-/// With `--jobs`, each line is prefixed by its worker (`Thread 3: Checking harness x...`) and a
-/// result follows a bare `Thread 3: ` line, so the worker names the harness the result is for.
+/// With `--jobs`, a line may be prefixed by its worker (`Thread 3: Checking harness x...`), and a
+/// result block follows a bare `Thread 3: ` line, so the last worker seen names the harness an
+/// unprefixed result line is for.
 fn unsatisfied_covers(log: &str) -> Vec<String> {
     let mut running: Vec<(String, String)> = Vec::new();
     let mut current = String::new();
     let mut found = Vec::new();
     for line in log.lines() {
-        let (worker, rest) = match line.split_once(": ") {
-            Some((worker, rest)) if worker.starts_with("Thread ") => (worker, rest),
-            _ => ("", line),
-        };
+        let (worker, rest) = line
+            .strip_prefix("Thread ")
+            .and_then(|tail| tail.split_once(':'))
+            .map_or(("", line), |(worker, rest)| (worker, rest.trim_start()));
         if let Some(name) = rest
             .strip_prefix("Checking harness ")
             .map(|name| name.trim_end_matches("...").trim())
@@ -217,11 +218,12 @@ fn unsatisfied_covers(log: &str) -> Vec<String> {
             running.retain(|(held, _)| held != worker);
             running.push((worker.to_owned(), name.to_owned()));
             name.clone_into(&mut current);
-        } else if !worker.is_empty() && rest.trim().is_empty() {
-            if let Some((_, name)) = running.iter().find(|(held, _)| held == worker) {
-                name.clone_into(&mut current);
-            }
-        } else if let Some(counts) = rest
+            continue;
+        }
+        if let Some((_, name)) = running.iter().find(|(held, _)| held == worker) {
+            name.clone_into(&mut current);
+        }
+        if let Some(counts) = rest
             .trim()
             .strip_prefix("** ")
             .and_then(|counts| counts.strip_suffix(" cover properties satisfied"))
@@ -269,6 +271,16 @@ VERIFICATION:- SUCCESSFUL
             unsatisfied_covers("Checking harness x...\n ** 0 of 3 failed\n"),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn each_worker_keeps_its_own_harness_when_another_starts_one() {
+        let log = "Thread 1: Checking harness a...\nThread 2: Checking harness b...\n\
+                   Thread 1: \n ** 0 of 1 cover properties satisfied\n\
+                   Thread 1: Checking harness c...\nThread 2: \n\
+                   ** 1 of 2 cover properties satisfied\n\
+                   Thread 1: ** 0 of 1 cover properties satisfied\n";
+        assert_eq!(unsatisfied_covers(log), ["a", "b", "c"]);
     }
 
     #[test]
