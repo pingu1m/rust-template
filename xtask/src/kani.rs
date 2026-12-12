@@ -71,6 +71,11 @@ enum Scope {
 /// Returns an error for unknown arguments, a failing or over-budget run, or a harness with a
 /// cover property Kani could not satisfy.
 pub(crate) fn run(root: &Path, rest: &[String]) -> Result<(), String> {
+    run_with(root, rest, "cargo")
+}
+
+/// [`run`] with `cargo` as the program that runs `kani`, so tests can stand in for it.
+fn run_with(root: &Path, rest: &[String], cargo: &str) -> Result<(), String> {
     let mut scope = Scope::Job;
     let mut harness = None;
     let mut arguments = rest.iter();
@@ -94,7 +99,11 @@ pub(crate) fn run(root: &Path, rest: &[String]) -> Result<(), String> {
     if let Some(dir) = log.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     }
-    let mut command = Command::new("cargo");
+    // Kani writes no log, and still passes, in some failures; an old log must not stand in.
+    if log.exists() {
+        fs::remove_file(&log).map_err(|e| format!("remove {}: {e}", log.display()))?;
+    }
+    let mut command = Command::new(cargo);
     command
         .arg("kani")
         .args(kani_args(scope, harness.map(String::as_str)))
@@ -232,10 +241,10 @@ mod tests {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use super::{KANI_ARGS, Scope, kani_args, run, run_capped, unsatisfied_covers};
+    use super::{KANI_ARGS, LOG, Scope, kani_args, run, run_capped, run_with, unsatisfied_covers};
 
     /// Kani's log for two parallel harnesses, one whose cover can't be satisfied (Kani 0.68).
-    const LOG: &str = "\
+    const PARALLEL_LOG: &str = "\
 Thread 11: Checking harness proofs::fine...
 Thread 10: Checking harness proofs::vacuous...
 Thread 10: \n\
@@ -252,7 +261,7 @@ VERIFICATION:- SUCCESSFUL
 
     #[test]
     fn an_unsatisfied_cover_names_its_harness_even_with_parallel_workers() {
-        assert_eq!(unsatisfied_covers(LOG), ["proofs::vacuous"]);
+        assert_eq!(unsatisfied_covers(PARALLEL_LOG), ["proofs::vacuous"]);
         let serial = "Checking harness one...\n ** 2 of 2 cover properties satisfied\n\
                       Checking harness two...\n ** 1 of 2 cover properties satisfied\n";
         assert_eq!(unsatisfied_covers(serial), ["two"]);
@@ -305,6 +314,81 @@ VERIFICATION:- SUCCESSFUL
         assert!(error(&["--fast"]).starts_with("unknown argument `--fast`"));
         assert_eq!(error(&["--harness"]), "--harness needs a name");
         assert!(error(&["--covers", "missing.log"]).starts_with("read "));
+    }
+
+    /// A scratch repository holding a stand-in for `cargo` that runs `body`; removed by the caller.
+    #[cfg(unix)]
+    fn fake_cargo(name: &str, body: &str) -> (std::path::PathBuf, String) {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("xtask-kani-{name}-{}", std::process::id()));
+        fs::create_dir_all(root.join("target/kani")).expect("scratch repo");
+        let script = root.join("fake-cargo");
+        fs::write(&script, format!("#!/bin/sh\n{body}\n")).expect("write the stand-in");
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("make it runnable");
+        (root, script.display().to_string())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_passes_the_flags_and_judges_the_fresh_log() {
+        let satisfied = "printf 'Checking harness a...\\n ** 1 of 1 cover properties satisfied\\n'";
+        let (root, cargo) = fake_cargo(
+            "pass",
+            &format!(
+                "printf '%s' \"$RUSTFLAGS\" > rustflags; printf '%s ' \"$@\" > args; {satisfied} > {LOG}"
+            ),
+        );
+        let args: Vec<String> = ["--slow", "--harness", "a"].map(str::to_owned).to_vec();
+        let outcome = run_with(&root, &args, &cargo);
+        let rustflags = fs::read_to_string(root.join("rustflags")).expect("the stand-in ran");
+        let passed = fs::read_to_string(root.join("args")).expect("the stand-in ran");
+        fs::remove_dir_all(&root).expect("remove scratch repo");
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(rustflags, "--cfg kani_slow");
+        assert!(passed.starts_with("kani -p domain "), "{passed}");
+        assert!(passed.contains("--harness-timeout 30m"), "{passed}");
+        assert!(passed.ends_with("--harness a "), "{passed}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_fails_on_an_unsatisfied_cover_a_failed_kani_or_a_missing_log() {
+        let unsatisfied =
+            "printf 'Checking harness b...\\n ** 0 of 1 cover properties satisfied\\n'";
+        let (root, cargo) = fake_cargo("covers", &format!("{unsatisfied} > {LOG}"));
+        let covers = run_with(&root, &[], &cargo);
+        let (failing, failing_cargo) = fake_cargo("failing", "exit 3");
+        let failed = run_with(&failing, &[], &failing_cargo);
+        let (stale, silent_cargo) = fake_cargo("stale", "exit 0");
+        fs::write(stale.join(LOG), " ** 1 of 1 cover properties satisfied\n").expect("an old log");
+        let silent = run_with(&stale, &[], &silent_cargo);
+        for dir in [&root, &failing, &stale] {
+            fs::remove_dir_all(dir).expect("remove scratch repo");
+        }
+        let covers = covers.expect_err("an unsatisfied cover fails");
+        assert!(covers.contains("may prove nothing: b;"), "{covers}");
+        let failed = failed.expect_err("a failing kani fails");
+        assert!(failed.starts_with("cargo kani exited with"), "{failed}");
+        let silent = silent.expect_err("an old log is never read");
+        assert!(silent.starts_with("read "), "{silent}");
+    }
+
+    #[test]
+    fn the_covers_flag_judges_a_given_log() {
+        let dir = std::env::temp_dir().join(format!("xtask-kani-log-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("scratch dir");
+        fs::write(dir.join("bad.log"), PARALLEL_LOG).expect("write log");
+        fs::write(
+            dir.join("good.log"),
+            " ** 2 of 2 cover properties satisfied\n",
+        )
+        .expect("write log");
+        let covers = |log: &str| run(&dir, &["--covers".to_owned(), log.to_owned()]);
+        let bad = covers("bad.log");
+        let good = covers("good.log");
+        fs::remove_dir_all(&dir).expect("remove scratch dir");
+        assert!(bad.is_err_and(|e| e.contains("proofs::vacuous")));
+        assert_eq!(good, Ok(()));
     }
 
     #[cfg(unix)]
