@@ -37,9 +37,9 @@ stays safe even when `main` goes red. The real options:
    Why the SSH URL and `HEAD`, and why never a local path:
    [template-sync.md](template-sync.md#creating-a-project). It asks for `project_name`, `owner`
    (no default: the template's author is never a project's owner), `formal_model` (default
-   false: no Lean model, no Aeneas; Kani stays on) and `delivery` (default gated; `prototype` has no
-   CI and needs none of the GitHub settings below: `docs/prototype-flow.md`), and fills in the CODEOWNERS, `LICENSE` and
-   `ops/slo.yaml` owner lines and the project README. Answer `formal_model` true only for rules
+   false: no Lean model, no Aeneas; Kani stays on) and `delivery` (default gated; `prototype` has
+   no CI and needs none of the GitHub settings below: `docs/prototype-flow.md`), and fills in the
+   CODEOWNERS, `LICENSE` and `ops/slo.yaml` owner lines and the project README. Answer `formal_model` true only for rules
    that pass [Should this be proved?](deeper-verification.md#should-this-be-proved); you can turn
    it on later ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)).
 2. **Set ownership:** the owner line of the example spec (the rename below keeps it; your own spec

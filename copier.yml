@@ -16,7 +16,8 @@ _envops:
   lstrip_blocks: true
 # Every twin (a plain file with a .jinja file beside it) is rendered by Copier, which skips the
 # plain file; excluding the plain path would also drop the rendered one. `cargo xtask tidy` checks
-# each twin renders back to its plain file with this repository's answers (formal_model true).
+# each twin renders back to its plain file with this repository's answers (formal_model true,
+# delivery gated).
 # `README.md.jinja` is the new project's own README, not a copy of this one.
 # The formal-model paths must match `FORMAL_MODEL_PATHS` in xtask/src/template_copies.rs, and the
 # delivery paths `PROTOTYPE_PATHS` and `GATED_PATHS` there (tested).

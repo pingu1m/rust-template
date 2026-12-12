@@ -5,10 +5,10 @@
 //! `.jinja` copies (Copier skips a file that has a `.jinja` twin). A copy differs from its file only
 //! in the templated owner lines and in the lines that depend on the `formal_model` and `delivery`
 //! answers, so rendering it with this repository's own answers ([`TEMPLATE_ANSWERS`],
-//! `formal_model` true, `delivery` gated) must give the file back byte for byte; otherwise one of the two was edited alone. A `.jinja`
-//! file that is neither a listed copy nor one of Copier's own files fails, so no copy goes
-//! unchecked. `.github/CODEOWNERS` ends with a block for template-only paths that its copy leaves
-//! out; the copy must name no path a project doesn't get.
+//! `formal_model` true, `delivery` gated) must give the file back byte for byte; otherwise one of
+//! the two was edited alone. A `.jinja` file that is neither a listed copy nor one of Copier's own
+//! files fails, so no copy goes unchecked. `.github/CODEOWNERS` ends with a block for
+//! template-only paths that its copy leaves out; the copy must name no path a project doesn't get.
 //!
 //! The project README (`README.md.jinja`) is its own short page, not a copy of this repository's
 //! README: it must render a title from `project_name`, every relative link in it must resolve, and

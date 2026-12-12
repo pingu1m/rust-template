@@ -83,24 +83,32 @@ passing test is not this run; this run catches what the tests never asked.
 
 ## Release
 
-A release is a fast-forward push to `main`, a tag and a deploy, with no pull request to wait for:
+A release is a fast-forward push to `main`, a tag and a deploy, with no pull request to wait for.
+Keep these steps as one script in the repository (under `ops/`), so every release runs the same
+ones and stops at the first failure:
 
 ```bash
+#!/usr/bin/env bash
+# Ships the committed HEAD: run it after the dev-build check.
+set -euo pipefail
+test -z "$(git status --porcelain)" || { echo "commit everything first" >&2; exit 1; }
 git fetch origin
-git merge-base --is-ancestor origin/main HEAD   # fails when main moved: rebase, gate, start again
-git push origin HEAD:refs/heads/main            # fast-forward only, never --force
+git merge-base --is-ancestor origin/main HEAD \
+  || { echo "main moved: rebase on origin/main, then run this again" >&2; exit 1; }
+cargo xtask ci                                  # the gate, on exactly what ships
+git push origin HEAD:refs/heads/main            # fast-forward only; never --force
 last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v0.0.0)
 next=$(echo "$last" | awk -F. -v OFS=. '{ $3 += 1; print }')
-git tag -a "$next" -m "$next" && git push origin "$next"
-# deploy "$next": your project's one command
+git tag -a "$next" -m "$next"
+git push origin "$next"
+# The deploy step plugs in here: one command that deploys the tagged commit "$next".
 ```
 
-A rejected push means someone shipped first: rebase on `origin/main`, run the gate, push again.
+A rejected push means someone shipped first: rebase on `origin/main` and run the script again.
 Never delete or move a tag.
 
-The deploy step is the project's own: one command, kept in the repository (under `ops/`, for
-example), that builds the tagged commit (the `Dockerfile` image, or a binary), rolls it out, and
-can roll back to the previous tag. One command means every release runs the same steps.
+The deploy step is the project's own: one command, kept in the repository, that builds the tagged
+commit (the `Dockerfile` image, or a binary), rolls it out, and can roll back to the previous tag.
 
 ## Use the deployed version once for real
 

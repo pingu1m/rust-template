@@ -29,10 +29,10 @@ a new project. The project README is its own short page (name, setup steps, comm
 rendered from the README twin; this repository's `README.md` is the template's pitch and doesn't
 reach projects. CODEOWNERS, `LICENSE`, `ops/slo.yaml`, `AGENTS.md`, the example spec in `specs/`,
 `verification/TRUSTED-BASE.md`, `ci.yml`, `verify-main.yml`, `.pre-commit-config.yaml` and
-`crates/domain/tests/it/main.rs` each have a twin ending in `.jinja` next to them: Copier renders the twin to the plain file's path
-and skips the plain file. Each twin must render, with this repository's own answers
-(`formal_model` true, `delivery` gated), to its plain file byte for byte, every `.jinja` file must be one of the
-listed twins or Copier's own, and the README twin must start with the project name, link only to
+`crates/domain/tests/it/main.rs` each have a twin ending in `.jinja` next to them: Copier renders
+the twin to the plain file's path and skips the plain file. Each twin must render, with this
+repository's own answers (`formal_model` true, `delivery` gated), to its plain file byte for byte,
+every `.jinja` file must be one of the listed twins or Copier's own, and the README twin must start with the project name, link only to
 files that exist and never mention GitHub's template button; `cargo xtask tidy` checks all of it
 (`xtask/src/template_copies.rs`). Copier leaves out `copier.yml` and the twins, so in a project
 that check skips itself. Don't list a twinned path in `_exclude`: Copier matches exclusions
