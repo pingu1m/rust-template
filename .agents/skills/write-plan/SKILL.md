@@ -78,6 +78,10 @@ plans, apply these rules, each because a smaller model follows the plan literall
 11. **Review focus:** end with up to five inputs the tests don't cover that are most likely to
     bite (the largest amount, an empty history, a retry after a conflict, a closed account), so
     the reviewer knows where to look.
+12. **One owner per file and per rule** when plans run in parallel: Allowed files of two live
+    plans never overlap, and each rule (a validation, a fold, a mapping) has exactly one plan that
+    writes its one copy; the others call it. Two lanes told to make "the one copy" of a rule
+    each made one, in different places.
 
 Frontier plans hold only the goal, spec ids, area and the gate command: no step list, no emphasis
 words, no rules the spec already states.

@@ -5,6 +5,9 @@
 _min_copier_version: "9.19.1"
 _templates_suffix: ".jinja"
 _answers_file: .copier-answers.yml
+# `.claude/skills` is a symlink to `.agents/skills`; a followed link would give a project two
+# copies that drift apart.
+_preserve_symlinks: true
 # A line holding only a block tag (`{% if formal_model %}`, `{% endraw %}`) leaves nothing behind,
 # so a twin's conditional lines vanish cleanly.
 _envops:

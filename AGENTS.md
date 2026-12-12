@@ -61,8 +61,6 @@ cargo nextest run -p <crate>
 cargo clippy -p <crate> --all-targets -- -D warnings
 ```
 
-Use `rustc --explain <code>` for an unfamiliar error.
-
 ## After X, run Y
 
 | After you… | Run |
@@ -115,9 +113,10 @@ Every PR says which one it is (the PR template asks):
 ## Write code like this
 
 The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
-Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-core/`) first.
-Turning an issue into a draft spec, reviewing a spec PR, or writing a plan? Load `spec-interview`,
-`spec-review` or `write-plan`.
+Skills are in `.agents/skills/`. Load the one that fits before you start: adding business logic,
+`decider-core`; building a brief or plan, `build-lane`; moving a rule with no behavior change,
+`move-rule`; reviewing a change, `review-bar`; a draft spec, a spec PR or a plan,
+`spec-interview`, `spec-review` or `write-plan`; an alert or incident, `incident-rca`.
 
 - Every domain is event-sourced: state is a fold of events (required; this template is not for CRUD).
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
@@ -144,7 +143,6 @@ Turning an issue into a draft spec, reviewing a spec PR, or writing a plan? Load
 - Don't edit `AGENTS.md`, `CLAUDE.md` or `.claude/` mid-session: it breaks the prompt cache, which
   is most of the bill ([docs/agent-cost.md](docs/agent-cost.md)).
 - After two red gate runs in a row on one PR, stop, write the handoff in the plan, and re-plan.
-- Investigating an alert or incident? Load the `incident-rca` skill (`.claude/skills/incident-rca/`).
 
 ## Code quality
 
