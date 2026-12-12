@@ -16,8 +16,9 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus};
-use std::time::{Duration, Instant};
+use std::process::{Command, ExitStatus};
+use std::sync::mpsc;
+use std::time::Duration;
 
 use crate::say;
 
@@ -49,13 +50,19 @@ const LOG: &str = "target/kani/kani.log";
 const SLOW_HARNESS_TIMEOUT: &str = "30m";
 
 /// The budget for a whole run: the CI job's own limit.
-const BUDGET: Duration = Duration::from_secs(30 * 60);
+const BUDGET: Duration = Duration::from_mins(30);
 
 /// The budget for a `--slow` run, which proves every parked harness too.
-const SLOW_BUDGET: Duration = Duration::from_secs(4 * 60 * 60);
+const SLOW_BUDGET: Duration = Duration::from_hours(4);
 
-/// How often the runner checks whether Kani has finished.
-const POLL: Duration = Duration::from_millis(200);
+/// Which harnesses a run proves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// The harnesses the `kani` job proves.
+    Job,
+    /// Those and the ones parked behind `--cfg kani_slow`.
+    WithParked,
+}
 
 /// Runs `cargo xtask kani [--slow] [--harness NAME] | --covers LOG`.
 ///
@@ -64,12 +71,12 @@ const POLL: Duration = Duration::from_millis(200);
 /// Returns an error for unknown arguments, a failing or over-budget run, or a harness with a
 /// cover property Kani could not satisfy.
 pub(crate) fn run(root: &Path, rest: &[String]) -> Result<(), String> {
-    let mut slow = false;
+    let mut scope = Scope::Job;
     let mut harness = None;
     let mut arguments = rest.iter();
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
-            "--slow" => slow = true,
+            "--slow" => scope = Scope::WithParked,
             "--harness" => harness = Some(arguments.next().ok_or("--harness needs a name")?),
             "--covers" => {
                 let log = arguments.next().ok_or("--covers needs a log file")?;
@@ -90,12 +97,15 @@ pub(crate) fn run(root: &Path, rest: &[String]) -> Result<(), String> {
     let mut command = Command::new("cargo");
     command
         .arg("kani")
-        .args(kani_args(slow, harness.map(String::as_str)))
+        .args(kani_args(scope, harness.map(String::as_str)))
         .current_dir(root);
-    if slow {
-        command.env("RUSTFLAGS", "--cfg kani_slow");
-    }
-    let budget = if slow { SLOW_BUDGET } else { BUDGET };
+    let budget = match scope {
+        Scope::Job => BUDGET,
+        Scope::WithParked => {
+            command.env("RUSTFLAGS", "--cfg kani_slow");
+            SLOW_BUDGET
+        }
+    };
     let status = run_capped(&mut command, budget)?;
     if !status.success() {
         return Err(format!("cargo kani exited with {status}; details in {LOG}"));
@@ -104,9 +114,9 @@ pub(crate) fn run(root: &Path, rest: &[String]) -> Result<(), String> {
 }
 
 /// The `cargo kani` arguments for one run: CI's, plus the parked harnesses' limit and a filter.
-fn kani_args(slow: bool, harness: Option<&str>) -> Vec<String> {
+fn kani_args(scope: Scope, harness: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = KANI_ARGS.iter().map(|arg| (*arg).to_owned()).collect();
-    if slow
+    if scope == Scope::WithParked
         && let Some(limit) = args.iter().position(|arg| arg == "--harness-timeout")
         && let Some(value) = args.get_mut(limit + 1)
     {
@@ -129,33 +139,33 @@ fn run_capped(command: &mut Command, budget: Duration) -> Result<ExitStatus, Str
     let mut child = command
         .spawn()
         .map_err(|e| format!("could not start {command:?}: {e}"))?;
-    let started = Instant::now();
-    loop {
-        if let Some(status) = child.try_wait().map_err(|e| format!("wait: {e}"))? {
-            return Ok(status);
-        }
-        if started.elapsed() >= budget {
-            kill_group(&mut child);
-            return Err(format!(
-                "ran past its {} s budget; killed its whole process group (cbmc included). \
-                 Narrow the slowest harness or park it (docs/deeper-verification.md)",
-                budget.as_secs()
-            ));
-        }
-        std::thread::sleep(POLL);
+    let id = child.id();
+    let (done, finished) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ignored = done.send(child.wait());
+    });
+    if let Ok(status) = finished.recv_timeout(budget) {
+        return status.map_err(|e| format!("wait: {e}"));
     }
+    kill_group(id);
+    let _ignored = finished.recv();
+    Err(format!(
+        "ran past its {} s budget; killed its whole process group (cbmc included). \
+         Narrow the slowest harness or park it (docs/deeper-verification.md)",
+        budget.as_secs()
+    ))
 }
 
-/// Kills `child` and every process in its group, then reaps it.
-fn kill_group(child: &mut Child) {
+/// Kills the process `id` and every process in its group (on Windows, its process tree).
+fn kill_group(id: u32) {
     #[cfg(unix)]
-    {
-        let _ignored = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .status();
-    }
-    let _ignored = child.kill();
-    let _ignored = child.wait();
+    let _ignored = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{id}")])
+        .status();
+    #[cfg(windows)]
+    let _ignored = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &id.to_string()])
+        .status();
 }
 
 /// Fails when Kani's log shows a harness with a cover property it could not satisfy.
@@ -222,7 +232,7 @@ mod tests {
     use std::process::Command;
     use std::time::{Duration, Instant};
 
-    use super::{KANI_ARGS, kani_args, run, run_capped, unsatisfied_covers};
+    use super::{KANI_ARGS, Scope, kani_args, run, run_capped, unsatisfied_covers};
 
     /// Kani's log for two parallel harnesses, one whose cover can't be satisfied (Kani 0.68).
     const LOG: &str = "\
@@ -246,7 +256,10 @@ VERIFICATION:- SUCCESSFUL
         let serial = "Checking harness one...\n ** 2 of 2 cover properties satisfied\n\
                       Checking harness two...\n ** 1 of 2 cover properties satisfied\n";
         assert_eq!(unsatisfied_covers(serial), ["two"]);
-        assert!(unsatisfied_covers("Checking harness x...\n ** 0 of 3 failed\n").is_empty());
+        assert_eq!(
+            unsatisfied_covers("Checking harness x...\n ** 0 of 3 failed\n"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -255,10 +268,7 @@ VERIFICATION:- SUCCESSFUL
             .parent()
             .expect("repo root");
         let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).expect("ci.yml");
-        let job = workflow
-            .split("\n  kani:\n")
-            .nth(1)
-            .expect("a kani job");
+        let job = workflow.split("\n  kani:\n").nth(1).expect("a kani job");
         let args = job.split("args: >-").nth(1).expect("the action's args");
         let args: Vec<&str> = args
             .lines()
@@ -267,15 +277,21 @@ VERIFICATION:- SUCCESSFUL
             .flat_map(str::split_whitespace)
             .collect();
         assert_eq!(args, KANI_ARGS);
-        assert!(job.contains("cargo xtask kani --covers target/kani/kani.log"), "{job}");
+        assert!(
+            job.contains("cargo xtask kani --covers target/kani/kani.log"),
+            "{job}"
+        );
     }
 
     #[test]
     fn slow_runs_get_the_longer_limit_and_a_harness_filter_is_passed() {
-        let fast = kani_args(false, None);
+        let fast = kani_args(Scope::Job, None);
         assert_eq!(fast, KANI_ARGS);
-        let slow = kani_args(true, Some("proofs::big"));
-        assert!(slow.windows(2).any(|pair| pair == ["--harness-timeout", "30m"]));
+        let slow = kani_args(Scope::WithParked, Some("proofs::big"));
+        assert!(
+            slow.windows(2)
+                .any(|pair| pair == ["--harness-timeout", "30m"])
+        );
         assert!(slow.ends_with(&["--harness".to_owned(), "proofs::big".to_owned()]));
     }
 
@@ -308,25 +324,32 @@ VERIFICATION:- SUCCESSFUL
         let grandchild = fs::read_to_string(&pid_file).expect("the grandchild started");
         fs::remove_dir_all(&dir).expect("remove scratch dir");
         let message = outcome.expect_err("over budget");
-        assert!(message.contains("killed its whole process group"), "{message}");
+        assert!(
+            message.contains("killed its whole process group"),
+            "{message}"
+        );
         assert!(elapsed < Duration::from_secs(10), "{elapsed:?}");
-        let mut alive = true;
-        for _ in 0..50 {
-            alive = Command::new("kill")
-                .args(["-0", grandchild.trim()])
-                .status()
-                .is_ok_and(|status| status.success());
-            if !alive {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
+        // SIGKILL is delivered asynchronously, and a killed process stays a zombie until it is
+        // reaped, so ask `ps` a bounded number of times for a process that is still running.
+        let running = || {
+            Command::new("ps")
+                .args(["-o", "stat=", "-p", grandchild.trim()])
+                .output()
+                .is_ok_and(|out| {
+                    let state = String::from_utf8_lossy(&out.stdout);
+                    !state.trim().is_empty() && !state.trim().starts_with('Z')
+                })
+        };
+        let alive = (0..500).all(|_| running());
         assert!(!alive, "the grandchild `sleep` outlived the budget");
     }
 
     #[test]
     fn a_run_inside_its_budget_returns_its_status() {
-        let status = run_capped(Command::new("true").current_dir("/"), Duration::from_secs(10));
+        let status = run_capped(
+            Command::new("true").current_dir("/"),
+            Duration::from_secs(10),
+        );
         assert!(status.expect("ran").success());
     }
 }

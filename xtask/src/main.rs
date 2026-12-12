@@ -15,8 +15,8 @@
 //! - `cargo xtask skill-eval [WORKSPACE]` grades a workspace against the `decider-core` skill eval.
 
 mod agent_config;
-mod agent_skills;
 mod agent_settings;
+mod agent_skills;
 mod append_only;
 mod bundle;
 mod claude_hooks;

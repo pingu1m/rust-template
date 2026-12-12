@@ -120,15 +120,7 @@ pub(crate) fn check(root: &Path) -> Result<(), String> {
 ///
 /// Returns an error when `specs/` or `crates/` can't be read.
 pub(crate) fn review(root: &Path) -> Result<Review, String> {
-    let functions = declaration_counts(&root.join("crates"), "rs", "fn ")?;
-    let lean = root.join(LEAN_DIRECTORY);
-    let theorems = if lean.is_dir() {
-        declaration_counts(&lean, "lean", "theorem ")?
-    } else {
-        BTreeMap::new()
-    };
-    // A Kani harness and the Lean theorem it mirrors may share a name; the Rust function is meant.
-    let declared: BTreeMap<String, usize> = theorems.into_iter().chain(functions).collect();
+    let declared = declarations(root)?;
     let parked = parked_harnesses(root)?;
     let mut found = Review::default();
     let mut citations: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -169,13 +161,10 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
                 let count = occurrences(root, &declared, name);
                 absent |= count == 0;
                 found.judge(name, &cited, count, strictness);
-                if parked.contains(name) {
-                    found.problems.push(format!(
-                        "{cited}, a Kani harness parked behind `kani_slow` that no job runs; cite \
-                         the test, property or contract that carries the rule"
-                    ));
-                }
             }
+            found
+                .problems
+                .extend(parked_citations(&shown, &id, &names, &parked));
             if marked && !names.is_empty() && !absent {
                 found.problems.push(format!(
                     "{shown}: row `{id}` is marked `{PENDING_MARK}` but all its evidence exists; drop the marker"
@@ -198,6 +187,24 @@ pub(crate) fn review(root: &Path) -> Result<Review, String> {
     Ok(found)
 }
 
+/// How many times each function under `crates/` and each Lean theorem under `verification/` is
+/// declared.
+///
+/// # Errors
+///
+/// Returns an error when a source folder can't be read.
+fn declarations(root: &Path) -> Result<BTreeMap<String, usize>, String> {
+    let functions = declaration_counts(&root.join("crates"), "rs", "fn ")?;
+    let lean = root.join(LEAN_DIRECTORY);
+    let theorems = if lean.is_dir() {
+        declaration_counts(&lean, "lean", "theorem ")?
+    } else {
+        BTreeMap::new()
+    };
+    // A Kani harness and the Lean theorem it mirrors may share a name; the Rust function is meant.
+    Ok(theorems.into_iter().chain(functions).collect())
+}
+
 impl Review {
     /// Records one cited piece of evidence by how often it exists: never, once, or ambiguously.
     fn judge(&mut self, name: &str, cited: &str, count: usize, strictness: Strictness) {
@@ -217,6 +224,25 @@ impl Review {
             )),
         }
     }
+}
+
+/// One problem per name in `names` that is a parked Kani harness: no job runs it.
+fn parked_citations(
+    shown: &str,
+    id: &str,
+    names: &[String],
+    parked: &BTreeSet<String>,
+) -> Vec<String> {
+    names
+        .iter()
+        .filter(|name| parked.contains(*name))
+        .map(|name| {
+            format!(
+                "{shown}: row `{id}` cites `{name}`, a Kani harness parked behind `kani_slow` that \
+                 no job runs; cite the test, property or contract that carries the rule"
+            )
+        })
+        .collect()
 }
 
 /// The names of the Kani harnesses under `crates/` parked with [`PARKED_HARNESS`].
@@ -433,7 +459,10 @@ mod tests {
         let result = check(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         let problems = result.expect_err("a parked harness is cited");
-        assert!(problems.contains("row `law` cites `big_law`, a Kani harness parked"), "{problems}");
+        assert!(
+            problems.contains("row `law` cites `big_law`, a Kani harness parked"),
+            "{problems}"
+        );
         assert!(!problems.contains("`replay-matches`"), "{problems}");
     }
 

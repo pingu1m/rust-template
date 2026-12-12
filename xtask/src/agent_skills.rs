@@ -1,6 +1,6 @@
 //! Part of `cargo xtask skill-eval`: every skill under `.agents/skills/` is well formed.
 //!
-//! `.agents/skills/` is the cross-vendor Agent Skills path (Codex, OpenCode and others read it);
+//! `.agents/skills/` is the cross-vendor Agent Skills path (`Codex`, `OpenCode` and others read it);
 //! Claude Code reads only `.claude/skills/`, so that path is a symlink to the same folder. Each
 //! `.agents/skills/<name>/` holds:
 //!
@@ -177,7 +177,10 @@ mod tests {
         let found = problems(&root);
         fs::remove_dir_all(&root).expect("remove scratch");
         let found = found.join("\n");
-        assert!(found.contains(".claude/skills must be a symlink"), "{found}");
+        assert!(
+            found.contains(".claude/skills must be a symlink"),
+            "{found}"
+        );
         assert!(found.contains("must open with `---`"), "{found}");
         assert!(found.contains("needs `name: demo`"), "{found}");
         assert!(found.contains("needs a `description:`"), "{found}");
@@ -217,7 +220,10 @@ mod tests {
         let good = "\n## a\nPrompt: x\nExpected: y\n";
         assert_eq!(case_problems("f", good), Vec::<String>::new());
         assert_eq!(case_problems("f", "\n## a\nPrompt: x\n").len(), 1);
-        assert_eq!(case_problems("f", "\n## a\nPrompt: x\nExpected:\n").len(), 1);
+        assert_eq!(
+            case_problems("f", "\n## a\nPrompt: x\nExpected:\n").len(),
+            1
+        );
         assert_eq!(case_problems("f", &format!("{good}{good}")).len(), 1);
     }
 }

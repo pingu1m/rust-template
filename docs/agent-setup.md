@@ -34,7 +34,7 @@ Policy:
   three setups (study, preprints).
 
 Skills live in `.agents/skills/`, the cross-vendor path (Codex, OpenCode and others read it).
-Claude Code reads only `.claude/skills/`, so that path is a symlink to `../.agents/skills`; Copier
+Claude Code reads only `.claude/skills/`, so that path is a symlink to the same folder; Copier
 keeps it a symlink (`_preserve_symlinks`). `cargo xtask skill-eval` checks the link and every
 skill: frontmatter whose `name:` is the folder name and a `description:` that says when to load
 it, at most 120 lines, and an `eval/cases.md` prompt set with a `Prompt:` and an `Expected:` line
@@ -137,8 +137,8 @@ stopped for approval on its first edit to an owner zone, and the owner had to re
 project settings. A denial fails fast and the agent reports it; a prompt waits for nobody. Owner
 zones (specs, contracts, gates, agent config) are guarded where the decision is made: CODEOWNERS
 review of the PR, tested by `xtask/src/agent_settings.rs`, which also fails if an `ask` list
-comes back. For an attended session that should prompt, put the `ask` rules in your own
-`.claude/settings.local.json` (not committed).
+comes back. For an attended session that should prompt, put the `ask` rules in your own local
+settings file (`settings.local.json` in `.claude/`, not committed).
 
 Hooks only apply to Claude Code; for other agents, CI is the gate. Run agents in the sandbox described in
 [security.md](security.md#the-controls). The hooks are the part of this setup

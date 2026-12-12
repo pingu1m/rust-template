@@ -29,8 +29,9 @@ Every page says what is **in the template today** and what you **build or config
 | [persistence.md](persistence.md) | The PostgreSQL event store, event versioning, projections and migrations (built); backups (not built) |
 | [operations.md](operations.md) | Telemetry, error codes, paging, runbooks, ops agents and the error-budget freeze |
 | [slo.md](slo.md) · [postmortem-template.md](postmortem-template.md) | SLOs and burn-rate alerts; the postmortem form |
-| [upgrade-cadence.md](upgrade-cadence.md) · [template-sync.md](template-sync.md) | How often dependencies, the Rust toolchain, actions and the template move; the monthly `copier update` |
-| [large-scale-change.md](large-scale-change.md) | Migrations across many files: ban rules, lanes, sharding, deprecation |
+| [upgrade-cadence.md](upgrade-cadence.md) · [template-sync.md](template-sync.md) | How often dependencies, the Rust toolchain, actions and the template move; the monthly `copier update`; adopting the template in an existing repository |
+| [large-scale-change.md](large-scale-change.md) | Migrations across many files: ban rules, ratchets for old debt, moving rules behind a frozen oracle, parallel lanes, sharding, deprecation |
+| [refinements-2026-12.md](refinements-2026-12.md) | What a full adoption by a 486,000-line repository changed in the template, and what it left alone |
 | [sources.md](sources.md) | The research behind all of this: key numbers, studies and links |
 | [adr/](adr/) | Architecture decisions and the ADR template |
 | [../plans/README.md](../plans/README.md) | Plan files for multi-crate work |
@@ -52,7 +53,7 @@ same rows.
 | 3a | ADRs | [adr/](adr/), `docs/adr/0000-template.md`, `AGENTS.md` (triggers) | Covered: template, triggers, CODEOWNERS; no ADR shape check |
 | 3b | Domain modeling | [functional-patterns.md](functional-patterns.md), `decider-core` skill, `cargo xtask layers`, [ARCHITECTURE.md](../ARCHITECTURE.md#where-non-event-sourced-code-goes) | Covered |
 | 3c | Event-sourcing evolution (versioning, upcasting, snapshots, projections) | [persistence.md](persistence.md#event-versioning-and-upcasters), [functional-patterns.md](functional-patterns.md#event-sourcing-pitfalls-reported-from-production), `contracts/events/` | Covered: `event_version`, a pure upcaster, an append-only golden corpus and a projection with its checkpoint; no snapshots (streams are short) |
-| 4a | Agent rules, hooks, permissions, skills | `AGENTS.md`, [agent-setup.md](agent-setup.md), `.claude/`, `cargo xtask skill-eval` | Covered; the agent runs of the skill eval are by hand; `incident-rca`, `spec-interview`, `spec-review` and `write-plan` have no eval; one implementer subagent per tier in `.claude/agents/` |
+| 4a | Agent rules, hooks, permissions, skills | `AGENTS.md`, [agent-setup.md](agent-setup.md), `.claude/`, `.agents/skills/`, `cargo xtask skill-eval` | Covered; the agent runs of the skill eval are by hand; `incident-rca`, `spec-interview`, `spec-review` and `write-plan` have no eval; one implementer subagent per tier in `.claude/agents/` |
 | 4b | Parallel agents / worktrees | [agent-setup.md](agent-setup.md#parallel-agents) | Documented only: no overlap check |
 | 4c | Context management | `AGENTS.md` (Context), [agent-cost.md](agent-cost.md) | Documented only; tidy keeps `AGENTS.md` under 200 lines |
 | 5 | Testing and verification layers | [verification-stack.md](verification-stack.md), [test-quality.md](test-quality.md), [deeper-verification.md](deeper-verification.md), [adr/0002](adr/0002-formal-model-opt-in.md) | Covered: store laws and the simulation also run against PostgreSQL (`store-integration`); Kani in every project, the Lean model and Aeneas only with `formal_model`; no load tests |

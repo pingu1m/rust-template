@@ -10,7 +10,7 @@
 | `crates/store-pg` | 3 | The PostgreSQL `EventStore` (`sqlx`) and the account summary projection with its checkpoint. | `cli`, `http-api` |
 | `crates/cli` | 4 | A thin binary (`ledger`) over `app`, and `replay-check` on scenario and corpus files. | `store-pg` (the fuzz target builds `cli`) |
 | `crates/http-api` | 4 | The HTTP service (`ledger-http`): two endpoints, the API contract, telemetry, and `replay-check` against Postgres. | — |
-| `xtask` | — | The project's tooling: gates, layer and tidy checks, spec-evidence, spec-ears, plan-tier, evidence. | Anything outside std |
+| `xtask` | — | The project's tooling: gates, layer and tidy checks, spec-evidence, spec-ears, plan-tier, skill-eval, the capped Kani runner, evidence. | Anything outside std |
 
 Layers are enforced by `cargo xtask layers` from `xtask/layers.toml`. Contracts the code must keep:
 `contracts/ledger/` (scenarios), `contracts/events/` (the golden event corpus) and

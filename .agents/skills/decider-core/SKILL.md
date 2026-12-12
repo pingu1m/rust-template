@@ -51,8 +51,12 @@ include a `replay-matches` invariant or `cargo xtask spec-evidence` fails.
   - replay of the produced log equals the live state;
   - re-sending processed commands changes nothing;
   - each conservation or bound law from the spec.
-- **Kani harness** in `src/proofs.rs` for each per-command law, with `kani::cover!` for both the
-  accepted and the rejected path and `#[kani::unwind(..)]` set.
+- **Kani harness** in `src/proofs.rs` for each per-command law over the small copyable state, with
+  a `kani::any` input, `kani::cover!` for both the accepted and the rejected path (none ruled out
+  by your own `kani::assume`), and `#[kani::unwind(..)]` above every loop, string compares
+  included. Kani is for rules that prove in seconds: never over a list of events or a state holding
+  `String`s; prove the rule, test the fold. A harness over two minutes in CI is narrowed or parked
+  (`docs/deeper-verification.md`, "Writing a harness"); a parked one is not evidence.
 - **Contract scenarios** exercising each error code.
 
 ## 5. Check

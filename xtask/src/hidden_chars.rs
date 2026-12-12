@@ -218,15 +218,25 @@ mod tests {
         let allowed = check_with(&root, &["tests/data/bidi.txt"]);
         fs::remove_dir_all(&root).expect("remove scratch folder");
         assert!(
-            exempt.contains(&"AGENTS.md: agent instructions and intent can't be exempt test data".to_owned()),
+            exempt.contains(
+                &"AGENTS.md: agent instructions and intent can't be exempt test data".to_owned()
+            ),
             "{exempt:?}"
         );
-        assert!(exempt.iter().any(|p| p.starts_with("tests/data/bidi.txt:1")), "{exempt:?}");
+        assert!(
+            exempt
+                .iter()
+                .any(|p| p.starts_with("tests/data/bidi.txt:1")),
+            "{exempt:?}"
+        );
         let mut allowed = allowed;
         allowed.sort();
         assert_eq!(allowed.len(), 2, "{allowed:?}");
         assert!(allowed[0].starts_with("AGENTS.md:1"), "{allowed:?}");
-        assert!(allowed[1].starts_with("tests/data/other.txt:1"), "{allowed:?}");
+        assert!(
+            allowed[1].starts_with("tests/data/other.txt:1"),
+            "{allowed:?}"
+        );
     }
 
     #[test]

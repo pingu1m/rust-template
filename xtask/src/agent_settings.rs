@@ -112,7 +112,10 @@ mod tests {
             "an `ask` list stops unattended sessions; deny instead, or let CODEOWNERS guard the path"
         );
         let allow = permission_list(&settings, "allow");
-        assert!(allow.contains(&"Bash(git commit:*)".to_owned()), "{allow:?}");
+        assert!(
+            allow.contains(&"Bash(git commit:*)".to_owned()),
+            "{allow:?}"
+        );
         let deny = permission_list(&settings, "deny");
         for rule in [
             "Bash(cargo add:*)",

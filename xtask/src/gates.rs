@@ -140,7 +140,12 @@ const GATES: &[(&str, Check)] = &[
 
 /// A tool a gate needs beyond the toolchain: the gate, the program and arguments that print the
 /// tool's version, and how to install it (README, Tools).
-type Tool = (&'static str, &'static str, &'static [&'static str], &'static str);
+type Tool = (
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+    &'static str,
+);
 
 /// The tools the gates need beyond rustup's components; `ci` and `fast` check them before the
 /// first build, so a missing tool fails in seconds, not at the end of a long run.
@@ -500,7 +505,7 @@ mod tests {
             missing_tools(&["fmt", "clippy"], &tools),
             ["xtask-no-such-tool (gate `fmt`): install it"]
         );
-        assert!(missing_tools(&["clippy"], &tools).is_empty());
+        assert_eq!(missing_tools(&["clippy"], &tools), Vec::<String>::new());
     }
 
     #[test]
