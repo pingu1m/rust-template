@@ -2,9 +2,11 @@
 //!
 //! Claude Code checks `Edit` and `Write` separately, so a path denied only for `Edit` can still be
 //! overwritten whole. These tests keep the two lists in step, every no-go path in `AGENTS.md`
-//! behind both, and every lane-D path in `docs/trusted-merge.md` behind CODEOWNERS and an `ask` or
-//! `deny` entry for both tools. A project made with Copier doesn't have the template-only paths
-//! (`copier.yml`), so its CODEOWNERS doesn't name them.
+//! behind both, and every lane-D path in `docs/trusted-merge.md` behind CODEOWNERS. The settings
+//! hold no `ask` list: an `ask` rule prompts even under `--dangerously-skip-permissions`, so it
+//! stops an unattended session (`docs/agent-setup.md`, "Hooks and permissions"). A project made
+//! with Copier doesn't have the template-only paths (`copier.yml`), so its CODEOWNERS doesn't
+//! name them.
 
 #[cfg(test)]
 mod tests {
@@ -87,42 +89,37 @@ mod tests {
             .any(|pattern| path == pattern || (pattern.ends_with('/') && path.starts_with(pattern)))
     }
 
-    /// Whether a permission list has `tool` on the path itself or on a directory holding it.
-    fn guarded(entries: &[String], tool: &str, path: &str) -> bool {
-        entries.iter().any(|entry| {
-            let Some(target) = entry
-                .strip_prefix(&format!("{tool}(./"))
-                .and_then(|rest| rest.strip_suffix(')'))
-            else {
-                return false;
-            };
-            match target.strip_suffix("**") {
-                Some(dir) => path.starts_with(dir),
-                None => target == path,
-            }
-        })
-    }
-
     #[test]
-    fn every_lane_d_path_is_owned_and_guarded_for_edit_and_write() {
-        let settings = read(".claude/settings.json");
-        let mut guards = permission_list(&settings, "ask");
-        guards.extend(permission_list(&settings, "deny"));
+    fn every_lane_d_path_is_owned() {
         let codeowners = read(".github/CODEOWNERS");
         let paths = lane_d_paths(&read("docs/trusted-merge.md"));
         let left_in_the_template = crate::template_copies::paths_left_in_the_template(&repo_root());
         assert!(paths.contains(&".mcp.json".to_owned()), "{paths:?}");
+        assert!(paths.contains(&".agents/".to_owned()), "{paths:?}");
         for path in paths {
             assert!(
                 owned(&codeowners, &path) || left_in_the_template.contains(&path.as_str()),
                 "CODEOWNERS lacks {path}"
             );
-            for tool in ["Edit", "Write"] {
-                assert!(
-                    guarded(&guards, tool, &path),
-                    "settings.json neither asks nor denies {tool} on {path}"
-                );
-            }
+        }
+    }
+
+    #[test]
+    fn the_settings_never_prompt() {
+        let settings = read(".claude/settings.json");
+        assert!(
+            !settings.contains("\"ask\""),
+            "an `ask` list stops unattended sessions; deny instead, or let CODEOWNERS guard the path"
+        );
+        let allow = permission_list(&settings, "allow");
+        assert!(allow.contains(&"Bash(git commit:*)".to_owned()), "{allow:?}");
+        let deny = permission_list(&settings, "deny");
+        for rule in [
+            "Bash(cargo add:*)",
+            "Bash(cargo update:*)",
+            "Bash(cargo install:*)",
+        ] {
+            assert!(deny.contains(&rule.to_owned()), "deny list lacks {rule}");
         }
     }
 
@@ -134,13 +131,6 @@ mod tests {
         assert!(owned(codeowners, ".github/workflows/"));
         assert!(owned(codeowners, "AGENTS.md"));
         assert!(!owned(codeowners, "AGENTS.md.bak"));
-        let entries = [
-            "Edit(./.github/**)".to_owned(),
-            "Write(./AGENTS.md)".to_owned(),
-        ];
-        assert!(guarded(&entries, "Edit", ".github/CODEOWNERS"));
-        assert!(guarded(&entries, "Write", "AGENTS.md"));
-        assert!(!guarded(&entries, "Write", ".github/CODEOWNERS"));
     }
 
     #[test]
@@ -179,7 +169,7 @@ mod tests {
     #[test]
     fn every_edit_rule_has_a_matching_write_rule() {
         let settings = read(".claude/settings.json");
-        for list in ["ask", "deny"] {
+        for list in ["allow", "deny"] {
             let entries = permission_list(&settings, list);
             for edit in entries.iter().filter(|entry| entry.starts_with("Edit(")) {
                 let write = edit.replacen("Edit(", "Write(", 1);

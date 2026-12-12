@@ -185,15 +185,17 @@ not allowed (use an enum that names both cases).
 
 ## Owner-approved zones
 
-- `contracts/` and `specs/`: draft changes only for **new behavior**, and only after the owner
-  approves the edit (the session asks). A failing contract means the code changed behavior; fix the
-  code, don't edit the contract.
-- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`. Edits
-  ask the owner first. To add a dependency, propose the crate, its docs.rs link and why std or existing
-  deps don't do.
+Edit these only when your task says the owner approved that change; otherwise stop and ask in the
+issue or your report. Nothing prompts in the session: CODEOWNERS review of the PR is the guard.
+
+- `contracts/` and `specs/`: draft changes only for **new behavior**. A failing contract means the
+  code changed behavior; fix the code, don't edit the contract.
+- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`,
+  `.agents/`. To add a dependency, propose the crate, its docs.rs link and why std or existing deps
+  don't do (`cargo add` is denied).
 - Agent config and bot policy: `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.codex/`, `.gemini/`,
   `.cursor/`, `.vscode/`, `renovate.json` and `docs/adr/`, with `.claude/` above. Attacks arrive
-  through these files ([docs/security.md](docs/security.md)); edits ask the owner first.
+  through these files ([docs/security.md](docs/security.md)).
 - `crates/domain/src/lib.rs` must keep its `no_std` and `deny(...)` lines; `cargo xtask tidy` fails
   without them.
 

@@ -114,9 +114,20 @@ The template's hooks format and type-check after every edit, refuse shell comman
 hooks (`before-bash.sh`), and run `cargo xtask fast` (clippy, the tests, cargo shear) before an
 agent may stop; after three red runs in a row the Stop hook lets the agent stop and write the
 handoff. Each hook checks the tree the session is in (the `cwd` of its input), so a worktree session
-checks its worktree. Permissions deny destructive git, publishing, merging and repository-setting
-changes, and ask before dependencies, specs, contracts, gate config or agent config change. Hooks
-only apply to Claude Code; for other agents, CI is the gate. Run agents in the sandbox described in
+checks its worktree. Permissions deny destructive git, publishing, merging, repository-setting
+changes and dependency commands (`cargo add`, `update`, `install`: the agent proposes, a person
+adds), and deny edits to the no-go paths in `AGENTS.md`.
+
+The project settings have **no `ask` list.** An `ask` rule prompts even under
+`--dangerously-skip-permissions`, so in the Vela adoption (December 2026) an unattended session
+stopped for approval on its first edit to an owner zone, and the owner had to relaunch it without
+project settings. A denial fails fast and the agent reports it; a prompt waits for nobody. Owner
+zones (specs, contracts, gates, agent config) are guarded where the decision is made: CODEOWNERS
+review of the PR, tested by `xtask/src/agent_settings.rs`, which also fails if an `ask` list
+comes back. For an attended session that should prompt, put the `ask` rules in your own
+`.claude/settings.local.json` (not committed).
+
+Hooks only apply to Claude Code; for other agents, CI is the gate. Run agents in the sandbox described in
 [security.md](security.md#the-controls). The hooks are the part of this setup
 with evidence: findings fed back in the loop measurably cut lint issues, while rule files change
 agent behavior more than outcomes (see "Evidence: do gates and rules help?" in

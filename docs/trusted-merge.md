@@ -1,8 +1,8 @@
 # Trusted merge: most PRs on evidence, few on people
 
 **Status:** the evidence file, the evidence bundle of every required job, the gates, the PR
-relation declaration and the lane-D paths (behind CODEOWNERS and the agent's `ask`/`deny`
-permissions, tested by `xtask/src/agent_settings.rs`) are in the template. The merge controller,
+relation declaration and the lane-D paths (behind CODEOWNERS, tested by
+`xtask/src/agent_settings.rs`) are in the template. The merge controller,
 lanes, routing rules, audits and metrics below are to **build**, in shadow mode first.
 
 ## Private repositories on a free plan
@@ -70,13 +70,16 @@ CI config, dependencies, toolchain, agent config.
 
 ### Lane-D paths
 
-Every path below is human-owned: `.github/CODEOWNERS` routes it to the owner, and
-`.claude/settings.json` makes an agent's session ask (or refuses) before an `Edit` or `Write`. A
-test in `xtask/src/agent_settings.rs` fails if a path in this list loses either. Attacks have
+Every path below is human-owned: `.github/CODEOWNERS` routes it to the owner, and a test in
+`xtask/src/agent_settings.rs` fails if a path in this list loses that. An agent may edit these
+paths in its branch when its task says the owner approved the change; the owner's review of the
+PR is the guard, not a prompt in the session (`ask` rules stop unattended sessions,
+[agent-setup.md](agent-setup.md#hooks-and-permissions)). The no-go paths in `AGENTS.md` are denied
+outright. Attacks have
 arrived through each of the agent-config paths ([security.md](security.md)).
 
 - Intent: `specs/`, `contracts/`, `docs/adr/`
-- Agent config: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json`, `.codex/`, `.gemini/`, `.cursor/`, `.vscode/`
+- Agent config: `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.agents/`, `.mcp.json`, `.codex/`, `.gemini/`, `.cursor/`, `.vscode/`
 - Repository policy: `.github/workflows/`, `.github/CODEOWNERS`, `renovate.json`, `.pre-commit-config.yaml` (git hooks)
 - Toolchain and package-manager policy: `rust-toolchain.toml`, `deny.toml`, `.cargo/config.toml`, `Cargo.toml`
 - Gates: `xtask/`, `clippy.toml`, `verification/`, `fuzz/`, `crates/domain/src/proofs.rs` (Kani reference)

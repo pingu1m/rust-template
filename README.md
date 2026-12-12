@@ -31,9 +31,9 @@ siblings with the same spec, contract scenarios and evidence idea:
   results of every required job into `target/evidence/bundle.json`; CI signs both with artifact
   attestations.
 - **Agent setup:** `AGENTS.md` (short index), `CLAUDE.md` (imports it), `.claude/settings.json`
-  (permissions plus hooks: check after every edit, clippy and tests before stopping; edits to
-  contracts, specs and gate config ask the owner first, and edits to the toolchain, supply-chain
-  and CI files are denied).
+  (permissions plus hooks: check after every edit, clippy and tests before stopping; edits to the
+  toolchain, supply-chain and CI files are denied, and nothing prompts, so unattended sessions
+  don't stall; CODEOWNERS review guards contracts, specs, gates and agent config).
 - **Supply chain:** crates.io only, licence allow-list, advisories, a 3-day publish-age cooldown ready to enable (commented in `.cargo/config.toml` until the pinned Cargo supports it),
   `--locked` everywhere.
 
