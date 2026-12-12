@@ -142,42 +142,29 @@ jobs:
           name: mutants
           path: mutants.out
 
-{% raw %}  # Kani proofs for the pure core: every input, not samples. Harnesses run in parallel, and each
-  # has its own time limit. A run on main gets twice the pull request's limits, because run times
-  # vary between runs and private repositories get slower runners (docs/ci-budget.md#kani).
+{% raw %}  # Kani proofs for the pure core: every input, not samples. Kani is for small rules that prove in
+  # seconds: each harness gets two minutes here, and one that needs more is narrowed or parked
+  # behind `--cfg kani_slow` (docs/deeper-verification.md#slow-kani-harnesses). Kani passes a
+  # harness whose `kani::cover!` it can't satisfy, so the last step reads its log and fails on one.
   kani:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'push' && 60 || 30 }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Kani writes no log, and still passes, when the log's folder is missing.
+      - run: mkdir -p target/kani
       - uses: model-checking/kani-github-action@69d357bade1eb7b32bc3fc3d5c3d173c5bfa5237 # v1
         with:
           # Function contracts, stubbing and the per-harness timeout are still unstable Kani
-          # features; `--jobs` needs the terse output.
+          # features; `--jobs` needs the terse output. `cargo xtask kani` passes the same (tested).
           args: >-
             -p domain -Z function-contracts -Z stubbing -Z unstable-options --jobs
-            --output-format terse
-            --harness-timeout ${{ github.event_name == 'push' && '10m' || '5m' }}
-
-  # Laws too slow for the pull request's limit, kept in a `slow` module of the proofs behind the
-  # domain's `kani-slow` feature, so the `kani` job never builds them. Every push to main proves
-  # them, and every other harness again, before `verified` moves; nothing runs only on request
-  # (docs/deeper-verification.md#slow-kani-harnesses).
-  kani-slow:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: model-checking/kani-github-action@69d357bade1eb7b32bc3fc3d5c3d173c5bfa5237 # v1
-        with:
-          args: >-
-            -p domain --features kani-slow -Z function-contracts -Z stubbing -Z unstable-options
-            --jobs --output-format terse --harness-timeout 30m
+            --output-format terse --harness-timeout 2m --log-file target/kani/kani.log
+      - run: rustup toolchain install
+      - name: Fail on a cover property Kani could not satisfy
+        run: cargo xtask kani --covers target/kani/kani.log
 {% endraw %}
 
 {% if formal_model %}
@@ -320,13 +307,12 @@ jobs:
 
   # One record of every required job for this commit: each job's result plus the gate evidence,
   # signed. Not a required check itself; it reports on the required ones and on the two jobs that
-  # are not required yet (store-integration, package). `mutants` runs only on pull requests and
-  # `kani-slow` only on pushes to main, so the bundle names each only there.
+  # are not required yet (store-integration, package). `mutants` runs only on pull requests, so
+  # the bundle names it only there.
   evidence-bundle:
     needs:
       - gate
       - kani
-      - kani-slow
 {% endraw %}
 {% if formal_model %}
       - lean
@@ -369,14 +355,13 @@ jobs:
           STORE_INTEGRATION: ${{ needs.store-integration.result }}
           PACKAGE: ${{ needs.package.result }}
           MUTANTS: ${{ github.event_name == 'pull_request' && format('mutants={0}', needs.mutants.result) || '' }}
-          KANI_SLOW: ${{ github.event_name == 'push' && format('kani-slow={0}', needs.kani-slow.result) || '' }}
         run: >-
           cargo xtask evidence-bundle "gate=$GATE" "kani=$KANI" "fuzz=$FUZZ"
 {% endraw %}
 {% if formal_model %}
           "lean=$LEAN"
 {% endif %}
-          "store-integration=$STORE_INTEGRATION" "package=$PACKAGE" $MUTANTS $KANI_SLOW
+          "store-integration=$STORE_INTEGRATION" "package=$PACKAGE" $MUTANTS
       # cargo-cyclonedx writes one BOM per crate and defaults to spec 1.3; the shipped binary is
       # the `cli` crate, so its BOM (every crate it links) is the one attested.
       - name: Write the SBOM (CycloneDX 1.5) of the shipped binary

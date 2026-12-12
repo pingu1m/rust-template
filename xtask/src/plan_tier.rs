@@ -1,8 +1,8 @@
 //! `cargo xtask plan-tier`: a plan written for a cheap implementer carries what it can't work
 //! out alone.
 //!
-//! A plan whose `Tier:` line says `cheap` must have `## Facts`, `## Allowed files`, `## Forbidden`
-//! and `## Stop conditions` sections and at least one `### Step` heading; every step must hold a
+//! A plan whose `Tier:` line says `cheap` must have `## Facts`, `## Allowed files`, `## Forbidden`,
+//! `## Stop conditions` and `## Completion report` sections and at least one `### Step` heading; every step must hold a
 //! "Test first" line and a "Done when" line that runs a type check (`cargo check`, `cargo clippy`
 //! or the gate) (plans/README.md, research sp-02). Cheap models follow a plan literally and
 //! rarely ask when it is ambiguous, so a missing stop rule or finish line is filled by a guess.
@@ -15,13 +15,17 @@ use std::path::Path;
 use crate::say;
 
 /// The sections a cheap-tier plan needs, each with what it must say; a heading may add words.
-const REQUIRED_SECTIONS: [(&str, &str); 4] = [
+const REQUIRED_SECTIONS: [(&str, &str); 5] = [
     ("## Facts", "list the call shapes and paths you checked"),
     ("## Allowed files", "list the files the steps may touch"),
     ("## Forbidden", "list what no step may do"),
     (
         "## Stop conditions",
         "say when the implementer stops and hands back",
+    ),
+    (
+        "## Completion report",
+        "ask for DONE or BLOCKED and a claims table of commands with exit codes",
     ),
 ];
 
@@ -168,7 +172,7 @@ mod tests {
     use super::{cheap_plan_problems, check};
 
     /// The parts of a complete cheap-tier plan, by name.
-    const SECTIONS: [(&str, &str); 5] = [
+    const SECTIONS: [(&str, &str); 6] = [
         (
             "facts",
             "## Facts (verified 2026-12-05)\n\n- `parse` takes one `&str`\n",
@@ -186,6 +190,10 @@ mod tests {
              `cargo nextest run` prints 1 passed\n\n\
              ### Step 2: render\n\n**Test first** (xtask/src/x.rs, `renders`)\n\n\
              Done when: `cargo xtask ci` passes\n",
+        ),
+        (
+            "report",
+            "## Completion report\n\nStatus DONE or BLOCKED, and the claims table.\n",
         ),
     ];
 
@@ -222,6 +230,16 @@ mod tests {
             [
                 "`Tier: cheap` plan has no `## Allowed files` section; list the files the steps may touch, or plan for a higher tier",
                 "`Tier: cheap` plan has no `## Stop conditions` section; say when the implementer stops and hands back, or plan for a higher tier",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cheap_tier_plan_without_a_completion_report_fails() {
+        assert_eq!(
+            cheap_plan_problems(&cheap_plan(&["report"])),
+            [
+                "`Tier: cheap` plan has no `## Completion report` section; ask for DONE or BLOCKED and a claims table of commands with exit codes, or plan for a higher tier",
             ]
         );
     }

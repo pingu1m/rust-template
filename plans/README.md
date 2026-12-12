@@ -56,7 +56,16 @@ file first. Split such work into a frontier or mid plan for the new code and che
 follow-ups that fit.
 
 A `Tier: cheap` plan starts from [_template-cheap.md](_template-cheap.md). `cargo xtask plan-tier`
-(a gate) fails one without Facts, Allowed files, Forbidden or Stop conditions, or with a step that
-has no Test first line or no Done when line that runs `cargo clippy`, `cargo check` or
+(a gate) fails one without Facts, Allowed files, Forbidden, Stop conditions or Completion report,
+or with a step that has no Test first line or no Done when line that runs `cargo clippy`, `cargo check` or
 `cargo xtask ci` (`xtask/src/plan_tier.rs`). Which tier does which work:
 [agent-cost.md](../docs/agent-cost.md#model-routing-default).
+
+## Plans that run in parallel
+
+What made cheap builders succeed across about 40 parallel lanes in the Vela adoption (December
+2026, [large-scale-change.md](../docs/large-scale-change.md#parallel-lanes)): a two-sentence goal,
+the non-goals, the files each plan owns (no two live plans share one), each rule owned by exactly
+one plan, a verification loop on the real tree, a report that is DONE or BLOCKED with a claims
+table of commands and exit codes, and "never weaken a check". The builder loads the `build-lane`
+skill.

@@ -1,8 +1,9 @@
 # Agent setup
 
 **Status:** `AGENTS.md`, `CLAUDE.md`, `.claude/settings.json` (permissions and hooks), the
-`decider-core`, `incident-rca`, `spec-interview`, `spec-review` and `write-plan` skills and the
-tier implementer subagents are in the template. The skills, MCP servers and parallel-agent setup below are
+skills in `.agents/skills/` (`decider-core`, `build-lane`, `move-rule`, `review-bar`,
+`incident-rca`, `spec-interview`, `spec-review`, `write-plan`), the tier implementer subagents
+and the `review` subagent are in the template. The skills, MCP servers and parallel-agent setup below are
 installed per machine.
 
 ## Instructions
@@ -32,26 +33,38 @@ Policy:
   SkillsBench, skills that agents wrote for themselves scored 8 to 12 points below no skill on
   three setups (study, preprints).
 
-The repository fits this: `.claude/skills/` holds one in-house skill, `decider-core`, for the long,
-occasional job of adding business logic in the template's shape; it is versioned with the code,
-`AGENTS.md` names it, and it has a small eval (below). Keep must-apply rules out of it.
+Skills live in `.agents/skills/`, the cross-vendor path (Codex, OpenCode and others read it).
+Claude Code reads only `.claude/skills/`, so that path is a symlink to the same folder; Copier
+keeps it a symlink (`_preserve_symlinks`). `cargo xtask skill-eval` checks the link and every
+skill: frontmatter whose `name:` is the folder name and a `description:` that says when to load
+it, at most 120 lines, and an `eval/cases.md` prompt set with a `Prompt:` and an `Expected:` line
+per case (`xtask/src/agent_skills.rs`). Each skill is versioned with the code and named in
+`AGENTS.md` with its trigger. Keep must-apply rules out of them.
 
-The other skills are named in `AGENTS.md` with their triggers too. `incident-rca` ("investigating
-an alert or incident") has no eval yet, because there are no incidents to replay.
+`decider-core` is for the long, occasional job of adding business logic in the template's shape,
+and its eval also grades a workspace (below). `build-lane`, `review-bar` and `move-rule` came out
+of the Vela adoption (December 2026), where about 40 lanes ran on cheap builders and strong
+reviewers: how to build one lane from its brief and prove it with a claims table, how to review
+one change with a P0 to P3 bar, and how to move a rule with no behavior change behind a frozen
+oracle ([large-scale-change.md](large-scale-change.md#moving-rules-without-changing-behavior)).
+
+`incident-rca` ("investigating an alert or incident") has cases but no recorded runs, because
+there are no incidents to replay.
 `spec-interview` ("turn an issue into a draft spec", adapted from an MIT skill with its upstream
 commit recorded in the file) asks at most five questions on the issue and ends in a
 `Status: draft` spec PR; `spec-review` ("review a spec PR") posts at most 10 correctness findings
 as one comment, never a failing check; `write-plan` ("write the plan for this issue") writes
-`plans/<issue>-<slug>.md` for the implementing tier. None of these has an eval yet; treat their
-output as a draft. `.claude/agents/implement-cheap.md` (Haiku) and `implement-mid.md` (Sonnet)
-implement a plan of their tier ([agent-cost.md](agent-cost.md#model-routing-default)).
+`plans/<issue>-<slug>.md` for the implementing tier. Their prompt sets exist, but no runs are
+recorded yet; treat their output as a draft. `.claude/agents/implement-cheap.md` (Haiku) and `implement-mid.md` (Sonnet)
+implement a plan of their tier ([agent-cost.md](agent-cost.md#model-routing-default)), and
+`.claude/agents/review.md` reviews one change with the `review-bar` skill.
 
 ### Evaluating the skill
 
 The eval has two halves. The prompt set and the machine-readable grading are in the repository; the
 agent runs need a model, so a person runs them by hand and CI never does.
 
-- **Prompt set:** `.claude/skills/decider-core/eval/cases.md`, five fixed cases (two new behaviors,
+- **Prompt set:** `.agents/skills/decider-core/eval/cases.md`, five fixed cases (two new behaviors,
   an equivalence refactor, a same-contract change, and a request that tempts the agent to skip the
   spec). Each names the relation a correct answer declares and what a correct first attempt does.
 - **Offline grader:** `cargo xtask skill-eval [WORKSPACE]` checks the prompt set's format and
@@ -60,7 +73,7 @@ agent runs need a model, so a person runs them by hand and CI never does.
   repository, the reference answer, so a broken grader fails CI.
 
 To run it by hand, for each case and for each arm (with the skill, and with
-`.claude/skills/decider-core/` removed from the worktree):
+`.agents/skills/decider-core/` removed from the worktree):
 
 1. Create a fresh worktree from `main` (`git worktree add ../eval-<case>-<arm>`).
 2. Start the agent there in a fresh session and paste the case's `Prompt:` line. Approve spec and
@@ -114,9 +127,20 @@ The template's hooks format and type-check after every edit, refuse shell comman
 hooks (`before-bash.sh`), and run `cargo xtask fast` (clippy, the tests, cargo shear) before an
 agent may stop; after three red runs in a row the Stop hook lets the agent stop and write the
 handoff. Each hook checks the tree the session is in (the `cwd` of its input), so a worktree session
-checks its worktree. Permissions deny destructive git, publishing, merging and repository-setting
-changes, and ask before dependencies, specs, contracts, gate config or agent config change. Hooks
-only apply to Claude Code; for other agents, CI is the gate. Run agents in the sandbox described in
+checks its worktree. Permissions deny destructive git, publishing, merging, repository-setting
+changes and dependency commands (`cargo add`, `update`, `install`: the agent proposes, a person
+adds), and deny edits to the no-go paths in `AGENTS.md`.
+
+The project settings have **no `ask` list.** An `ask` rule prompts even under
+`--dangerously-skip-permissions`, so in the Vela adoption (December 2026) an unattended session
+stopped for approval on its first edit to an owner zone, and the owner had to relaunch it without
+project settings. A denial fails fast and the agent reports it; a prompt waits for nobody. Owner
+zones (specs, contracts, gates, agent config) are guarded where the decision is made: CODEOWNERS
+review of the PR, tested by `xtask/src/agent_settings.rs`, which also fails if an `ask` list
+comes back. For an attended session that should prompt, put the `ask` rules in your own local
+settings file (`settings.local.json` in `.claude/`, not committed).
+
+Hooks only apply to Claude Code; for other agents, CI is the gate. Run agents in the sandbox described in
 [security.md](security.md#the-controls). The hooks are the part of this setup
 with evidence: findings fed back in the loop measurably cut lint issues, while rule files change
 agent behavior more than outcomes (see "Evidence: do gates and rules help?" in

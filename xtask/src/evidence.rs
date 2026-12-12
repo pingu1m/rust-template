@@ -30,6 +30,7 @@ const POLICY_PATHS: &[&str] = &[
     ".cargo/config.toml",
     ".cargo/mutants.toml",
     ".claude",
+    ".agents",
     "AGENTS.md",
     "CLAUDE.md",
     ".github/workflows",

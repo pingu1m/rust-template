@@ -169,8 +169,7 @@ December 2026, first one cold): budget with that column when your repository is 
 | Job | Required | `timeout-minutes` | Measured, public | Measured, private |
 |---|---|---:|---|---|
 | `gate` | yes | 20 | 0.4–0.9 min | 0.8–2.2 min |
-| `kani` | yes | 30 (60 on main) | 0.5–0.8 min | 0.7–0.9 min with the example's harnesses; 27 min for one real domain's four harnesses before they were narrowed ([Kani](#kani)) |
-| `kani-slow` (push to main only) | no; `verified` waits for it | 90 | about the `kani` job's time while no harness is in the `slow` module | not measured yet |
+| `kani` | yes | 30 | 0.5–0.8 min | 0.7–0.9 min with the example's harnesses; 27 min for one real domain's four harnesses before they were narrowed ([Kani](#kani)) |
 | `lean` (formal model only) | yes | 20 | 0.6–0.8 min | 1.2–1.6 min |
 | `fuzz` | yes | 15 | 1.8–2.0 min | 2.3–2.6 min |
 | `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) | 0.8–1.7 min on small diffs; 5.5 min on a 2,500-line domain replacement (134 mutants) |
@@ -198,24 +197,17 @@ a private 2-vCPU runner, and the same commit's harnesses ran up to 25% slower on
 another (measured, December 2026). That project's `kani` job passed its pull request at 27 of 30
 minutes and was cancelled at 30 on main, so `verified` stayed behind.
 
-So the `kani` job runs the harnesses in parallel (`--jobs`, one per vCPU) and gives each its own
-limit: 5 minutes on a pull request and in the merge queue, 10 minutes on a push to main, with the
-job capped at 30 and 60 minutes. A pull request that passes leaves every harness, and the job,
-twice its time on main. A harness over its limit fails the pull request with `CBMC timed out`, and
-the summary names it. The budget (opinion): keep each harness under half its limit and the job
-under 15 minutes in the pull request's log. Each harness's block in the log starts with
+So the `kani` job runs the harnesses in parallel (`--jobs`, one per vCPU) and gives each two
+minutes, on a pull request and on main alike, with the job capped at 30. Kani is for rules that
+prove in seconds: in the Vela adoption (December 2026) about 20 harnesses over event lists and
+strings never finished in 6 minutes, and the 30-minute post-merge job this template used to run for
+slow laws would only have held `verified` back. A harness over its limit fails with `CBMC timed
+out`, and the summary names it. Each harness's block in Kani's log starts with
 `Thread <n>: Checking harness <name>...` and ends with `Verification Time: <seconds>`. Narrow a
-slow harness ([deeper-verification.md](deeper-verification.md#slow-kani-harnesses)) rather than
-raising a limit; a limit is a gate setting, so raising one is the owner's call.
-
-A law that stays over budget after narrowing, because the expensive arithmetic is the law itself,
-moves to the proofs' `slow` module behind the domain's `kani-slow` feature. The `kani` job never
-builds it; the `kani-slow` job, on every push to main, runs every harness with the feature on and
-30 minutes per harness (job capped at 90), in parallel with the other post-merge jobs. It is part
-of the `ci` workflow that `verify-main` calls, so `verified` moves only when it passes: every
-harness runs on main before a deploy can see the commit. The cost is the delay: a pull request
-that breaks a slow law merges, fails on main and holds `verified` back until a fix lands. With
-nothing in `slow` the job reruns the fast harnesses, about a minute.
+slow harness or park it behind `--cfg kani_slow`
+([deeper-verification.md](deeper-verification.md#slow-kani-harnesses)) rather than raising the
+limit; a limit is a gate setting, so raising one is the owner's call. A parked harness runs only
+on request (`cargo xtask kani --slow`) and is not evidence for a spec row.
 
 ## Private repositories on the free plan
 

@@ -186,10 +186,9 @@ The formal model, in this repository and in projects generated with `formal_mode
 Local commands:
 
 ```bash
-# the `kani` job's command; add `--harness <name>` to time one harness
-cargo kani -p domain -Z function-contracts -Z stubbing -Z unstable-options --jobs --output-format terse --harness-timeout 5m
-# the `kani-slow` job's command (main only): the `slow` module too, with its larger limit
-cargo kani -p domain --features kani-slow -Z function-contracts -Z stubbing -Z unstable-options --jobs --output-format terse --harness-timeout 30m
+cargo xtask kani                      # the `kani` job: CI's flags, a budget, covers checked
+cargo xtask kani --harness <name>     # one harness, to time it
+cargo xtask kani --slow               # the parked harnesses too, with a 30-minute limit each
 cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60
 ```
 
@@ -204,8 +203,25 @@ AENEAS_DIR=/path/to/aeneas-release verification/aeneas/extract.sh --check   # af
 
 ## Slow Kani harnesses
 
-The `kani` job gives each harness 5 minutes on a pull request and 10 on main; budget half of that
-([ci-budget.md](ci-budget.md#kani)). The example's harnesses only add and subtract. Real business
+**Kani is for small pure rules that prove in seconds:** a status transition, a guard, checked
+arithmetic, one command's decision over a copyable state. It is not for folds over event lists of
+unknown length, or for states holding `String`s or collections: the solver unrolls every loop
+and every byte compare. In the Vela adoption (December 2026, a 486,000-line workspace) about 20
+harnesses of that shape never finished in 6 minutes, one finished proof used 57 GB and froze a
+machine, and a worker day spent on proofs found no production bug; unit, property and
+frozen-oracle differential tests carried those rules. So the `kani` job gives each harness two
+minutes (about half a minute on a laptop), and a harness that needs more is narrowed with the
+tactics below or parked.
+
+Run the proofs with `cargo xtask kani` (`xtask/src/kani.rs`), never with a timer around
+`cargo kani`: a `timeout` or `perl alarm` kills `cargo` and leaves `cbmc` running. The runner
+starts Kani in its own process group, kills the whole group when its budget runs out, and fails
+when a `kani::cover!` was not satisfied. Kani itself reports such a cover and still prints
+`VERIFICATION:- SUCCESSFUL` with exit code 0, so without this check a harness whose assumptions
+rule out its own case passes. Run one heavy build per machine: a proof next to another build is
+slower and can starve it.
+
+Narrow a slow harness first. The example's harnesses only add and subtract. Real business
 arithmetic is where Kani stops scaling: in one project's drive (December 2026) a token bucket's
 harnesses (millitokens times rate times elapsed milliseconds, all `u64`) took 1.5 to 2.5 minutes
 each on a laptop, and one with a symbolic request time didn't finish in 15. The solver turns each
@@ -240,28 +256,46 @@ multiplication or division of two symbolic 64-bit values into a large circuit, s
   ([ci-budget.md](ci-budget.md)). Time both ways: in one drive kissat halved a rounding law
   (110 s instead of 210 to 238 s) and made another harness 12 times slower.
 
-**A law that is slow by nature** (the law *is* the 128-bit product and division, so no tactic above
-shrinks it; one drive's rounding law took 110 s on a laptop with the best solver, so about 7 to 13
-minutes on a private runner, over the pull request's 5) goes in a `slow` module of the proofs:
+**Park what narrowing can't fix.** A harness that still needs more than the job's limit stays in
+the code but out of the job:
 
 ```rust
-// in crates/domain/src/proofs.rs
-#[cfg(feature = "kani-slow")]
-mod slow;
+// Too slow for the `kani` job's two minutes: about 4 minutes on a laptop, 128-bit product.
+#[cfg_attr(kani_slow, kani::proof)]
+#[cfg_attr(kani_slow, kani::unwind(3))]
+fn rounding_never_overcharges() { /* ... */ }
 ```
 
-The `kani` job doesn't enable the domain's `kani-slow` feature, so it never builds them. The
-`kani-slow` job runs on every push to main with the feature on and a 30-minute limit per harness,
-and proves every harness, the slow ones included; it belongs to the `ci` workflow, so `verified`
-moves only after it passes. A slow law therefore never runs only on request, but a pull request
-that breaks one merges and fails on main: `verified` stays behind until a fix lands. Keep the
-module small, say in the spec's Evidence cell that the harness runs on main, and move a law out of
-`slow` as soon as narrowing brings it under budget. Put the feature gate only on the `slow` module.
+A parked harness still compiles with every Kani run, so it can't rot, and `cargo xtask kani
+--slow` proves it on request. It is not evidence: `cargo xtask spec-evidence` rejects a spec row
+that cites only a parked harness, so the rule it covers needs a property, simulation or
+differential test in its Evidence cell. Don't spend more agent time on a parked harness; move it
+back when a refactor makes it fast, or delete it.
 
-Time one harness before CI with the `kani` job's command under [Running examples](#running-examples) plus `--harness <name>`; its output ends
-with `Verification Time`. Kani's per-harness limit (`--harness-timeout`) needs `-Z unstable-options`,
-and the contracts and stubs need `-Z function-contracts -Z stubbing`, so copy the whole command. CI's runner can be several times slower than a
-laptop, so a harness that takes more than a minute locally is worth narrowing first.
+## Writing a harness
+
+Each of these came from harnesses agents wrote in the Vela adoption:
+
+- **Compile it.** `cargo xtask kani --harness <name>` before you call it done; a harness Kani never
+  built proves nothing, and the gate's `cargo clippy` doesn't build `#[cfg(kani)]` code.
+- **A symbolic input.** A harness over fixed values is a unit test that costs a solver run; write
+  it as a test. `cargo xtask skill-eval` fails a harness with no `kani::any` (or `any_…` helper).
+- **A cover for each path the assertion talks about**, and the runner fails when one is not
+  satisfied. Check the cover against your own `kani::assume`s: an assumption that excludes the
+  covered case makes the proof vacuous.
+- **An unwind bound above every loop, including hidden ones.** Comparing strings or slices loops
+  once per byte, so a harness that compares error codes needs `#[kani::unwind(N)]` with `N` above
+  the longest one, and a comment saying why (rule 3 below).
+- **Nondeterminism that means something.** A symbolic flag that matters only when another flag is
+  true checks nothing when that flag is false; derive both from one symbolic enum, or assume the
+  combination you mean.
+- **No assertion messages formatted at run time** (`assert!(x, "{y}")`): formatting is code the
+  solver must explore. Use a fixed message.
+
+Time one harness before CI with `cargo xtask kani --harness <name>`; Kani's log
+(`target/kani/kani.log`) ends each harness with `Verification Time`. CI's runner can be several
+times slower than a laptop, so a harness that takes more than about 30 seconds locally is worth
+narrowing first.
 
 ## Rules learned from running the examples
 

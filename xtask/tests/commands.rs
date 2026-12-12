@@ -55,8 +55,8 @@ fn help_and_no_command_print_the_usage_and_succeed() {
 }
 
 #[test]
-fn ci_reports_each_gate_and_fails_on_the_first_failure() {
-    // Without a PATH no gate program can start, so the first gate fails at once.
+fn ci_names_every_missing_tool_before_any_gate_runs() {
+    // Without a PATH no tool can start, so the preflight names each one and no gate runs.
     let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .arg("ci")
         .env("PATH", "")
@@ -65,8 +65,18 @@ fn ci_reports_each_gate_and_fails_on_the_first_failure() {
     assert!(!output.status.success());
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.starts_with("== fmt\n!! fmt failed: could not start `cargo`"),
+        stdout.starts_with("!! preflight failed: missing tools"),
         "{stdout}"
     );
-    assert_eq!(stderr(&output), "xtask ci: failed gates: fmt\n");
+    for tool in [
+        "cargo nextest (gate `test`)",
+        "cargo deny (gate `deny`)",
+        "cargo-machete (gate `machete`)",
+        "cargo shear (gate `shear`)",
+        "typos (gate `typos`)",
+    ] {
+        assert!(stdout.contains(tool), "{tool} in {stdout}");
+    }
+    assert!(!stdout.contains("== fmt"), "{stdout}");
+    assert_eq!(stderr(&output), "xtask ci: failed gates: preflight\n");
 }

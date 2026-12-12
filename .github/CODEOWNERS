@@ -7,6 +7,7 @@
 /.cargo/               @pingu1m
 /xtask/layers.toml     @pingu1m
 /.claude/              @pingu1m
+/.agents/              @pingu1m
 /.github/              @pingu1m
 /AGENTS.md             @pingu1m
 /CLAUDE.md             @pingu1m
