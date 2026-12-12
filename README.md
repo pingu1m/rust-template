@@ -79,8 +79,15 @@ including every file that encodes the example ledger, is in
    uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
    ```
 
-   It asks for the project name and the owner, and the new project passes its own gate as
-   generated. Install the tools below and the git hooks once per clone with `cargo xtask hooks`
+   It asks for the project name, the owner and two options, and the new project passes its own
+   gate as generated:
+
+   | Option | Default | Pick the other answer when |
+   |---|---|---|
+   | `formal_model` | false | the rules have an objective, slow-changing spec and a mistake is expensive: you get a Lean model and Aeneas ([ADR 0002](docs/adr/0002-formal-model-opt-in.md)) |
+   | `delivery` | gated: CI, pull requests, review | `prototype`: the software has not proven its value yet. No external CI; the author reviews their own change against the definition of done; the gate runs locally on a clean commit; the dev build and the deployed build are each used once for real ([`docs/prototype-flow.md`](docs/prototype-flow.md)). Leave it once real users, money or a second person depend on it |
+
+   Install the tools below and the git hooks once per clone with `cargo xtask hooks`
    (people only: agents never install, skip or edit hooks, and never use `--no-verify`).
 2. Rename the example domain in one PR: `cargo xtask rename <name>`, `cargo fmt --all`, the gate.
 3. Merge your spec as a spec PR with `**Status:** draft`, then replace the ledger with your domain

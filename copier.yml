@@ -16,9 +16,11 @@ _envops:
   lstrip_blocks: true
 # Every twin (a plain file with a .jinja file beside it) is rendered by Copier, which skips the
 # plain file; excluding the plain path would also drop the rendered one. `cargo xtask tidy` checks
-# each twin renders back to its plain file with this repository's answers (formal_model true).
+# each twin renders back to its plain file with this repository's answers (formal_model true,
+# delivery gated).
 # `README.md.jinja` is the new project's own README, not a copy of this one.
-# The formal-model paths must match `FORMAL_MODEL_PATHS` in xtask/src/template_copies.rs (tested).
+# The formal-model paths must match `FORMAL_MODEL_PATHS` in xtask/src/template_copies.rs, and the
+# delivery paths `PROTOTYPE_PATHS` and `GATED_PATHS` there (tested).
 _exclude:
   - copier.yml
   - .git
@@ -30,6 +32,9 @@ _exclude:
   - "{% if not formal_model %}verification/check-axioms.sh{% endif %}"
   - "{% if not formal_model %}crates/domain/tests/it/lean_oracle.rs{% endif %}"
   - "{% if not formal_model %}.github/workflows/aeneas.yml{% endif %}"
+  - "{% if delivery == 'prototype' %}.github/workflows{% endif %}"
+  - "{% if delivery == 'prototype' %}.github/pull_request_template.md{% endif %}"
+  - "{% if delivery != 'prototype' %}docs/prototype-flow.md{% endif %}"
 
 project_name:
   type: str
@@ -52,3 +57,16 @@ formal_model:
     Add a Lean reference model with kernel-checked theorems? Worth it only for rules with an
     objective, slow-changing spec where a mistake is expensive (money, parsers, crypto). See
     docs/deeper-verification.md#should-this-be-proved
+
+# Gated by default: CI, pull requests and review before merge. Prototype is for software that has
+# not proven its value yet: no external CI, the author reviews their own change, and two real runs
+# (the dev build, then the deployed one) prove it (docs/prototype-flow.md in the template).
+delivery:
+  type: str
+  default: gated
+  choices: [gated, prototype]
+  help: >-
+    How changes ship. gated: GitHub CI, pull requests and review before merge. prototype: no
+    external CI; the local gate on a clean commit, the author's own review against the definition
+    of done, then the dev build and the deployed build each used once for real. See
+    docs/template-sync.md#what-is-templated

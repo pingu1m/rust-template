@@ -3,12 +3,12 @@
 //!
 //! GitHub reads this repository's real files, while projects made with Copier get the rendered
 //! `.jinja` copies (Copier skips a file that has a `.jinja` twin). A copy differs from its file only
-//! in the templated owner lines and in the lines that depend on the `formal_model` answer, so
-//! rendering it with this repository's own answers ([`TEMPLATE_ANSWERS`], `formal_model` true)
-//! must give the file back byte for byte; otherwise one of the two was edited alone. A `.jinja`
-//! file that is neither a listed copy nor one of Copier's own files fails, so no copy goes
-//! unchecked. `.github/CODEOWNERS` ends with a block for template-only paths that its copy leaves
-//! out; the copy must name no path a project doesn't get.
+//! in the templated owner lines and in the lines that depend on the `formal_model` and `delivery`
+//! answers, so rendering it with this repository's own answers ([`TEMPLATE_ANSWERS`],
+//! `formal_model` true, `delivery` gated) must give the file back byte for byte; otherwise one of
+//! the two was edited alone. A `.jinja` file that is neither a listed copy nor one of Copier's own
+//! files fails, so no copy goes unchecked. `.github/CODEOWNERS` ends with a block for
+//! template-only paths that its copy leaves out; the copy must name no path a project doesn't get.
 //!
 //! The project README (`README.md.jinja`) is its own short page, not a copy of this repository's
 //! README: it must render a title from `project_name`, every relative link in it must resolve, and
@@ -27,6 +27,7 @@ const COPIES: &[(&str, &str)] = &[
     ("LICENSE.jinja", "LICENSE"),
     ("ops/slo.yaml.jinja", "ops/slo.yaml"),
     ("AGENTS.md.jinja", "AGENTS.md"),
+    (".pre-commit-config.yaml.jinja", ".pre-commit-config.yaml"),
     (".github/workflows/ci.yml.jinja", ".github/workflows/ci.yml"),
     (
         ".github/workflows/verify-main.yml.jinja",
@@ -69,6 +70,19 @@ pub(crate) const FORMAL_MODEL_PATHS: &[&str] = &[
 
 /// The line in a project's Copier answers that says it has no formal model.
 const NO_FORMAL_MODEL: &str = "formal_model: false";
+
+/// The paths a project generated with `delivery` prototype doesn't get: it has no external CI and
+/// no pull-request form, because the author reviews and ships (`docs/prototype-flow.md`).
+/// `copier.yml` excludes exactly these (tested).
+pub(crate) const PROTOTYPE_PATHS: &[&str] =
+    &[".github/workflows", ".github/pull_request_template.md"];
+
+/// The paths a project generated with `delivery` gated (or before the question existed) doesn't
+/// get: the prototype flow. `copier.yml` excludes exactly these (tested).
+pub(crate) const GATED_PATHS: &[&str] = &["docs/prototype-flow.md"];
+
+/// The line in a project's Copier answers that says it ships as a prototype.
+const PROTOTYPE: &str = "delivery: prototype";
 
 /// The file a project made with Copier records its answers in.
 const ANSWERS_FILE: &str = ".copier-answers.yml";
@@ -121,8 +135,9 @@ pub(crate) fn check(root: &Path) -> Vec<String> {
 }
 
 /// The paths a project made with Copier doesn't have because they stay in the template: the
-/// template-only paths, and the formal-model paths when it answered `formal_model` false. Empty in
-/// the template itself and in a folder Copier didn't make.
+/// template-only paths, the formal-model paths when it answered `formal_model` false, and the
+/// paths its `delivery` answer leaves out. Empty in the template itself and in a folder Copier
+/// didn't make.
 pub(crate) fn paths_left_in_the_template(root: &Path) -> Vec<&'static str> {
     let Ok(answers) = fs::read_to_string(root.join(ANSWERS_FILE)) else {
         return Vec::new();
@@ -134,7 +149,19 @@ pub(crate) fn paths_left_in_the_template(root: &Path) -> Vec<&'static str> {
     if answers.lines().any(|line| line.trim() == NO_FORMAL_MODEL) {
         paths.extend_from_slice(FORMAL_MODEL_PATHS);
     }
+    paths.extend_from_slice(if is_prototype(root) {
+        PROTOTYPE_PATHS
+    } else {
+        GATED_PATHS
+    });
     paths
+}
+
+/// Whether this is a project Copier made with `delivery` prototype: no external CI, so nothing
+/// here may expect `.github/workflows/`.
+pub(crate) fn is_prototype(root: &Path) -> bool {
+    fs::read_to_string(root.join(ANSWERS_FILE))
+        .is_ok_and(|answers| answers.lines().any(|line| line.trim() == PROTOTYPE))
 }
 
 /// The CODEOWNERS text up to its template-only block, which projects don't get.
@@ -239,8 +266,9 @@ fn relative_links(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Renders a copy the way Copier does with this repository's answers (`formal_model` true):
-/// whole-line `{% if formal_model %}`, `{% if not formal_model %}`, `{% else %}` and
+/// Renders a copy the way Copier does with this repository's answers (`formal_model` true,
+/// `delivery` gated): whole-line `{% if formal_model %}`, `{% if not formal_model %}`,
+/// `{% if delivery == 'prototype' %}`, `{% if delivery != 'prototype' %}`, `{% else %}` and
 /// `{% endif %}` tags keep or drop the lines between them, a line-opening `{% raw %}` and a
 /// `{% endraw %}` line leave nothing behind, and every `{{ name }}` becomes its answer.
 fn render(template: &str) -> String {
@@ -248,8 +276,10 @@ fn render(template: &str) -> String {
     let mut conditions: Vec<bool> = Vec::new();
     for line in template.split_inclusive('\n') {
         match line.trim() {
-            "{% if formal_model %}" => conditions.push(true),
-            "{% if not formal_model %}" => conditions.push(false),
+            "{% if formal_model %}" | "{% if delivery != 'prototype' %}" => conditions.push(true),
+            "{% if not formal_model %}" | "{% if delivery == 'prototype' %}" => {
+                conditions.push(false);
+            }
             "{% else %}" => {
                 if let Some(last) = conditions.last_mut() {
                     *last = !*last;
@@ -278,15 +308,22 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        COPIES, FORMAL_MODEL_PATHS, TEMPLATE_ONLY_PATHS, check, excluded_paths,
-        paths_left_in_the_template, relative_links, render,
+        COPIES, FORMAL_MODEL_PATHS, GATED_PATHS, PROTOTYPE_PATHS, TEMPLATE_ONLY_PATHS, check,
+        excluded_paths, is_prototype, paths_left_in_the_template, relative_links, render,
     };
 
-    /// The paths `copier.yml` excludes only when `formal_model` is false.
-    fn formal_model_exclusions(settings: &str) -> Vec<String> {
+    /// The condition of `copier.yml`'s exclusions for a project without the formal model.
+    const NO_MODEL: &str = "{% if not formal_model %}";
+    /// The condition of `copier.yml`'s exclusions for a prototype project.
+    const PROTOTYPE: &str = "{% if delivery == 'prototype' %}";
+    /// The condition of `copier.yml`'s exclusions for a gated project.
+    const GATED: &str = "{% if delivery != 'prototype' %}";
+
+    /// The paths `copier.yml` excludes only when `condition` holds.
+    fn exclusions_when(settings: &str, condition: &str) -> Vec<String> {
         settings
             .lines()
-            .filter(|line| line.contains("{% if not formal_model %}"))
+            .filter(|line| line.contains(condition))
             .filter_map(|line| excluded_paths(&format!("_exclude:\n{line}")).pop())
             .collect()
     }
@@ -337,6 +374,14 @@ mod tests {
     }
 
     #[test]
+    fn this_repository_renders_as_a_gated_project() {
+        let twin = "{% if delivery == 'prototype' %}\nno ci\n{% else %}\nci\n{% endif %}\n\
+                    {% if delivery != 'prototype' %}\nreviewers\n{% if not formal_model %}\nno lean\n\
+                    {% endif %}\n{% endif %}\n";
+        assert_eq!(render(twin), "ci\nreviewers\n");
+    }
+
+    #[test]
     fn links_are_read_without_anchors_and_urls() {
         let text = "[a](docs/x.md#y) [b](https://e.com) [c](#here) [d](AGENTS.md)";
         assert_eq!(
@@ -350,7 +395,8 @@ mod tests {
         let settings =
             "_exclude:\n  - copier.yml\n  - \"{% if not formal_model %}a/b{% endif %}\"\n\nx: 1\n";
         assert_eq!(excluded_paths(settings), ["copier.yml", "a/b"]);
-        assert_eq!(formal_model_exclusions(settings), ["a/b"]);
+        assert_eq!(exclusions_when(settings, NO_MODEL), ["a/b"]);
+        assert_eq!(exclusions_when(settings, PROTOTYPE), Vec::<String>::new());
     }
 
     #[test]
@@ -407,17 +453,28 @@ mod tests {
         let without_answers = paths_left_in_the_template(&root);
         fs::write(root.join(".copier-answers.yml"), "formal_model: true\n").expect("write");
         let with_model = paths_left_in_the_template(&root);
+        let model_is_prototype = is_prototype(&root);
         fs::write(root.join(".copier-answers.yml"), "formal_model: false\n").expect("write");
         let without_model = paths_left_in_the_template(&root);
+        fs::write(
+            root.join(".copier-answers.yml"),
+            "delivery: prototype\nformal_model: true\n",
+        )
+        .expect("write");
+        let prototype = paths_left_in_the_template(&root);
+        let prototype_is_prototype = is_prototype(&root);
         fs::write(root.join("copier.yml"), "").expect("write");
         let in_the_template = paths_left_in_the_template(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         assert_eq!(without_answers, Vec::<&str>::new());
-        assert_eq!(with_model, TEMPLATE_ONLY_PATHS);
+        assert_eq!(with_model, [TEMPLATE_ONLY_PATHS, GATED_PATHS].concat());
+        assert!(!model_is_prototype);
         assert_eq!(
             without_model,
-            [TEMPLATE_ONLY_PATHS, FORMAL_MODEL_PATHS].concat()
+            [TEMPLATE_ONLY_PATHS, FORMAL_MODEL_PATHS, GATED_PATHS].concat()
         );
+        assert_eq!(prototype, [TEMPLATE_ONLY_PATHS, PROTOTYPE_PATHS].concat());
+        assert!(prototype_is_prototype);
         assert_eq!(in_the_template, Vec::<&str>::new());
     }
 
@@ -433,17 +490,26 @@ mod tests {
     }
 
     #[test]
-    fn copier_excludes_exactly_the_formal_model_paths_and_they_exist_here() {
+    fn copier_excludes_exactly_the_answer_paths_and_they_exist_here() {
         // A project made with Copier has no copier.yml and nothing to compare.
         let Ok(settings) = fs::read_to_string(repo_root().join("copier.yml")) else {
             return;
         };
-        assert_eq!(formal_model_exclusions(&settings), FORMAL_MODEL_PATHS);
+        assert_eq!(exclusions_when(&settings, NO_MODEL), FORMAL_MODEL_PATHS);
+        assert_eq!(exclusions_when(&settings, PROTOTYPE), PROTOTYPE_PATHS);
+        assert_eq!(exclusions_when(&settings, GATED), GATED_PATHS);
         let always = excluded_paths(&settings);
         for path in TEMPLATE_ONLY_PATHS {
             assert!(always.contains(&(*path).to_owned()), "{path}");
         }
-        for path in FORMAL_MODEL_PATHS.iter().chain(TEMPLATE_ONLY_PATHS) {
+        for path in [
+            FORMAL_MODEL_PATHS,
+            TEMPLATE_ONLY_PATHS,
+            PROTOTYPE_PATHS,
+            GATED_PATHS,
+        ]
+        .concat()
+        {
             assert!(repo_root().join(path).exists(), "{path}");
         }
     }

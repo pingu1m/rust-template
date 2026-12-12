@@ -151,7 +151,13 @@ mod tests {
             .parent()
             .expect("repo root");
         let config = std::fs::read_to_string(root.join(".pre-commit-config.yaml"));
-        assert!(config.is_ok_and(|text| text.contains("entry: cargo xtask fast")));
+        // A prototype has no CI, so its pre-push hook runs the whole gate.
+        let pre_push = if crate::template_copies::is_prototype(root) {
+            "entry: cargo xtask ci\n"
+        } else {
+            "entry: cargo xtask fast\n"
+        };
+        assert!(config.is_ok_and(|text| text.contains(pre_push)));
         assert_eq!(check(root), Vec::<String>::new());
     }
 
