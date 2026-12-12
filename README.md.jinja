@@ -15,6 +15,20 @@ deposits and withdrawals. Agents start at
 
 Install the tools ([docs/onboarding.md](docs/onboarding.md)), then the git hooks once per clone:
 `cargo xtask hooks`. People install them; agents never install, skip or edit hooks, and never use
+{% if delivery == 'prototype' %}
+`--no-verify`. This project ships as a prototype: no external CI, the author reviews their own
+change, and the dev build and the deployed build are each used once for real
+([docs/prototype-flow.md](docs/prototype-flow.md)). `cargo xtask ci` is the only gate; the git
+pre-push hook runs it.
+
+1. Rename the example domain to the product's name: `cargo xtask rename <name>`, then
+   `cargo fmt --all` and the gate, as one commit.
+2. Write your spec under the domain's name (not the product's: the example keeps that name until
+   the next step) with `**Status:** draft`, and commit it first; then replace the example domain
+   and set the spec to `approved`.
+3. Write the deploy step of the release
+   ([docs/prototype-flow.md](docs/prototype-flow.md#release)).
+{% else %}
 `--no-verify`. The hooks are fast feedback; CI is the gate.
 
 1. Rename the example domain to the product's name: `cargo xtask rename <name>`, then
@@ -24,6 +38,7 @@ Install the tools ([docs/onboarding.md](docs/onboarding.md)), then the git hooks
    domain and set the spec to `approved` in the implementation PR.
 3. Configure GitHub. On a free private repository GitHub enforces no ruleset, so read the top of
    [docs/repository-setup.md](docs/repository-setup.md) first.
+{% endif %}
 
 Every step, and every file the example domain lives in:
 [docs/repository-setup.md](docs/repository-setup.md#starting-a-new-project).
@@ -34,7 +49,12 @@ Every step, and every file the example domain lives in:
 cargo xtask ci                # every gate; stop at the first failure
 cargo xtask ci --keep-going   # every gate; name every failure
 cargo xtask evidence          # every gate; write target/evidence/evidence.json
+{% if delivery == 'prototype' %}
+cargo xtask fast              # clippy, tests, cargo shear (the Stop hook)
+cargo xtask kani              # the Kani proofs, with a time budget
+{% else %}
 cargo xtask fast              # clippy, tests, cargo shear (the Stop hook and git pre-push)
+{% endif %}
 cargo xtask hooks             # install the git hooks; once per clone, people only
 cargo xtask --help            # the single checks
 ```
@@ -42,6 +62,10 @@ cargo xtask --help            # the single checks
 ## Where things are
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): the codemap and the layers.
+{% if delivery == 'prototype' %}
+- [docs/prototype-flow.md](docs/prototype-flow.md): how a change ships here, and when to leave
+  the prototype flow.
+{% endif %}
 - [docs/README.md](docs/README.md): the engineering manual (verification, merging on evidence,
   spec governance, CI budget, release).
 - `specs/`: the approved meaning of the system; `contracts/`: its executable examples.

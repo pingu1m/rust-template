@@ -11,15 +11,24 @@ in the same PR.
 ## The gate
 
 ```bash
+{% if delivery == 'prototype' %}
+cargo xtask ci          # the only gate: on the clean, committed HEAD before every push (--keep-going: all)
+{% else %}
 cargo xtask ci          # every gate CI runs; must pass before you say "done" (--keep-going: all)
+{% endif %}
 cargo xtask evidence    # the same gates, plus target/evidence/evidence.json
 cargo xtask fast        # clippy, tests, cargo shear: what the Stop hook and git pre-push run
 cargo xtask --help      # the single checks: layers, tidy, spec-evidence, spec-ears, plan-tier,
                         # skill-eval
 ```
 
+{% if delivery == 'prototype' %}
+No CI runs these here; run them when your change touches what they check (without
+`--run-ignored all` and a database the store-pg mutants all count as missed):
+{% else %}
 The `kani` and `mutants` CI jobs, locally with CI's flags (without `--run-ignored all` and a
 database the store-pg mutants all count as missed):
+{% endif %}
 
 ```bash
 cargo xtask kani      # CI's flags, a budget that kills cbmc too, and covers checked
@@ -71,9 +80,17 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 | After you… | Run |
 |---|---|
 {% if formal_model %}
+{% if delivery == 'prototype' %}
+| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts) and `cargo xtask kani`; the Lean differential test and Aeneas: `docs/deeper-verification.md` |
+{% else %}
 | change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani, the Lean differential test and Aeneas run in CI (local commands: `docs/deeper-verification.md`) |
+{% endif %}
+{% else %}
+{% if delivery == 'prototype' %}
+| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts) and `cargo xtask kani` |
 {% else %}
 | change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani runs in CI (local command: `docs/deeper-verification.md`) |
+{% endif %}
 {% endif %}
 {% if formal_model %}
 | change a ledger rule | it's a spec change: update `specs/`, `contracts/`, the Lean model in `verification/lean-model/` and, if installed, rerun `verification/aeneas/extract.sh` (all owner-approved) |
@@ -88,6 +105,17 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |
 | change public docs | `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` |
 
+{% if delivery == 'prototype' %}
+## Ship it yourself (prototype delivery)
+
+There is no CI, pull-request wait or second reviewer here; don't look for one. Every commit names
+its relation (the table above; an equivalence changes no behavior, a bug fix starts with a failing
+test). Review your change against the task's definition of done, commit everything, and run
+`cargo xtask ci` on the clean, committed HEAD before every push. Then use the dev build once for
+real, not only through tests; fast-forward push to main, tag, deploy, and use the deployed version
+once for real. Record both runs (what you ran, what you saw) in the commit or task; if the deployed
+one fails, fix forward or roll back. Steps, and when to leave this flow: `docs/prototype-flow.md`.
+{% else %}
 ## Declare the relation of every change
 
 Every PR says which one it is (the PR template asks):
@@ -96,6 +124,7 @@ Every PR says which one it is (the PR template asks):
 - **same contract**: new implementation, same spec; properties, contracts and proofs must still pass.
 - **bug fix**: unchanged outside the defect; add a failing test first.
 - **new behavior**: needs a spec change in `specs/` and a contract change in `contracts/`, which only a human approves.
+{% endif %}
 
 ## Rules the gate enforces
 
@@ -120,8 +149,12 @@ Every PR says which one it is (the PR template asks):
   or bidirectional control character in any file, the corpus `.json` files and migrations stay
   append-only, and this file stays under 200 lines.
 - Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); Renovate waits 3 days
+{% if delivery == 'prototype' %}
+  before proposing a release (`renovate.json`); the pre-commit hook runs gitleaks.
+{% else %}
   before proposing a release (`renovate.json`); CI runs gitleaks on each change and zizmor on the
   workflows.
+{% endif %}
 
 ## Write code like this
 
@@ -184,7 +217,11 @@ not allowed (use an enum that names both cases).
 ## Owner-approved zones
 
 Edit these only when your task says the owner approved that change; otherwise stop and ask in the
+{% if delivery == 'prototype' %}
+issue or your report. Nothing prompts in the session: the owner's approval in your task is the guard.
+{% else %}
 issue or your report. Nothing prompts in the session: CODEOWNERS review of the PR is the guard.
+{% endif %}
 
 - `contracts/` and `specs/`: draft changes only for **new behavior**. A failing contract means the
   code changed behavior; fix the code, don't edit the contract.
