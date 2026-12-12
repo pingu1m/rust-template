@@ -84,7 +84,7 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 | change a `sqlx` query in `crates/store-pg` | `cargo sqlx prepare --workspace` against a migrated database (`DATABASE_URL`), commit `.sqlx/`; the Postgres tests run with `--run-ignored only` (`docs/persistence.md`) |
 | change the HTTP API | `cargo run -p http-api -- openapi > contracts/api/ledger.openapi.json`: a contract change, so owner-approved |
 | add a crate | add it to `xtask/layers.toml` and the codemap in `ARCHITECTURE.md`; then `cargo xtask layers` |
-| change the `decider-core` skill or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
+| change a skill in `.agents/skills/` or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |
 | change public docs | `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` |
 

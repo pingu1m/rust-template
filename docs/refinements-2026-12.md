@@ -1,6 +1,6 @@
 # Refinements from the Vela adoption (December 2026)
 
-**Status:** plan and record of the changes made on branch `refine/vela-adoption`, from template
+**Status:** done: the record of the changes made on branch `refine/vela-adoption`, from template
 commit 082ef48.
 
 On December 10 and 11, 2026, Vela (a 486,000-line Rust workspace, an event-sourced task ledger on
@@ -19,7 +19,7 @@ scorecard, the lane briefs and the fixes Vela made to its copy of `xtask/`.
 | 3 | `.claude/settings.json` has no `ask` list: owner zones are guarded by CODEOWNERS review and the docs, no-go zones stay denied. A person who wants prompts in an attended session adds them to their own `settings.local.json`. A test keeps the `ask` list out. | `ask` entries prompt even under `--dangerously-skip-permissions`, so an unattended session stopped for approval |
 | 4 | `large-scale-change.md` gets the frozen-oracle recipe and the no-behaviour-change checklist; a `move-rule` skill carries it. | Moving rules with no behaviour change worked when the old function was frozen in a test and compared with the new one by properties and replay; it failed when a lane skipped it, tested a frozen copy against a hand-written table, or froze dead fields |
 | 5 | Review guidance: one focused investigation per changed behaviour, a P0 to P3 bar, a JSON verdict, at most three rounds. A `review-bar` skill and a `review` subagent carry it. | One LLM pass over a large diff never found a real defect and returned wrong FAILs; focused reviews from another model family found every real drift |
-| 6 | Plans and the `write-plan` skill: files owned, one owner per rule, a claims table with exit codes, BLOCKED instead of guessing, never weaken a check. A `build-lane` skill carries the builder's loop. `plan-tier` requires a Report section in cheap plans. | What made cheap builders succeed; two parallel lanes each made "the one copy" of the same rule |
+| 6 | Plans and the `write-plan` skill: files owned, one owner per rule, a claims table with exit codes, BLOCKED instead of guessing, never weaken a check. A `build-lane` skill carries the builder's loop. `plan-tier` requires the Completion report section in cheap plans. | What made cheap builders succeed; two parallel lanes each made "the one copy" of the same rule |
 | 7 | Skills live in `.agents/skills/` (the cross-vendor path); `.claude/skills` is a symlink to it because Claude Code reads only `.claude/skills/`. `skill-eval` checks every skill's frontmatter, length and eval cases, not only `decider-core`'s. | Vela added a check for `.agents/skills/`; the template graded one skill of five |
 | 8 | `cargo xtask ci` and `fast` name every missing gate tool before running anything. `test-quality.md` adds the frozen-clock pitfall and "one heavy build per machine". | Gate tests timed out under load next to other builds; the causes were a frozen test clock against real-time polling and a self-test racing its own build |
 | 9 | `template-sync.md` adds "Adopting the template in an existing repository": a greenfield-strict and a brownfield-ratchet profile, and what Copier can and cannot do there (record the adopted template commit instead). | Vela did not adopt the strictest lints (D9) and never used Copier sync |
