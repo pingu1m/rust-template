@@ -3,7 +3,9 @@
 **Status:** the evidence file, the evidence bundle of every required job, the gates, the PR
 relation declaration and the lane-D paths (behind CODEOWNERS, tested by
 `xtask/src/agent_settings.rs`) are in the template. The merge controller,
-lanes, routing rules, audits and metrics below are to **build**, in shadow mode first.
+lanes, routing rules, audits and metrics below are to **build**, in shadow mode first. A project
+generated with `delivery` prototype has no pull requests, CI or second reviewers: the author
+reviews and ships (`docs/prototype-flow.md`).
 
 ## Private repositories on a free plan
 

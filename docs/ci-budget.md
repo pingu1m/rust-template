@@ -6,7 +6,9 @@
 generated with `formal_model` false (the default) has no `lean` or `aeneas` job; one generated
 with true has both ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)). Every
 merge to `main` runs all of it again plus whole-workspace mutation testing (`verify-main.yml`). The
-budget rules, caching and deferred-check machinery below apply as volume grows.
+budget rules, caching and deferred-check machinery below apply as volume grows. A project
+generated with `delivery` prototype has no CI at all; its checks are commands its author runs
+(`docs/prototype-flow.md`).
 
 ## Targets (design targets, not benchmarks)
 
@@ -177,7 +179,7 @@ December 2026, first one cold): budget with that column when your repository is 
 | `package` | no | 20 | 1.9–2.0 min | 3.0–3.7 min |
 | `aeneas` (formal model only) | no | 45 | about 5 min | 12 min (one run, about 1 min of it freeing disk) |
 | `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes | 25–31 min, so `verified` trails `main` by about half an hour |
-| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per `formal_model` answer) | no | 30 | not measured yet; a cold cache builds the whole workspace once per answer | not run (template only) |
+| `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per pair of `formal_model` and `delivery` answers) | no | 30 | not measured yet; a cold cache builds the whole workspace once per pair | not run (template only) |
 
 `store-integration` and `package` run in parallel with the required jobs, so they add no wall time
 to a PR (measured on the two runs of the PR that added them, December 2026). The whole-workspace
