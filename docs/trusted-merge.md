@@ -218,6 +218,23 @@ Links are in [sources.md](sources.md).
 
 Track the AI reviewer's acceptance rate; if it stays near the field rate, narrow its scope further.
 
+**Focused beats broad.** In the Vela adoption (December 2026, about 40 agent-built lanes) one LLM
+pass over a whole large diff never found a real defect and returned three wrong FAILs (it judged
+the wrong scope). Focused reviews found every real drift: a clock read twice, a receipt branch
+keyed on the wrong field, a dropped store error. What worked, now the `review-bar` skill and the
+`review` subagent (`.claude/agents/review.md`):
+
+- A strong model, from another family than the author's when one is available.
+- One pass over the diff, then **one investigation per changed behavior**: the hunk, its callers,
+  callees and the matching consumer, and nothing unrelated.
+- A **P0 to P3 bar**: only a proven defect (a reproducer or a traced concrete input) is a finding;
+  P0 and P1 block, P2 blocks only when the contract is false on inputs that really occur, P3 never.
+- A **JSON verdict** a script can read: `verdict`, `findings` (id, severity, blocking, file, line,
+  input, expected, actual), `notes`, `known_limits`.
+- **Re-review only the earlier blocking ids**, for **at most three rounds**; after that the owner
+  decides each open blocker (repair, defer or re-plan), and a new model or rewritten brief does not
+  reset the count.
+
 ## Ops agents
 
 Agents that fix CI, upgrade dependencies or investigate incidents follow the same merge path:

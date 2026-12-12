@@ -63,6 +63,8 @@ whether the template covers it, documents it only, or leaves it to build.
 
 ## Use it for a new project
 
+Adopting it in an existing repository instead? See
+[`docs/template-sync.md`](docs/template-sync.md#adopting-the-template-in-an-existing-repository).
 New to the repository? Start with [`docs/onboarding.md`](docs/onboarding.md). The full checklist,
 including every file that encodes the example ledger, is in
 [`docs/repository-setup.md`](docs/repository-setup.md#starting-a-new-project).

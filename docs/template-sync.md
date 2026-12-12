@@ -113,6 +113,27 @@ the largest conflict source (study, self-reported). If an update goes wrong, `co
 renders the template over the project again with the recorded answers, without the three-way
 merge: a last resort that discards local edits to templated files.
 
+## Adopting the template in an existing repository
+
+Copier makes new projects. Over an existing repository it would overwrite files, and its
+three-way update needs a project that Copier made, so for a brownfield repository adopt by hand
+and record where you started: in December 2026 Vela (486,000 lines) adopted the whole template
+this way, never ran Copier, and wrote the template commit it adopted (082ef48) in its adoption
+ADR. Later template changes come over by reading the template's log from that commit and porting
+what applies, as a normal change. Copier can't do more for such a repository, and a dry
+`copier update` in a scratch worktree only shows the files that differ.
+
+Pick a profile and write it in the ADR:
+
+| | Greenfield strict (a new project) | Brownfield ratchet (an existing repository) |
+|---|---|---|
+| Workspace lints | All of `Cargo.toml`'s, `-D warnings` from the first commit | Keep the repository's own clippy config; add the template's lints one at a time, each with a ratchet. Vela did not adopt the 70-line function limit, the ban on bool parameters or docs on every public item: on its size they cost more than they caught |
+| tidy rules | Hold today | Each rule a ratchet over old violations ([large-scale-change.md](large-scale-change.md#ratchets-for-old-debt)): new violations fail at once, the baseline only shrinks |
+| Pure core | `crates/domain` from the start | A new `no_std` core crate, filled command by command behind frozen-oracle tests ([large-scale-change.md](large-scale-change.md#moving-rules-without-changing-behavior)) |
+| Specs and contracts | Written before the code | One spec per area, describing today's behavior; a behavior that looks wrong is a question for the owner, not a fix |
+| Kani | On the core | On the small rules that prove in seconds; parked otherwise ([deeper-verification.md](deeper-verification.md#slow-kani-harnesses)) |
+| Template sync | `copier update` | Record the adopted template commit; port later changes by hand |
+
 ## Needs the owner
 
 - Tag `v0.1.0`, then tag after every merged change to shared docs, CI or gates.
