@@ -126,6 +126,10 @@ Skills are in `.agents/skills/`. Load the one that fits before you start: adding
   `kani::cover!`, a simulation, a differential test or a contract (`cargo xtask spec-evidence`).
 - Before writing a function, search for one that already does it and reuse it.
 - Don't refactor code the task doesn't need; keep the diff to the change asked for.
+- No feature flags. Don't add a flag, toggle or on/off switch for new behavior (runtime,
+  config, environment variable or build-time) unless the owner explicitly asks for one. Ship
+  the change itself, small and tested, and roll back by reverting. If you think a flag is
+  needed, say why and ask.
 - When a check fails, fix the code, never delete the behavior that triggered it. After the gate
   turns green, reread the diff for removed behavior.
 - Small units: functions ≤ 70 lines; split files before 800 lines. Size limits are prompts to
