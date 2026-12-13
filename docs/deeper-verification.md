@@ -76,7 +76,7 @@ Prove a component only if every answer is yes:
 - [ ] **High cost of error:** a violation loses money, data or trust, not a cosmetic glitch.
 - [ ] **Small isolated core:** the logic is pure and small enough to state in a page.
 
-If any answer is no, use tests, observability, feature flags and fast rollback instead. Proof is a
+If any answer is no, use tests, observability and fast rollback instead. Proof is a
 scoping tool, not a coverage tool: pick the small core, prove it, test the rest.
 
 ### The formal model is opt-in
