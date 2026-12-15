@@ -95,6 +95,47 @@ mod tests {
     }
 
     #[test]
+    fn stop_names_the_persistence_guide_when_a_new_migration_lacks_docs() {
+        let scratch = scratch("migration-docs");
+        let main = repository(&scratch);
+        fs::remove_file(main.join("lib.rs")).expect("leave only the migration changed");
+        fs::create_dir(main.join("docs")).expect("create docs");
+        fs::write(main.join("docs/persistence.md"), "# Persistence\n").expect("write guide");
+        git(&main, &["add", "docs/persistence.md"]);
+        git(&main, &["commit", "-q", "-m", "track persistence guide"]);
+        fs::create_dir(main.join("migrations")).expect("create migrations");
+        fs::write(
+            main.join("migrations/0002_notes.sql"),
+            "CREATE TABLE notes (id INT);\n",
+        )
+        .expect("write migration");
+
+        let stop = run(
+            &scratch,
+            "before-stop.sh",
+            r#"{"session_id":"docs"}"#,
+            &main,
+        );
+        let message = String::from_utf8_lossy(&stop.stderr);
+        assert_eq!(stop.status.code(), Some(2), "{message}");
+        assert!(message.contains("docs/persistence.md"), "{message}");
+        assert!(message.contains("update-docs"), "{message}");
+        fs::write(
+            main.join("docs/persistence.md"),
+            "# Persistence\nNotes use integer IDs.\n",
+        )
+        .expect("update guide");
+        let fixed = run(
+            &scratch,
+            "before-stop.sh",
+            r#"{"session_id":"docs"}"#,
+            &main,
+        );
+        fs::remove_dir_all(&scratch).expect("remove scratch");
+        assert_eq!(fixed.status.code(), Some(0));
+    }
+
+    #[test]
     fn the_edit_and_stop_hooks_check_the_worktree_the_session_is_in() {
         let scratch = scratch("worktree");
         let main = repository(&scratch);
