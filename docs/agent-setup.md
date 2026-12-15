@@ -160,6 +160,11 @@ retry limit. A changed guide still needs review for accuracy. This check sees al
 in the checkout, including other people's edits, and cannot catch changes already committed.
 It runs locally when Claude hooks are enabled. It does not install a Git hook or run in CI.
 
+For example, a new SQL migration and a change to the service target in
+`ops/slo.yaml` require updates to both [persistence.md](persistence.md) and [slo.md](slo.md).
+Updating one guide clears only that reminder. Deleting a guide or changing only whitespace
+does not satisfy the check.
+
 ## Parallel agents
 
 - **Three to five agents per person**, one git worktree each (official: Claude Code's agent-teams
