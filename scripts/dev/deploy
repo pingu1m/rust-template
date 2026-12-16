@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # `just deploy [ROLE]`: puts the release tag on HEAD on THIS machine, by its host profile
-# (docs/dev-flow.md). Run it after `ssh host && cd repo && git pull`; `just release` runs it on
-# every fleet host. ROLE defaults to every role the host profile lists. Per role:
+# (docs/dev-flow.md). Run it after `ssh host && cd repo && git pull`. ROLE defaults to every role
+# the host profile lists. `just release` builds on the release machine for every other fleet host:
+# there it runs `deploy --build-only DIR ROLE:RUNTIME...` (builds only, no host profile read), ships
+# DIR, and the host runs `deploy --artifact DIR`, which installs that build instead of step 1's
+# and never runs a compiler or package manager. Per role:
 #
 #   1. build the tag from `git archive` (not the working tree) into
 #      <data>/releases/<tag>/<role>, write SHA256SUMS, COMMIT and SCHEMA (the id of its newest
@@ -26,59 +29,101 @@
 #      atomic swap, .prev kept); after a rollback the running tag's stay
 #
 # Exit 10 without a host profile or a tool (DEPLOY_TOOLS in project.sh), on a disk under
-# min_free_gb or when a secret store does not answer, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled back, 1 when a step
-# failed (the previous release keeps running when the failure is before the swap). Its output is
+# min_free_gb or when a secret store does not answer, 11 when HEAD carries no vX.Y.Z tag, 13 when
+# unhealthy and rolled back, 1 when a step (or an --artifact without this tag's build) failed (the previous release keeps running when the failure is before the swap). Its output is
 # kept in <data>/logs/deploy-*.log and scanned for secrets (a hit is exit 1).
 CMD="just deploy"
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/runtime.sh"
 logged deploy "$@"
 
-[ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just deploy [ROLE]"
-require_host
-require_deploy_tools
-mkdir -p "$DATA_HOME"
-require_disk "$DATA_HOME"
-roles=$(roles_here "${1:-}")
+usage="usage: just deploy [ROLE] | just deploy --artifact DIR [ROLE] | just deploy --build-only DIR ROLE:RUNTIME..."
+mode=deploy artifact=""
+case "${1:-}" in
+    --artifact) mode=install artifact=${2:?$usage}; shift 2 ;;
+    --build-only) mode=build artifact=${2:?$usage}; shift 2 ;;
+    -*) die "$EXIT_USAGE" "$usage" ;;
+esac
 tag=$(head_tag)
 [ -n "$tag" ] || die "$EXIT_UNTESTED" "HEAD carries no vX.Y.Z tag: deploy a release (git pull, or git checkout vX.Y.Z), or run just release"
 commit=$(git rev-parse "$tag^{commit}")
 # What the service reports at its version route; project.sh's start_command and container_env read them.
 export RELEASE_COMMIT=$commit RELEASE_TAG=$tag
 
-# build ROLE FOLDER: the tag's tree, built by the project's build_role into FOLDER.
-build() {
-    local role=$1 folder=$2 source
+# build_artifact ROLE RUNTIME OUT: the tag's tree built by the project's build_role (compose: its
+# image, saved into OUT/IMAGE.tar.gz to ship) into OUT, with the schema and commit it carries.
+build_artifact() {
+    local role=$1 runtime=$2 out=$3 source
     source=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-build.XXXXXX")
-    git archive --format=tar "$tag" | tar -x -C "$source"
+    git archive --format=tar "$tag" | tar -x -C "$source" || { rm -rf "$source"; return 1; }
+    say "$role: build $tag"
+    if [ "$runtime" = compose ]; then
+        image_build "$role" "$source" "$PROJECT-$role:$tag" || { rm -rf "$source"; return 1; }
+    elif ! build_role "$role" "$source" "$out"; then
+        rm -rf "$source"
+        return 1
+    fi
+    schema_of "$source" >"$out/SCHEMA"
+    printf '%s\n' "$commit" >"$out/COMMIT"
+    rm -rf "$source"
+}
+
+if [ "$mode" = build ]; then
+    # The release machine builds for a target that only installs: no host profile is read here.
+    [ "$#" -gt 0 ] || die "$EXIT_USAGE" "$usage"
+    for pair in "$@"; do
+        role=${pair%%:*} runtime=${pair#*:}
+        mkdir -p "$artifact/$role"
+        build_artifact "$role" "$runtime" "$artifact/$role" \
+            || die "$EXIT_FAIL" "$role: the build of $tag failed; nothing was shipped"
+        if [ "$runtime" = compose ]; then
+            docker save "$PROJECT-$role:$tag" | gzip >"$artifact/$role/IMAGE.tar.gz" \
+                || die "$EXIT_FAIL" "$role: cannot save the image of $tag"
+        fi
+    done
+    say "built $tag for $* in $artifact"
+    exit 0
+fi
+
+[ "$#" -le 1 ] || die "$EXIT_USAGE" "$usage"
+require_host
+require_deploy_tools
+mkdir -p "$DATA_HOME"
+require_disk "$DATA_HOME"
+roles=$(roles_here "${1:-}")
+
+# build ROLE FOLDER: the release folder of ROLE: built here, or with --artifact taken from what the
+# release machine built (this machine then runs no build: it installs, restarts and checks).
+build() {
+    local role=$1 folder=$2 image
     rm -rf "$folder.partial"
     mkdir -p "$folder.partial"
-    say "$role: build $tag"
-    if [ "$(runtime_of "$role")" = compose ]; then
-        build_image "$role" "$source" "$folder.partial" || { rm -rf "$source" "$folder.partial"; die "$EXIT_FAIL" "$role: the image build of $tag failed; nothing changed on this machine"; }
-    elif ! build_role "$role" "$source" "$folder.partial"; then
-        rm -rf "$source" "$folder.partial"
-        die "$EXIT_FAIL" "$role: the build of $tag failed; nothing changed on this machine"
+    if [ "$mode" = install ]; then
+        [ "$(cat "$artifact/$role/COMMIT" 2>/dev/null)" = "$commit" ] \
+            || die "$EXIT_FAIL" "$role: $artifact holds no build of $tag ($commit) for this role; nothing changed on this machine"
+        cp -Rp "$artifact/$role/." "$folder.partial/"
+        rm -f "$folder.partial/IMAGE.tar.gz"
+        say "$role: install $tag as built on the release machine"
+    else
+        build_artifact "$role" "$(runtime_of "$role")" "$folder.partial" \
+            || { rm -rf "$folder.partial"; die "$EXIT_FAIL" "$role: the build of $tag failed; nothing changed on this machine"; }
     fi
-    schema_of "$source" >"$folder.partial/SCHEMA"
-    rm -rf "$source"
+    if [ "$(runtime_of "$role")" = compose ]; then
+        image="$PROJECT-$role:$tag"
+        if [ "$mode" = install ]; then
+            gzip -dc "$artifact/$role/IMAGE.tar.gz" | docker load -q >/dev/null \
+                || { rm -rf "$folder.partial"; die "$EXIT_FAIL" "$role: cannot load the image of $tag; nothing changed on this machine"; }
+        fi
+        printf '%s %s\n' "$image" "$(docker image inspect --format '{{.Id}}' "$image")" >"$folder.partial/IMAGE"
+        compose_file "$role" "$image" >"$folder.partial/compose.yaml"
+    fi
     runtime_of "$role" >"$folder.partial/RUNTIME"
     run_script "$role" >"$folder.partial/run"
     chmod +x "$folder.partial/run"
-    printf '%s\n' "$commit" >"$folder.partial/COMMIT"
     (cd "$folder.partial" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | sed 's|^\./||' \
         | while read -r file; do sha256_of "$file"; done >SHA256SUMS)
     rm -rf "$folder"
     mv "$folder.partial" "$folder"
-}
-
-# build_image ROLE SOURCE FOLDER: the project's image as <project>-<role>:<tag>, its id in
-# FOLDER/IMAGE and the compose.yaml that runs it.
-build_image() {
-    local image="$PROJECT-$1:$tag"
-    image_build "$1" "$2" "$image" || return 1
-    printf '%s %s\n' "$image" "$(docker image inspect --format '{{.Id}}' "$image")" >"$3/IMAGE"
-    compose_file "$1" "$image" >"$3/compose.yaml"
 }
 
 # run_script ROLE: the start script of a release: the project's start command, with the role's

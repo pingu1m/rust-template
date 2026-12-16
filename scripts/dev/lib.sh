@@ -399,6 +399,15 @@ on_tag_json() {
     [ "$roles" -gt 0 ] && [ "$roles" -eq "$good" ]
 }
 
+# build_on_of REST: the builder a fleet line names after its path (`build_on=HOST`), else local.
+build_on_of() {
+    local word
+    for word in $1; do
+        case "$word" in build_on=?*) printf '%s\n' "${word#build_on=}"; return ;; esac
+    done
+    printf 'local\n'
+}
+
 # kit_canonical: whether this checkout is pingu1m/rust-template, where the dev flow's versions are
 # made (just conform --write) and tagged dev-flow-vX.Y.Z by just release.
 kit_canonical() {

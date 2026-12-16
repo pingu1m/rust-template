@@ -111,9 +111,12 @@ check "one role behind" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true he
 check "on the tag, unhealthy" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true unhealthy)]}" v2 && echo yes || echo no)"
 check "no roles" "no" "$(on_tag_json '{"roles":[]}' v2 && echo yes || echo no)"
 check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
+check "a fleet host builds on the release machine by default" "local" "$(build_on_of "")"
+check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 
 (
     XDG_STATE_HOME="$scratch/state"
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
     gate_slot_take
     check "a slot is taken" "yes" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
     gate_slot_drop
@@ -125,6 +128,7 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
 
 (
     # Starvation: a waiter that queued before a back-to-back runner gets the slot before it.
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
     export XDG_STATE_HOME="$scratch/fifo" GATE_POLL_S=0.2 PROJECT
     order="$scratch/fifo-order"
     runner() { # runner NAME: take the slot, note it, hold it until NAME.go exists
