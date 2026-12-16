@@ -44,9 +44,10 @@ die() {
 # The project's delivery answer: prototype (main moves only through `just release`) or gated (main
 # moves through pull requests and CI; `just release` tags and deploys the merged main). The
 # template itself, and a project made before the question existed, is gated.
-delivery() {
-    local answer=""
-    if [ -f .copier-answers.yml ]; then
+# project.sh may set DELIVERY or define its own delivery (a project Copier did not generate).
+command -v delivery >/dev/null 2>&1 || delivery() {
+    local answer=${DELIVERY:-}
+    if [ -z "$answer" ] && [ -f .copier-answers.yml ]; then
         answer=$(awk '$1 == "delivery:" { print $2; exit }' .copier-answers.yml)
     fi
     printf '%s\n' "${answer:-gated}"

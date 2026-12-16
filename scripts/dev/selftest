@@ -157,6 +157,20 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # The delivery mode: project.sh's DELIVERY or delivery hook, then .copier-answers.yml, then gated.
+    cd "$scratch" && mkdir -p delivery && cd delivery
+    check "no answer: gated" "gated" "$(delivery)"
+    printf 'delivery: prototype\n' >.copier-answers.yml
+    check "the Copier answer" "prototype" "$(delivery)"
+    rm .copier-answers.yml
+    check "DELIVERY in project.sh, no Copier answers" "prototype" "$(DELIVERY=prototype delivery)"
+    printf 'delivery: gated\n' >.copier-answers.yml
+    check "DELIVERY wins over the Copier answer" "prototype" "$(DELIVERY=prototype delivery)"
+    check "a delivery hook in project.sh is kept" "prototype" "$(cd "$ROOT" && bash -c 'delivery() { echo prototype; }; . scripts/dev/lib.sh; delivery' 2>&1)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # Lembra's hooks: the schema read from the data, the release's schema from its own source, a
     # health check without HTTP, the data home; and restoring after a start that migrated itself.
     . "$ROOT/scripts/dev/runtime.sh"
