@@ -93,6 +93,12 @@ cp -R "$scratch/tree/migrations" "$scratch/future" && : >"$scratch/future/209901
 check "a future id fails" "1" "$(migrations_check "$scratch/future")"
 cp -R "$scratch/tree/migrations" "$scratch/not-a-time" && : >"$scratch/not-a-time/202613010000_bad_month.sql"
 check "an id that is no time fails" "1" "$(migrations_check "$scratch/not-a-time")"
+for bad in 202602310000 202604310000 202502290000; do
+    cp -R "$scratch/tree/migrations" "$scratch/day-$bad" && : >"$scratch/day-$bad/${bad}_no_such_day.sql"
+    check "a day past its month's end fails ($bad)" "1" "$(migrations_check "$scratch/day-$bad")"
+done
+cp -R "$scratch/tree/migrations" "$scratch/leap" && : >"$scratch/leap/202402290000_leap_day.sql"
+check "Feb 29 of a leap year passes" "0" "$(migrations_check "$scratch/leap")"
 
 printf 'min_free_gb = 999999\n' >"$scratch/full.toml"
 check "the disk floor exits 10" "10" "$( (HOST_TOML="$scratch/full.toml" require_disk "$scratch" >/dev/null 2>&1) && echo 0 || echo $?)"
@@ -112,6 +118,36 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
     check "a slot is taken" "yes" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
     gate_slot_drop
     check "a slot is given back" "no" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
+    check "the default weight is heavy" "heavy" "$(gate_weight)"
+    check "a proof run is light" "light" "$(DEV_FLOW_GATE_WEIGHT=light gate_weight)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # Starvation: a waiter that queued before a back-to-back runner gets the slot before it.
+    export XDG_STATE_HOME="$scratch/fifo" GATE_POLL_S=0.2 PROJECT
+    order="$scratch/fifo-order"
+    runner() { # runner NAME: take the slot, note it, hold it until NAME.go exists
+        bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.$2.go" ]; do sleep 0.1; done; gate_slot_drop' \
+            _ "$ROOT" "$1" "$order" 2>/dev/null &
+    }
+    tickets() { find "$XDG_STATE_HOME/dev-flow/gate-slots/queue" -type f 2>/dev/null | wc -l | tr -d ' '; }
+    wait_for() { local n=0; until eval "$1"; do sleep 0.1; n=$((n + 1)); [ "$n" -lt 100 ] || return 1; done; }
+    runner first
+    wait_for '[ -s "$order" ]'
+    runner waiter
+    wait_for '[ "$(tickets)" = 1 ]'
+    runner later
+    wait_for '[ "$(tickets)" = 2 ]'
+    check "the holder shows in the queue" "yes" "$(gate_holders heavy | grep -q "^$PROJECT since " && echo yes || echo no)"
+    touch "$order.first.go"
+    wait_for '[ "$(wc -l <"$order" | tr -d " ")" = 2 ]'
+    touch "$order.waiter.go"
+    wait_for '[ "$(wc -l <"$order" | tr -d " ")" = 3 ]'
+    touch "$order.later.go"
+    wait
+    check "first come, first served" "first waiter later" "$(paste -sd' ' - <"$order")"
+    check "the queue is empty after" "0" "$(tickets)"
     exit "$failures"
 ) || failures=$((failures + $?))
 
@@ -193,6 +229,8 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
     . "$ROOT/scripts/dev/runtime.sh"
     check "available memory is a number" "yes" "$(available_memory_mb | grep -qE '^[0-9]+$' && echo yes || echo no)"
     check "no open_memory_mb hook: room to open" "yes" "$(memory_for server "$scratch" && echo yes || echo no)"
+    check "a missing deploy tool exits 10" "10" "$( (DEPLOY_TOOLS="no-such-tool-here" require_deploy_tools >/dev/null 2>&1) && echo 0 || echo $?)"
+    check "the deploy tools are here" "0" "$( (require_deploy_tools >/dev/null 2>&1) && echo 0 || echo $?)"
     open_memory_mb() { echo 99999999; }
     check "a hook asking too much: the proof is skipped" "no" "$(memory_for server "$scratch" && echo yes || echo no)"
     exit "$failures"

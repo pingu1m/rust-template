@@ -245,13 +245,18 @@ backup() {
     say "$role: backed up ${data_dir:-the data} to $backup_file (it opens)"
 }
 
-# memory_for ROLE DATA_DIR: whether this machine has the memory to open ROLE's data once more,
-# by project.sh's open_memory_mb ROLE DATA_DIR (MiB; no hook: always). MEMORY_NOTE says why not.
+# memory_for ROLE DATA_DIR: whether this machine has the memory to open ROLE's data once more:
+# project.sh's open_memory_mb ROLE DATA_DIR (MiB), else three times the data's size plus 64 MiB
+# (a store that maps its files, plus its indexes, plus the process). MEMORY_NOTE says why not.
 MEMORY_NOTE=""
 memory_for() {
-    local need avail
-    command -v open_memory_mb >/dev/null 2>&1 || return 0
-    need=$(open_memory_mb "$1" "$2")
+    local need avail data_kb=0
+    if command -v open_memory_mb >/dev/null 2>&1; then
+        need=$(open_memory_mb "$1" "$2")
+    else
+        [ -z "$2" ] || [ ! -e "$2" ] || data_kb=$(du -sk "$2" | awk '{ print $1 }')
+        need=$((data_kb * 3 / 1024 + 64))
+    fi
     avail=$(available_memory_mb)
     MEMORY_NOTE="$avail MiB available, opening the data needs about $need MiB"
     [ "$avail" -ge "$need" ]

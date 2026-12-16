@@ -25,8 +25,8 @@
 #   9. once every role runs the tag, healthy: install its ops scripts into <data>/ops (checksum,
 #      atomic swap, .prev kept); after a rollback the running tag's stay
 #
-# Exit 10 without a host profile, on a disk under min_free_gb or when a secret store does not
-# answer, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled back, 1 when a step
+# Exit 10 without a host profile or a tool (DEPLOY_TOOLS in project.sh), on a disk under
+# min_free_gb or when a secret store does not answer, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled back, 1 when a step
 # failed (the previous release keeps running when the failure is before the swap). Its output is
 # kept in <data>/logs/deploy-*.log and scanned for secrets (a hit is exit 1).
 CMD="just deploy"
@@ -36,6 +36,7 @@ logged deploy "$@"
 
 [ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just deploy [ROLE]"
 require_host
+require_deploy_tools
 mkdir -p "$DATA_HOME"
 require_disk "$DATA_HOME"
 roles=$(roles_here "${1:-}")

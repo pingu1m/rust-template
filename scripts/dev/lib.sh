@@ -113,6 +113,17 @@ toml_get() {
     ' "$1"
 }
 
+# require_deploy_tools: exit 10, before anything changes, naming every tool a deploy or rollback
+# on this machine lacks: the kit's own and project.sh's DEPLOY_TOOLS (say sqlite3 for its
+# backup_check), so a missing tool is not mistaken for a backup that does not open.
+require_deploy_tools() {
+    local tool missing=""
+    for tool in git tar curl ${DEPLOY_TOOLS:-}; do
+        command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+    done
+    [ -z "$missing" ] || die "$EXIT_CONFIG" "missing tools:$missing (install them, then try again; nothing changed)"
+}
+
 require_host() {
     [ -f "$HOST_TOML" ] || die "$EXIT_CONFIG" "no host profile at $HOST_TOML: run \`just host init\` first"
 }
@@ -216,32 +227,97 @@ require_disk() {
         || die "$EXIT_CONFIG" "$((free_kb / 1024 / 1024)) GB free on the disk of $path, under the floor of $floor GB (min_free_gb in $HOST_TOML): free space first"
 }
 
-# gate_slot_take: wait for one of this machine's gate slots (gate_slots in the host profile,
-# default 1), shared by every project on the machine; gate_slot_drop gives it back. A slot whose
-# holder is gone is taken over.
+# The gate slots every project on this machine shares, per weight: heavy (the default) or light
+# (GATE_WEIGHT=light in project.sh, or DEV_FLOW_GATE_WEIGHT=light for a toy or proof run).
+gate_dir() { printf '%s/dev-flow/gate-slots%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}" "$([ "$1" = light ] && echo /light || true)"; }
+
+# gate_weight: heavy or light, what this run's gate costs the machine.
+gate_weight() {
+    case "${DEV_FLOW_GATE_WEIGHT:-${GATE_WEIGHT:-heavy}}" in
+        light) echo light ;;
+        *) echo heavy ;;
+    esac
+}
+
+# GATE_POLL_S: seconds between two looks at the queue; short, so a freed slot does not sit idle.
+GATE_POLL_S=${GATE_POLL_S:-2}
+
+# gate_lock DIR / gate_unlock DIR: a mkdir lock around the queue's counter (macOS has no flock).
+# A lock still there after 30 s of trying belongs to a writer that died holding it: it is broken.
+gate_lock() {
+    local tries=0
+    until mkdir "$1/lock" 2>/dev/null; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 300 ]; then
+            rm -rf "$1/lock"
+            tries=0
+        fi
+        sleep 0.1
+    done
+}
+gate_unlock() { rm -rf "$1/lock"; }
+
+# gate_prune DIR: drop the tickets and slots whose process is gone.
+gate_prune() {
+    local entry pid
+    for entry in "$1"/queue/* "$1"/[0-9]*/holder; do
+        [ -f "$entry" ] || continue
+        pid=$(awk '{ print $1; exit }' "$entry" 2>/dev/null || true)
+        [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null && continue
+        case "$entry" in
+            */holder) rm -rf "$(dirname "$entry")" ;;
+            *) rm -f "$entry" ;;
+        esac
+    done
+}
+
+# gate_holders WEIGHT: one line per slot held: `PROJECT since TIME (pid N)`.
+gate_holders() {
+    local holder
+    for holder in "$(gate_dir "$1")"/[0-9]*/holder; do
+        [ -f "$holder" ] || continue
+        awk '{ printf "%s since %s (pid %s)\n", $2, $4, $1 }' "$holder"
+    done
+}
+
+# gate_slot_take: wait for one of this machine's gate slots of this run's weight (gate_slots, or
+# light_gate_slots, in the host profile; default 1 and 2), shared by every project on the machine.
+# Waiters are served first come, first served: each takes a numbered ticket and may take a free
+# slot only when fewer tickets are ahead of it than slots are free. A slot or ticket whose process
+# is gone is dropped. gate_slot_drop gives the slot back.
 GATE_SLOT=""
 gate_slot_take() {
-    local slots dir n holder waited=0
-    slots=$(host_setting gate_slots 1)
-    dir="${XDG_STATE_HOME:-$HOME/.local/state}/dev-flow/gate-slots"
-    mkdir -p "$dir"
+    local weight dir slots number ticket ahead free n polls=0
+    weight=$(gate_weight)
+    dir=$(gate_dir "$weight")
+    if [ "$weight" = light ]; then slots=$(host_setting light_gate_slots 2); else slots=$(host_setting gate_slots 1); fi
+    mkdir -p "$dir/queue"
+    gate_lock "$dir"
+    number=$(($(cat "$dir/counter" 2>/dev/null || echo 0) + 1))
+    printf '%s\n' "$number" >"$dir/counter"
+    ticket="$dir/queue/$(printf '%012d' "$number")"
+    printf '%s %s %s %s\n' "$$" "$PROJECT" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$ticket"
+    gate_unlock "$dir"
     while :; do
-        for n in $(seq 1 "$slots"); do
-            if mkdir "$dir/$n" 2>/dev/null; then
-                printf '%s %s %s\n' "$$" "$PROJECT" "$ROOT" >"$dir/$n/holder"
-                GATE_SLOT="$dir/$n"
-                return 0
-            fi
-            holder=$(awk '{ print $1 }' "$dir/$n/holder" 2>/dev/null || true)
-            if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-                rm -rf "$dir/$n"
-            fi
-        done
-        if [ $((waited % 60)) -eq 0 ]; then
-            say "waiting for a gate slot ($slots on this machine): $(cat "$dir"/*/holder 2>/dev/null | awk '{ print $2 " (pid " $1 ")" }' | paste -sd, -)"
+        gate_prune "$dir"
+        ahead=$(find "$dir/queue" -type f ! -name "$(basename "$ticket")" | awk -F/ -v me="$(basename "$ticket")" '$NF < me' | wc -l | tr -d ' ')
+        free=0
+        for n in $(seq 1 "$slots"); do [ -d "$dir/$n" ] || free=$((free + 1)); done
+        if [ "$ahead" -lt "$free" ]; then
+            for n in $(seq 1 "$slots"); do
+                if mkdir "$dir/$n" 2>/dev/null; then
+                    printf '%s %s %s %s\n' "$$" "$PROJECT" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/$n/holder"
+                    rm -f "$ticket"
+                    GATE_SLOT="$dir/$n"
+                    return 0
+                fi
+            done
         fi
-        sleep 5
-        waited=$((waited + 5))
+        if [ $((polls % 30)) -eq 0 ]; then
+            say "waiting for a $weight gate slot ($slots on this machine, $ahead ahead of us): held by $(gate_holders "$weight" | paste -sd, -)"
+        fi
+        sleep "$GATE_POLL_S"
+        polls=$((polls + 1))
     done
 }
 gate_slot_drop() { [ -z "$GATE_SLOT" ] || rm -rf "$GATE_SLOT"; }

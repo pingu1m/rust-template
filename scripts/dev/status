@@ -3,7 +3,8 @@
 # tag, then per role of the host profile: runtime, release and commit, running or not, health,
 # the schema its data is at, previous release, last backup and last receipt; then the files a
 # deploy installed outside a release (ops scripts, units) that drifted: changed or missing since,
-# or from another tag than the one running. Exit 10 without a host profile.
+# or from another tag than the one running; last, who holds this machine's gate slots and since
+# when. Exit 10 without a host profile.
 CMD="just status"
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/runtime.sh"
@@ -52,13 +53,22 @@ running_tag=$(basename "$(dirname "$(release_of "$(current_link "$(roles_here | 
 drift=$(host_file_drift "$running_tag")
 installed=0
 [ ! -f "$HOST_FILES" ] || installed=$(wc -l <"$HOST_FILES" | tr -d ' ')
+gate_json=""
+gate_text=""
+for weight in heavy light; do
+    holders=$(gate_holders "$weight")
+    waiting=$(find "$(gate_dir "$weight")/queue" -type f 2>/dev/null | wc -l | tr -d ' ')
+    gate_json="$gate_json${gate_json:+,}$(json_string "$weight"):{\"held_by\":[$(printf '%s\n' "$holders" | sed '/^$/d' | while read -r line; do json_string "$line"; printf ','; done | sed 's/,$//')],\"waiting\":$waiting}"
+    gate_text="$gate_text$(printf '\ngate %-5s %s, %s waiting' "$weight" "$(printf '%s\n' "${holders:-free}" | paste -sd, -)" "$waiting")"
+done
 if $json; then
     drift_json=$(printf '%s\n' "$drift" | sed '/^$/d' | while read -r line; do json_string "$line"; printf ','; done | sed 's/,$//')
-    printf '{"project":%s,"host":%s,"checkout":%s,"checkout_tag":%s,"tested":%s,"stamp":%s,"roles":[%s],"host_files":{"installed":%s,"drift":[%s]}}\n' \
+    printf '{"project":%s,"host":%s,"checkout":%s,"checkout_tag":%s,"tested":%s,"stamp":%s,"roles":[%s],"host_files":{"installed":%s,"drift":[%s]},"gate":{%s}}\n' \
         "$(json_string "$PROJECT")" "$(json_string "$(hostname)")" "$(json_string "$checkout")" \
         "$(json_string "$checkout_tag")" "$([ "$tested" = "$checkout" ] && echo true || echo false)" \
-        "$(json_string "$(cat "$STAMP" 2>/dev/null || true)")" "$rows" "${installed:-0}" "$drift_json"
+        "$(json_string "$(cat "$STAMP" 2>/dev/null || true)")" "$rows" "${installed:-0}" "$drift_json" "$gate_json"
 else
     printf '\nhost files  %s installed by deploy' "${installed:-0}"
     if [ -n "$drift" ]; then printf ', drift:\n%s\n' "$(printf '%s\n' "$drift" | sed 's/^/  /')"; else printf ', no drift\n'; fi
+    printf '%s\n' "$gate_text"
 fi

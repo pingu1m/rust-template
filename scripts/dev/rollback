@@ -7,9 +7,13 @@
 # the binary alone would run on a schema it does not know: rollback refuses (exit 10) and names
 # the backups taken before the migration. --restore BACKUP (a file in <data>/backups/, ROLE
 # required) restores that backup into the role's data_dir first; the data it replaces is kept
-# beside it, and every change made after the backup was taken is lost from the service.
+# beside it, and every change made after the backup was taken is lost from the service. The backup
+# must be at exactly the schema of the release rolled back to (its .schema file), and the role is
+# stopped and pointed at that release before the data is unpacked, so nothing that runs `current`
+# (a CLI, a hook, a timer) migrates the restored data forward again.
 #
-# Exit 10 without a host profile or a previous release, or on that refusal; 13 if the previous
+# Exit 10 without a host profile, a previous release or a tool in DEPLOY_TOOLS (project.sh), or on
+# those refusals; 13 if the previous
 # release is unhealthy too (the newer one is put back; after a restore, the restored data stays).
 CMD="just rollback"
 . "$(dirname "$0")/lib.sh"
@@ -24,16 +28,21 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 require_host
+require_deploy_tools
 [ -z "$restore" ] || [ -n "$role_arg" ] || die "$EXIT_USAGE" "--restore needs the ROLE: just rollback ROLE --restore BACKUP"
 [ -z "$restore" ] || [ -f "$restore" ] || restore="$BACKUPS/$(basename "$restore")"
 
-# restore_into ROLE BACKUP: stop the role, set its data_dir aside, unpack BACKUP in its place (a
-# project runtime restores with project.sh's project_restore ROLE BACKUP). It refuses (exit 10)
-# where this machine has not the memory to prove the backup opens first.
+# restore_into ROLE BACKUP TARGET CURRENT SCHEMA: refuse a backup that is not at SCHEMA (exit 10),
+# or that this machine has not the memory to prove opens (exit 10), or that does not open; then
+# stop the role, point current at TARGET (previous at CURRENT), and only then set the data_dir
+# aside and unpack BACKUP in its place (a project runtime restores with project.sh's
+# project_restore ROLE BACKUP), and record SCHEMA as the data's.
 restore_into() {
-    local role=$1 file=$2 data_dir aside
+    local role=$1 file=$2 target=$3 now=$4 schema=$5 data_dir aside
     data_dir=$(host_get "$role" data_dir)
     [ -f "$file" ] || die "$EXIT_USAGE" "$role: no backup $file"
+    [ "$(cat "$file.schema" 2>/dev/null)" = "$schema" ] \
+        || die "$EXIT_CONFIG" "$role: $file is at schema $(cat "$file.schema" 2>/dev/null || echo unknown), not ${schema:-none}, the schema of $(basename "$(dirname "$target")"); nothing changed"
     memory_for "$role" "$data_dir" \
         || die "$EXIT_CONFIG" "$role: cannot prove $file opens on this machine ($MEMORY_NOTE); nothing changed"
     backup_opens "$file" "$role" || die "$EXIT_FAIL" "$role: the backup $file does not open; nothing changed"
@@ -41,17 +50,22 @@ restore_into() {
     if [ "$(runtime_of "$role")" = project ]; then
         command -v project_restore >/dev/null 2>&1 \
             || die "$EXIT_CONFIG" "$role: scripts/dev/project.sh has no project_restore for the project runtime"
-        stop_role "$role"
+    else
+        [ -n "$data_dir" ] || die "$EXIT_CONFIG" "$role: the host profile names no data_dir to restore into"
+    fi
+    stop_role "$role"
+    point "$(current_link "$role")" "$target"
+    [ -z "$now" ] || point "$(previous_link "$role")" "$now"
+    if [ "$(runtime_of "$role")" = project ]; then
         project_restore "$role" "$file" || die "$EXIT_FAIL" "$role: the project's restore of $file failed"
         say "$role: restored $(basename "$file")"
-        return 0
+    else
+        aside="$data_dir.replaced-$(now_utc)"
+        if [ -e "$data_dir" ]; then mv "$data_dir" "$aside"; fi
+        tar -xzf "$file" -C "$(dirname "$data_dir")"
+        say "$role: restored $(basename "$file") into $data_dir; the data it replaced is in $aside"
     fi
-    [ -n "$data_dir" ] || die "$EXIT_CONFIG" "$role: the host profile names no data_dir to restore into"
-    stop_role "$role"
-    aside="$data_dir.replaced-$(now_utc)"
-    if [ -e "$data_dir" ]; then mv "$data_dir" "$aside"; fi
-    tar -xzf "$file" -C "$(dirname "$data_dir")"
-    say "$role: restored $(basename "$file") into $data_dir; the data it replaced is in $aside"
+    set_live_schema "$role" "$schema"
 }
 
 for role in $(roles_here "$role_arg"); do
@@ -75,13 +89,10 @@ for role in $(roles_here "$role_arg"); do
             die "$EXIT_CONFIG" "$role: $tag carries schema ${schema_after:-none}, and the data was migrated to $schema_before since: the binary alone would run on a schema it does not know. Restore a backup from schema ${schema_after:-none} with just rollback $role --restore BACKUP; every change made after that backup is lost. Backups at that schema:${candidates:-
   none (deploy forward instead)}"
         fi
-        [ "$(cat "$restore.schema" 2>/dev/null)" = "$schema_after" ] \
-            || die "$EXIT_CONFIG" "$role: $restore is at schema $(cat "$restore.schema" 2>/dev/null || echo unknown), not ${schema_after:-none}"
-        restore_into "$role" "$restore"
+        restore_into "$role" "$restore" "$previous" "$current" "$schema_after"
         backup_file=$restore
-        set_live_schema "$role" "$schema_after"
     elif [ -n "$restore" ]; then
-        restore_into "$role" "$restore"
+        restore_into "$role" "$restore" "$previous" "$current" "$schema_after"
         backup_file=$restore
     elif schema_older "$schema_before" "$schema_after"; then
         # Forward again, onto a release with a newer schema than the data (after a restore).

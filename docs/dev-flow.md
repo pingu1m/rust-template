@@ -43,19 +43,25 @@ cofre key).
 - **Disk floor.** `test`, `release` and `deploy` refuse (exit 10) when the disk has less free
   space than the host profile's `min_free_gb`; deploy keeps the newest `keep_backups` backups and
   release folders per role.
-- **One gate per machine.** `just test` and `just test-slow --here` take one of the machine's
-  `gate_slots` (default 1, shared by every project on it), print each phase's time and warn over
-  `GATE_BUDGET_S`.
+- **One gate per machine, first come first served.** `just test` and `just test-slow --here`
+  take one of the machine's `gate_slots` (default 1, shared by every project on it) in the order
+  they asked: a run that arrives later never jumps a waiting one. A light run (`GATE_WEIGHT=light`
+  in `project.sh`, or `DEV_FLOW_GATE_WEIGHT=light` for a toy or proof run) queues for
+  `light_gate_slots` (default 2) instead. `just status` shows who holds each slot and since when.
+  Each phase's time is printed, with a warning over `GATE_BUDGET_S`.
 - **Migrations.** New files in `migrations/` are `YYYYMMDDHHMM_what.sql`, the UTC minute they were
   written, never "the next integer"; `scripts/dev/migrations-check` (in `lint-fast` and `test`)
-  checks the ids are unique, real times and in order. A release only expands the schema; drops and
+  checks the ids are unique, real UTC times (no Feb 30, no Apr 31) and in order. A release only expands the schema; drops and
   renames ship at least one release later.
 - **Backup, then migrate, then check.** A deploy backs up `data_dir`, only with twice its size
   free (exit 10), and proves the backup opens before it migrates; the receipt records the schema
   before and after and the proof. Where opening the data once more would not fit in the machine's
-  memory (`open_memory_mb` in `project.sh`), the proof is skipped and the receipt says so, and a
-  `--restore` there refuses (exit 10). `just rollback` to an older schema needs `--restore BACKUP`;
-  a rollback never prunes, so a refused one loses no backup.
+  free memory (`open_memory_mb` in `project.sh`, default three times the data plus 64 MiB), the
+  proof is skipped and the receipt says so, and a `--restore` there refuses (exit 10). `just
+  rollback` to an older schema needs `--restore BACKUP`; a backup restores only at exactly the
+  schema of the release it goes back to, after the role is stopped and pointed at that release. A
+  rollback never prunes, so a refused one loses no backup. Deploy and rollback first check the
+  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10).
 - **Host scripts from the tag.** Deploy installs the tag's ops scripts and the service units with a
   checksum each; `just status` shows drift.
 - **Secrets never on a command line or in a kept log.** Values reach a process through
@@ -96,6 +102,7 @@ roles = ["server"]
 min_free_gb = 2            # test, release and deploy refuse under this much free disk
 keep_backups = 5           # backups and release folders kept per role
 gate_slots = 1             # gates that run at once on this machine
+light_gate_slots = 2       # light gates (toys, proofs) at once, apart from those
 
 [server]
 runtime = "launchd"        # process | launchd | systemd | compose | project
