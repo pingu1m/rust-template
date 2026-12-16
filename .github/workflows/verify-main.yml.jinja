@@ -5,7 +5,11 @@ name: verify-main
 {% else %}
 # The watermark: every merge to main runs the whole CI workflow (gate, kani, fuzz,
 {% endif %}
+{% if kind == 'library' %}
+# msrv and the evidence bundle) plus mutation testing over the workspace,
+{% else %}
 # store-integration, package and the evidence bundle) plus mutation testing over the workspace,
+{% endif %}
 # and only when all of it passes does `refs/heads/verified` move to that commit. A deploy takes
 # `verified`, never `main` (docs/release.md).
 on:
@@ -27,6 +31,7 @@ jobs:
   mutants:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+{% if kind != 'library' %}
     # The store-pg tests need a database; without one they are ignored and every store-pg mutant
     # would count as caught.
     services:
@@ -42,6 +47,7 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres@localhost:5432/postgres
       SQLX_OFFLINE: "true"
+{% endif %}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

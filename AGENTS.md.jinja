@@ -126,8 +126,13 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 | change a ledger rule | it's a spec change: update `specs/` and `contracts/` (both owner-approved) |
 {% endif %}
 | change `crates/cli`'s parser | `cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60` |
+{% if kind == 'library' %}
+| change a `pub` item of a crate others depend on | an API change: say in the PR whether it is a patch, minor or major release; a breaking change is owner-approved (`docs/library.md`) |
+| need an API newer than `rust-version` | the MSRV is stable minus two; raising it is an owner decision and a minor release (`docs/library.md`) |
+{% else %}
 | change a `sqlx` query in `crates/store-pg` | `cargo sqlx prepare --workspace` against a migrated database (`DATABASE_URL`), commit `.sqlx/`; the Postgres tests run with `--run-ignored only` (`docs/persistence.md`) |
 | change the HTTP API | `cargo run -p http-api -- openapi > contracts/api/ledger.openapi.json`: a contract change, so owner-approved |
+{% endif %}
 | add a crate | add it to `xtask/layers.toml` and the codemap in `ARCHITECTURE.md`; then `cargo xtask layers` |
 | change a skill in `.agents/skills/` or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |

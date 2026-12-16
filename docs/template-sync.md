@@ -23,15 +23,16 @@ so this repository stays a runnable, gated project. Four questions:
 | `owner` | none: you must answer | the owner lines of CODEOWNERS, `LICENSE` and `ops/slo.yaml`, and the project README |
 | `formal_model` | false | whether the project gets the Lean model and Aeneas: their folders, the Lean oracle test, the `lean` job, `aeneas.yml`, the spec's Lean row and the Lean parts of `AGENTS.md` and `verification/TRUSTED-BASE.md` ([ADR 0002](adr/0002-formal-model-opt-in.md)) |
 | `delivery` | prototype | how changes ship. `prototype` (the default, the dev-flow standard in `docs/dev-flow.md`), for software that has not proven its value yet: no `.github/workflows/` and no pull-request form; `docs/prototype-flow.md`; the pre-push hook runs `cargo xtask ci`; and the delivery parts of `AGENTS.md`, the README and `verification/TRUSTED-BASE.md` say the author reviews and two real runs prove the change. `gated`: GitHub CI, pull requests and review before merge, as this repository does. Leave prototype with `copier update --data delivery=gated` once real users, money or a second person depend on it |
+| `kind` | service | what the project ships. `service`: the example ledger as a running service, as this repository is. `library`: a crate others depend on ([library.md](library.md)): no `crates/store-pg`, `crates/http-api`, migrations, `.sqlx/`, OpenAPI contract, Dockerfile, `store-integration` or `package` job and no `Cargo.lock` (make one with `cargo generate-lockfile`); caret ranges, `rust-version` stable minus two with an `msrv` job, `MIT OR Apache-2.0` with `LICENSE-APACHE`, the library lints, and the library rows of `AGENTS.md` ([ADR 0003](adr/0003-library-kind.md)) |
 
 `owner` has no default on purpose: pressing Enter must not make the template's author the owner of
 a new project. The project README is its own short page (name, setup steps, commands, links),
 rendered from the README twin; this repository's `README.md` is the template's pitch and doesn't
 reach projects. CODEOWNERS, `LICENSE`, `ops/slo.yaml`, `AGENTS.md`, the example spec in `specs/`,
 `verification/TRUSTED-BASE.md`, `ci.yml`, `verify-main.yml`, `.pre-commit-config.yaml` and
-`crates/domain/tests/it/main.rs` each have a twin ending in `.jinja` next to them: Copier renders
+`crates/domain/tests/it/main.rs` and `Cargo.toml` each have a twin ending in `.jinja` next to them: Copier renders
 the twin to the plain file's path and skips the plain file. Each twin must render, with this
-repository's own answers (`formal_model` true, `delivery` gated), to its plain file byte for byte,
+repository's own answers (`formal_model` true, `delivery` gated, `kind` service), to its plain file byte for byte,
 every `.jinja` file must be one of the listed twins or Copier's own, and the README twin must start with the project name, link only to
 files that exist and never mention GitHub's template button; `cargo xtask tidy` checks all of it
 (`xtask/src/template_copies.rs`). Copier leaves out `copier.yml` and the twins, so in a project
@@ -40,7 +41,7 @@ against the rendered path, so that drops the rendered file too.
 
 A twin's answer-dependent lines sit between whole-line tags: `{% if formal_model %}`,
 `{% if not formal_model %}`, `{% if delivery == 'prototype' %}`, `{% if delivery != 'prototype' %}`,
-`{% else %}` and `{% endif %}`, each alone on its line (they nest), which
+`{% if kind == 'library' %}`, `{% if kind != 'library' %}`, `{% else %}` and `{% endif %}`, each alone on its line (they nest), which
 `_envops` (`trim_blocks`, `lstrip_blocks`) removes without a trace. A stretch holding `${{ }}`
 (GitHub expressions) or other braces starts with `{% raw %}` at the start of its first line and
 ends with a `{% endraw %}` line. tidy's renderer understands exactly these forms; the
@@ -48,11 +49,14 @@ ends with a `{% endraw %}` line. tidy's renderer understands exactly these forms
 
 `.github/CODEOWNERS` ends with a `# Template only` block (paths a project never gets, such as
 `copier.yml`, the twins and `generated-project.yml`); its twin stops before that block, and tidy
-fails if the twin names an excluded or `.jinja` path. In a project generated with `formal_model`
+fails if the twin names an excluded or `.jinja` path (a path one `kind` leaves out may sit inside
+that kind's `{% if %}` block). In a project generated with `formal_model`
 false, tidy lets `docs/` name the formal-model paths, because they point at the template; the list
 is `FORMAL_MODEL_PATHS` in `xtask/src/template_copies.rs`, tested against `copier.yml`. The same
 goes for the paths a `delivery` answer leaves out: `PROTOTYPE_PATHS` (the workflows and the
-pull-request form) and `GATED_PATHS` (`docs/prototype-flow.md`).
+pull-request form) and `GATED_PATHS` (`docs/prototype-flow.md`), and for the `kind` answer:
+`LIBRARY_PATHS` (the service shell, its contract, the image and `Cargo.lock`) and `SERVICE_PATHS`
+(`LICENSE-APACHE`).
 
 The example domain's name and every name made from it (the spec, scenarios, corpus, API
 contract, binaries, environment variables, telemetry, image tag, Lean model) are not templated, so
@@ -66,7 +70,7 @@ the example spec is on that checklist too.
 uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
 ```
 
-Copier asks the four questions. Without a terminal (an agent, a script, CI) it stops with
+Copier asks the five questions. Without a terminal (an agent, a script, CI) it stops with
 `Interactive session required`, so answer on the command line instead, as the `generated-project`
 job does:
 
@@ -79,7 +83,8 @@ uvx --from 'copier==9.19.1' copier copy --defaults --data owner=<you> --data for
 `--data owner=<you>` ends in a Python traceback whose last line is `ValueError: Question "owner"
 is required`: that is the missing owner, nothing else. `formal_model=true` gives the Lean model and
 Aeneas; `delivery=prototype` gives the prototype flow (no external CI, author review, two real
-runs).
+runs); `kind=library` gives a library ([library.md](library.md)), whose first step is
+`cargo generate-lockfile` and a commit.
 
 - **The SSH URL, not `gh:pingu1m/rust-template`.** Copier expands `gh:` to an HTTPS URL, which
   fails for a private repository unless git has stored HTTPS credentials. The SSH URL uses your
