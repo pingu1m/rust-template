@@ -1,6 +1,6 @@
 ---
 name: update-docs
-description: Use before committing changes to OpenAPI contracts, database migrations and storage code, telemetry, service objectives or packaging, or when the Stop hook names missing guides.
+description: Use before committing changes to OpenAPI contracts, database migrations and storage code, telemetry, service objectives, packaging or the dev-flow scripts, or when the Stop hook names missing guides.
 ---
 
 # Update the affected guides
@@ -15,6 +15,7 @@ description: Use before committing changes to OpenAPI contracts, database migrat
 | [Operations](../../../docs/operations.md) | Give the signal name, units and labels. Show how to interpret a change in the signal. |
 | [Service objectives](../../../docs/slo.md) | Reconcile the indicator, target and time window with the configuration. Distinguish example values from live alerts. |
 | [Release](../../../docs/release.md) | Describe build inputs, runtime changes and how to verify the released image. |
+| [Dev flow](../../../docs/dev-flow.md) | Keep each `just` command's row, the rules, the exit codes and the host-profile keys true to `scripts/dev/`. |
 
 For OpenAPI changes, check the API contract section of the persistence guide. Describe client
 compatibility and regeneration steps. Leave generated clients to the project generator.

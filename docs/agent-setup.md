@@ -150,7 +150,7 @@ agent behavior more than outcomes (see "Evidence: do gates and rules help?" in
 
 Before committing, run `/update-docs` for changes to OpenAPI contracts,
 database migrations and storage code, telemetry,
-`ops/slo.yaml` or `Dockerfile`. The [skill](../.agents/skills/update-docs/SKILL.md)
+`ops/slo.yaml`, `Dockerfile` or the dev-flow scripts (`scripts/dev/`, the justfile). The [skill](../.agents/skills/update-docs/SKILL.md)
 explains how to check each guide. Adapt the path rules in
 [`before-stop.sh`](../.claude/hooks/before-stop.sh) when moving files in a generated project.
 

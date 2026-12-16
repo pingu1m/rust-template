@@ -26,6 +26,7 @@ while IFS= read -r -d '' path; do
     contracts/api/*.openapi.json) guide=docs/persistence.md ;;
     ops/slo.yaml) guide=docs/slo.md ;;
     Dockerfile) guide=docs/release.md ;;
+    scripts/dev/*|justfile|justfile.jinja) guide=docs/dev-flow.md ;;
     *) continue ;;
   esac
   case " $missing " in *" $guide "*) continue ;; esac

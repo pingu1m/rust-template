@@ -105,7 +105,7 @@ mod tests {
         git(&main, &["commit", "-q", "-m", "track persistence guide"]);
         fs::create_dir(main.join("migrations")).expect("create migrations");
         fs::write(
-            main.join("migrations/0002_notes.sql"),
+            main.join("migrations/202612161200_notes.sql"),
             "CREATE TABLE notes (id INT);\n",
         )
         .expect("write migration");
