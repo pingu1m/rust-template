@@ -1,11 +1,11 @@
 # The ledger HTTP service. Both bases are pinned by digest, so a rebuild uses the same bytes; bump
 # them in their own PR (docs/upgrade-cadence.md). Build: docker build -t ledger-http .
-FROM rust:1.99.1-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS build
+FROM rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS build
 WORKDIR /src
 # The image's own toolchain is the pinned one; naming it skips the clippy and rustfmt components
 # rust-toolchain.toml asks for, which a release build doesn't use. SQLX_OFFLINE makes the query
 # macros read .sqlx/ instead of a database.
-ENV RUSTUP_TOOLCHAIN=1.99.1 SQLX_OFFLINE=true CARGO_INCREMENTAL=0
+ENV RUSTUP_TOOLCHAIN=1.100.1 SQLX_OFFLINE=true CARGO_INCREMENTAL=0
 COPY . .
 RUN cargo build --release --locked --package http-api --bin ledger-http
 

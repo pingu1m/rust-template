@@ -33,7 +33,7 @@ Answer `kind: library` when making a project with Copier
 - **Caret ranges:** `[workspace.dependencies]` has no `=` pins.
 - **No `Cargo.lock` at first:** the template's lockfile pins the service crates, so the first step
   is `cargo generate-lockfile`, then commit it (the README says so).
-- **An MSRV of stable minus two:** `rust-version = "1.98"` while the pinned toolchain stays 1.99.1,
+- **An MSRV of stable minus two:** `rust-version = "1.98"` while the pinned toolchain stays 1.100.1,
   and an `msrv` CI job that builds every crate and test with that toolchain.
 - **`MIT OR Apache-2.0`** with both licence files.
 - **Library lints:** `unnameable_types`, `unused_qualifications` and the rustdoc lints
@@ -102,7 +102,7 @@ In the template today: typed errors with stable codes, no `anyhow` in a library
 
 ## MSRV and the toolchain
 
-Today the template pins the toolchain (`rust-toolchain.toml`, 1.99.1) and sets `rust-version` to
+Today the template pins the toolchain (`rust-toolchain.toml`, 1.100.1) and sets `rust-version` to
 the same release. That is right for a service, wrong for a library: it forces every caller onto
 your newest compiler. Library mode separates them:
 

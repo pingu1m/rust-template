@@ -26,9 +26,8 @@ const COMMAND_ESCAPES: &[&str] = &["..", ";", "&", "|", "$(", "`", " "];
 /// One problem per hook event, hook type or command the allow-list doesn't cover, and per editor
 /// task that runs when the folder opens.
 pub(crate) fn check(root: &Path) -> Vec<String> {
-    let mut problems = fs::read_to_string(root.join(SETTINGS))
-        .map(|text| settings_problems(&text))
-        .unwrap_or_default();
+    let mut problems =
+        fs::read_to_string(root.join(SETTINGS)).map_or_default(|text| settings_problems(&text));
     if let Ok(tasks) = fs::read_to_string(root.join(TASKS)) {
         problems.extend(tasks_problems(&tasks));
     }

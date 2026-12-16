@@ -108,16 +108,14 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> String {
         .output()
         .ok()
         .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_default()
+        .map_or_default(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 fn tool_version(program: &str) -> String {
     Command::new(program)
         .arg("--version")
         .output()
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_default()
+        .map_or_default(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Quotes a string as JSON.
