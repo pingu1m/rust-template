@@ -53,7 +53,10 @@ mkdir -p "$CONFIG_DIR"
         printf 'runtime = "%s"          # process | launchd | systemd\n' "$runtime"
         printf 'port = %s\n' "$role_port"
         printf 'health_url = "%s"\n' "$(health_url "$role" "$role_port")"
-        printf 'version_url = ""          # when set, its body must name the deployed commit\n'
+        # project.sh may name a URL whose body names the running commit (version_url_of ROLE PORT).
+        role_version=""
+        if command -v version_url_of >/dev/null 2>&1; then role_version=$(version_url_of "$role" "$role_port"); fi
+        printf 'version_url = "%s"          # when set, its body must name the deployed commit\n' "$role_version"
         printf 'health_timeout = 30\n'
         printf 'data_dir = "%s"\n' "$role_data"
         printf 'cofre_keys = [%s]\n' "$(printf '%s' "$role_keys" | tr ',' '\n' | sed '/^$/d; s/.*/"&"/' | paste -sd, - | sed 's/,/, /g')"

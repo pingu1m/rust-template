@@ -27,6 +27,10 @@ default_data_dir() { printf '\n'; }
 # health_url ROLE PORT: what answers 2xx when the role is up.
 health_url() { printf 'http://127.0.0.1:%s/accounts/health-probe\n' "$2"; }
 
+# version_url_of ROLE PORT (optional, not defined here): a URL whose body names the running commit;
+# `just host init` writes it as version_url, and deploy then checks the commit, not only health.
+# The ledger API has no such route: adding one is a change to the shared contract.
+
 # build_role ROLE SOURCE OUT: build ROLE from the exported tag in SOURCE into the release folder
 # OUT. The cargo target folder is kept between deploys, so a release rebuilds only what changed.
 build_role() {

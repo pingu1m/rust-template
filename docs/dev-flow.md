@@ -73,6 +73,11 @@ data_dir = ""              # backed up before every deploy
 cofre_keys = []            # e.g. ["LEDGER_DATABASE_URL"]
 ```
 
+The health check needs `health_url` to answer 2xx; with `version_url` set, its body must also name
+the deployed commit. The ledger API has no route that reports the commit (adding one changes the
+contract the Python and TypeScript templates share, so it is owner-approved); a project that adds
+one defines `version_url_of` in `scripts/dev/project.sh` and `just host init` writes it.
+
 `runtime` is how the role runs: `launchd` (a macOS user agent, `dev.<project>.<role>`), `systemd`
 (a Linux user unit, `<project>-<role>.service`) or `process` (a background process with a pid
 file, for a quick test; it does not survive a reboot). Releases, backups, receipts, logs and the
