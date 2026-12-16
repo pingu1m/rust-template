@@ -16,13 +16,14 @@
 #   5. when the release carries a newer schema than the data: migrate (project.sh: migrate_role)
 #      and record the new schema; a release with an older schema is refused (exit 10: that is a
 #      `just rollback --restore`)
-#   6. install the tag's ops scripts into <data>/ops (checksum, atomic swap, .prev kept)
-#   7. swap <data>/current-<role> to the new release, restart the service by its runtime
-#   8. health check: health_url answers 2xx (and version_url names the commit) within
+#   6. swap <data>/current-<role> to the new release, restart the service by its runtime
+#   7. health check: health_url answers 2xx (and version_url names the commit) within
 #      health_timeout; if not, swap back to the previous release, restart it and exit 13. Migrations
 #      only expand the schema, so the previous release runs on the migrated data
-#   9. write a receipt to <data>/receipts/ (schema before and after, the backup), then keep only
+#   8. write a receipt to <data>/receipts/ (schema before and after, the backup), then keep only
 #      the newest keep_backups backups and releases
+#   9. once every role runs the tag, healthy: install its ops scripts into <data>/ops (checksum,
+#      atomic swap, .prev kept); after a rollback the running tag's stay
 #
 # Exit 10 without a host profile, on a disk under min_free_gb or when a secret store does not
 # answer, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled back, 1 when a step
@@ -99,9 +100,6 @@ run_script() {
         printf 'exec %s\n' "$command"
     fi
 }
-
-install_ops "$tag"
-say "installed the ops scripts of $tag in $OPS"
 
 status=0
 for role in $roles; do
@@ -180,4 +178,9 @@ for role in $roles; do
         die "$EXIT_FAIL" "$role: rolled back to $current, but it is unhealthy too: look at just logs $role"
     fi
 done
+# The tag's ops scripts go in once every role runs it: after a rollback the running tag's stay.
+if [ "$status" -eq 0 ]; then
+    install_ops "$tag"
+    say "installed the ops scripts of $tag in $OPS"
+fi
 exit "$status"
