@@ -25,6 +25,7 @@ Every page says what is **in the template today** and what you **build or config
 | [security.md](security.md) | The agent threat model, the Rule of Two, secrets and supply-chain controls |
 | [agent-cost.md](agent-cost.md) | What an agent PR costs, the budgets, the caps and model routing |
 | [team.md](team.md) | Roles, ownership, review capacity, on-call and keeping your skills |
+| [dev-flow.md](dev-flow.md) | The `just` commands every project shares: lint-fast, test (the stamp), test-slow, review, release, deploy with health check and automatic rollback, status, logs, rollback, host init; exit codes and the host profile |
 | `docs/prototype-flow.md` (projects made with `delivery` prototype; here, the reference) | The prototype flow: no external CI, the author reviews their own change, the dev build and the deployed build each used once for real; when to leave it |
 | [library.md](library.md) · [adr/0003](adr/0003-library-kind.md) | When the project is a published crate: the public API as a contract, semver, MSRV, Cargo features, docs, library CI and releasing (documented; the `kind` question is proposed, not built) |
 | [release.md](release.md) | Release and deploy: the SBOM, the container image, the verified watermark (built); flags, canary and rollback (not built) |
@@ -65,7 +66,7 @@ same rows.
 | 8b | SBOM, signing, provenance | [verification-stack.md](verification-stack.md#the-evidence-file), [release.md](release.md#packaging-provenance-and-sbom) | Covered: signed evidence (SLSA Build L2), an attested CycloneDX SBOM per run, and a container image built with provenance and an SBOM |
 | 8c | Secrets scanning | [security.md](security.md#the-controls), [repository-setup.md](repository-setup.md#checklist-for-a-new-project) | Covered: gitleaks in CI; push protection is a repository setting |
 | 8d | Prompt injection / agent tool risk | [security.md](security.md) | Covered: threat model, lane-D agent config, invisible-character check, zizmor; the sandbox is set up per machine |
-| 9 | Release and deploy | [release.md](release.md), `Dockerfile`, `.github/workflows/verify-main.yml` | Partly built: the image and the `verified` watermark; no deploy target, flags or canary |
+| 9 | Release and deploy | [release.md](release.md), [dev-flow.md](dev-flow.md), `Dockerfile`, `.github/workflows/verify-main.yml` | Partly built: `just release` and `just deploy` (tag, per-host deploy, health check, automatic rollback), the image and the `verified` watermark; no canary |
 | 10 | Persistence and data | [persistence.md](persistence.md), `crates/store-pg/`, `migrations/` | Covered: a PostgreSQL store, append-only migrations linted by squawk; no backups or restore drill |
 | 11 | Observability and operations | [operations.md](operations.md), [slo.md](slo.md), `ops/slo.yaml`, [postmortem-template.md](postmortem-template.md), `incident-rca` skill | Partly built: OTLP telemetry, the error-code table with its test, `replay-check`; no alerts (nothing is deployed) |
 | 12a | CI time and compute cost | [ci-budget.md](ci-budget.md) | Covered |

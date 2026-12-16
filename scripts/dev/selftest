@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# The dev-flow scripts' own tests (run by `just lint-fast`): the host-profile reader, the next
+# release tag and the role choice, each against a scratch file or repository.
+CMD="selftest"
+. "$(dirname "$0")/lib.sh"
+
+failures=0
+check() { # check NAME EXPECTED ACTUAL
+    if [ "$2" != "$3" ]; then
+        say "FAIL $1: expected '$2', got '$3'"
+        failures=$((failures + 1))
+    fi
+}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-selftest.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+cat >"$scratch/host.toml" <<'TOML'
+# a comment
+project = "demo"
+roles = ["server", "app"]
+
+[server]
+runtime = "process"   # trailing comment
+port = 8080
+health_url = "http://127.0.0.1:8080/#/x"
+cofre_keys = ["A_KEY", "B_KEY"]
+empty = ""
+[app]
+port = 9090
+TOML
+check "top-level array" "server app" "$(toml_get "$scratch/host.toml" "" roles)"
+check "string with a comment" "process" "$(toml_get "$scratch/host.toml" server runtime)"
+check "number" "8080" "$(toml_get "$scratch/host.toml" server port)"
+check "string with #" "http://127.0.0.1:8080/#/x" "$(toml_get "$scratch/host.toml" server health_url)"
+check "array of keys" "A_KEY B_KEY" "$(toml_get "$scratch/host.toml" server cofre_keys)"
+check "empty string" "" "$(toml_get "$scratch/host.toml" server empty)"
+check "same key, other section" "9090" "$(toml_get "$scratch/host.toml" app port)"
+check "missing key" "" "$(toml_get "$scratch/host.toml" app runtime)"
+check "missing file" "" "$(toml_get "$scratch/none.toml" app runtime)"
+
+HOST_TOML="$scratch/host.toml"
+check "every role" "server app" "$(roles_here)"
+check "one role" "app" "$(roles_here app)"
+check "unknown role exits 2" "2" "$( (roles_here nope >/dev/null 2>&1) && echo 0 || echo $?)"
+
+. "$(dirname "$0")/runtime.sh"
+cat >"$scratch/compose.toml" <<'TOML'
+roles = ["server"]
+[server]
+port = 9000
+data_dir = "/srv/data"
+cofre_keys = ["DB_URL"]
+TOML
+HOST_TOML="$scratch/compose.toml"
+container_port() { printf '8080\n'; }
+container_env() { printf 'LEDGER_COMMIT=%s\nLEDGER_TAG=%s\n' "$RELEASE_COMMIT" "$RELEASE_TAG"; }
+expected="# $PROJECT server demo:v1, written by just deploy
+name: $PROJECT-server
+services:
+  server:
+    image: \"demo:v1\"
+    restart: unless-stopped
+    ports:
+      - \"127.0.0.1:9000:8080\"
+    environment:
+      - \"LEDGER_COMMIT=abc\"
+      - \"LEDGER_TAG=v1\"
+      - \"DB_URL\"
+    volumes:
+      - \"/srv/data:/data\""
+check "compose file" "$expected" "$(RELEASE_COMMIT=abc RELEASE_TAG=v1 compose_file server demo:v1)"
+HOST_TOML="$scratch/host.toml"
+
+(
+    cd "$scratch"
+    git init -q repo && cd repo
+    git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one
+    check "first tag" "v0.0.1" "$(next_tag)"
+    git tag v0.1.9 && git tag v0.1.10 && git tag v0.0.99 && git tag vnot-a-version
+    check "next patch" "v0.1.11" "$(next_tag)"
+    check "tag on HEAD" "v0.1.9" "$(git tag --points-at HEAD -l 'v0.1.9')"
+    check "no answers file means gated" "gated" "$(delivery)"
+    printf 'delivery: prototype\n' >.copier-answers.yml
+    check "prototype answer" "prototype" "$(delivery)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+[ "$failures" -eq 0 ] || die "$EXIT_FAIL" "$failures check(s) failed"
+say "ok"

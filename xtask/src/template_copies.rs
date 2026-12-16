@@ -25,6 +25,7 @@ use crate::tidy::collect_files;
 const COPIES: &[(&str, &str)] = &[
     (".github/CODEOWNERS.jinja", ".github/CODEOWNERS"),
     ("LICENSE.jinja", "LICENSE"),
+    ("justfile.jinja", "justfile"),
     ("ops/slo.yaml.jinja", "ops/slo.yaml"),
     ("AGENTS.md.jinja", "AGENTS.md"),
     (".pre-commit-config.yaml.jinja", ".pre-commit-config.yaml"),
