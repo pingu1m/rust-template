@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# `just rollback [ROLE]`: puts the previous release back on THIS machine and health-checks it
+# (docs/dev-flow.md). "Previous" is the release that ran before the last swap; a second rollback
+# goes forward again. It never rewinds data: restore a backup from <data>/backups/ by hand if the
+# newer release changed its format. Exit 10 without a host profile or a previous release, 13 if
+# the previous release is unhealthy too (the newer one is put back).
+CMD="just rollback"
+. "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/runtime.sh"
+
+[ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just rollback [ROLE]"
+require_host
+for role in $(roles_here "${1:-}"); do
+    current=$(release_of "$(current_link "$role")")
+    previous=$(release_of "$(previous_link "$role")")
+    [ -n "$previous" ] && [ -d "$previous" ] || die "$EXIT_CONFIG" "$role: no previous release on this machine"
+    verify_release "$previous" || die "$EXIT_FAIL" "$role: $previous does not match its SHA256SUMS"
+    tag=$(basename "$(dirname "$previous")")
+    commit=$(cat "$previous/COMMIT")
+    say "$role: roll back from $(basename "$(dirname "${current:-none/none}")") to $tag"
+    point "$(current_link "$role")" "$previous"
+    [ -z "$current" ] || point "$(previous_link "$role")" "$current"
+    restart_role "$role" || say "$role: the restart failed"
+    if healthy "$role" "$commit"; then
+        receipt=$(write_receipt "$role" "$tag" "$commit" "rolled-back" "$current")
+        say "$role: $tag is healthy; receipt $receipt"
+        continue
+    fi
+    say "$role: $tag is unhealthy; putting $current back"
+    [ -n "$current" ] || die "$EXIT_FAIL" "$role: nothing to put back"
+    point "$(current_link "$role")" "$current"
+    point "$(previous_link "$role")" "$previous"
+    restart_role "$role" || say "$role: the restart failed"
+    write_receipt "$role" "$tag" "$commit" "rollback-unhealthy" "$current" >/dev/null
+    die "$EXIT_ROLLED_BACK" "$role: the previous release $tag is unhealthy; kept $(basename "$(dirname "$current")")"
+done

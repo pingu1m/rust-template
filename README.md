@@ -85,7 +85,7 @@ including every file that encodes the example ledger, is in
    | Option | Default | Pick the other answer when |
    |---|---|---|
    | `formal_model` | false | the rules have an objective, slow-changing spec and a mistake is expensive: you get a Lean model and Aeneas ([ADR 0002](docs/adr/0002-formal-model-opt-in.md)) |
-   | `delivery` | gated: CI, pull requests, review | `prototype`: the software has not proven its value yet. No external CI; the author reviews their own change against the definition of done; the gate runs locally on a clean commit; the dev build and the deployed build are each used once for real ([`docs/prototype-flow.md`](docs/prototype-flow.md)). Leave it once real users, money or a second person depend on it |
+   | `delivery` | prototype: the software has not proven its value yet. No external CI; the author reviews their own change against the definition of done; `just test` runs the gate on a clean commit, `just release` ships it ([`docs/dev-flow.md`](docs/dev-flow.md)); the dev build and the deployed build are each used once for real ([`docs/prototype-flow.md`](docs/prototype-flow.md)) | `gated`: CI, pull requests, review. Switch once real users, money or a second person depend on it |
 
    Install the tools below and the git hooks once per clone with `cargo xtask hooks`
    (people only: agents never install, skip or edit hooks, and never use `--no-verify`).

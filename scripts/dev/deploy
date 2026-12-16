@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# `just deploy [ROLE]`: puts the release tag on HEAD on THIS machine, by its host profile
+# (docs/dev-flow.md). Run it after `ssh host && cd repo && git pull`; `just release` runs it on
+# every fleet host. ROLE defaults to every role the host profile lists. Per role:
+#
+#   1. build the tag from `git archive` (not the working tree) into
+#      <data>/releases/<tag>/<role>, write SHA256SUMS and COMMIT; a built release is reused
+#   2. verify its checksums
+#   3. back up the role's data_dir (server roles that have one) to <data>/backups/
+#   4. swap <data>/current-<role> to the new release, restart the service by its runtime
+#   5. health check: health_url answers 2xx (and version_url names the commit) within
+#      health_timeout; if not, swap back to the previous release, restart it and exit 13
+#   6. write a receipt to <data>/receipts/
+#
+# Exit 10 without a host profile, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled
+# back, 1 when a step failed (the previous release keeps running when the failure is before the
+# swap).
+CMD="just deploy"
+. "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/runtime.sh"
+
+[ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just deploy [ROLE]"
+require_host
+roles=$(roles_here "${1:-}")
+tag=$(head_tag)
+[ -n "$tag" ] || die "$EXIT_UNTESTED" "HEAD carries no vX.Y.Z tag: deploy a release (git pull, or git checkout vX.Y.Z), or run just release"
+commit=$(git rev-parse "$tag^{commit}")
+
+# build ROLE FOLDER: the tag's tree, built by the project's build_role into FOLDER.
+build() {
+    local role=$1 folder=$2 source
+    source=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-build.XXXXXX")
+    git archive --format=tar "$tag" | tar -x -C "$source"
+    rm -rf "$folder.partial"
+    mkdir -p "$folder.partial"
+    say "$role: build $tag"
+    if ! build_role "$role" "$source" "$folder.partial"; then
+        rm -rf "$source" "$folder.partial"
+        die "$EXIT_FAIL" "$role: the build of $tag failed; nothing changed on this machine"
+    fi
+    rm -rf "$source"
+    run_script "$role" >"$folder.partial/run"
+    chmod +x "$folder.partial/run"
+    printf '%s\n' "$commit" >"$folder.partial/COMMIT"
+    (cd "$folder.partial" && find . -type f ! -name SHA256SUMS | LC_ALL=C sort | sed 's|^\./||' \
+        | while read -r file; do sha256_of "$file"; done >SHA256SUMS)
+    rm -rf "$folder"
+    mv "$folder.partial" "$folder"
+}
+
+# run_script ROLE: the start script of a release: the project's start command, with the role's
+# cofre keys (names only) injected by `cofre run`.
+run_script() {
+    local role=$1 keys port data_dir command
+    keys=$(host_get "$role" cofre_keys | tr ' ' ',')
+    port=$(host_get "$role" port)
+    data_dir=$(host_get "$role" data_dir)
+    command=$(start_command "$role" "${port:-$(default_port "$role")}" "$data_dir")
+    printf '#!/bin/sh\n# %s %s %s, written by just deploy\ncd "$(dirname "$0")" || exit 1\n' "$PROJECT" "$role" "$tag"
+    if [ -n "$keys" ]; then
+        printf 'exec cofre run --scope personal --only %s -- %s\n' "$keys" "$command"
+    else
+        printf 'exec %s\n' "$command"
+    fi
+}
+
+backup() {
+    local role=$1 data_dir file
+    data_dir=$(host_get "$role" data_dir)
+    if [ -z "$data_dir" ] || [ ! -d "$data_dir" ]; then
+        say "$role: no data_dir to back up"
+        return 0
+    fi
+    mkdir -p "$BACKUPS"
+    file="$BACKUPS/$role-$(now_utc)-before-$tag.tar.gz"
+    tar -czf "$file" -C "$(dirname "$data_dir")" "$(basename "$data_dir")" \
+        || die "$EXIT_FAIL" "$role: backup of $data_dir failed; nothing changed on this machine"
+    say "$role: backed up $data_dir to $file"
+}
+
+status=0
+for role in $roles; do
+    folder="$RELEASES/$tag/$role"
+    if verify_release "$folder" && [ "$(cat "$folder/COMMIT")" = "$commit" ]; then
+        say "$role: $tag is built already"
+    else
+        build "$role" "$folder"
+    fi
+    verify_release "$folder" || die "$EXIT_FAIL" "$role: $folder does not match its SHA256SUMS; delete it and deploy again"
+
+    current=$(release_of "$(current_link "$role")")
+    if [ "$current" = "$folder" ] && running "$role" && healthy "$role" "$commit"; then
+        say "$role: $tag already runs here and is healthy"
+        write_receipt "$role" "$tag" "$commit" "already-running" >/dev/null
+        continue
+    fi
+    backup "$role"
+    earlier=$(release_of "$(previous_link "$role")")
+    if [ -n "$current" ] && [ "$current" != "$folder" ]; then
+        point "$(previous_link "$role")" "$current"
+    fi
+    point "$(current_link "$role")" "$folder"
+    say "$role: restart on $tag ($(runtime_of "$role"))"
+    restart_role "$role" || say "$role: the restart failed"
+    if healthy "$role" "$commit"; then
+        receipt=$(write_receipt "$role" "$tag" "$commit" "deployed" "$current")
+        say "$role: $tag is healthy; receipt $receipt"
+        continue
+    fi
+
+    say "$role: $tag is unhealthy (last log lines below)"
+    tail -n 20 "$(log_of "$role")" >&2 2>/dev/null || true
+    if [ -z "$current" ] || [ "$current" = "$folder" ]; then
+        stop_role "$role"
+        write_receipt "$role" "$tag" "$commit" "unhealthy-stopped" >/dev/null
+        die "$EXIT_FAIL" "$role: no previous release to roll back to; stopped it"
+    fi
+    point "$(current_link "$role")" "$current"
+    if [ -n "$earlier" ]; then point "$(previous_link "$role")" "$earlier"; else rm -f "$(previous_link "$role")"; fi
+    restart_role "$role" || say "$role: the restart failed"
+    previous_commit=$(cat "$current/COMMIT" 2>/dev/null || true)
+    if healthy "$role" "$previous_commit"; then
+        write_receipt "$role" "$tag" "$commit" "unhealthy-rolled-back" "$current" >/dev/null
+        say "$role: rolled back to $(basename "$(dirname "$current")"), which is healthy"
+        status=$EXIT_ROLLED_BACK
+    else
+        write_receipt "$role" "$tag" "$commit" "unhealthy-rollback-unhealthy" "$current" >/dev/null
+        die "$EXIT_FAIL" "$role: rolled back to $current, but it is unhealthy too: look at just logs $role"
+    fi
+done
+exit "$status"

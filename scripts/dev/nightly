@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# `just nightly`: how the last nightly slow run ended (docs/dev-flow.md). Only a project with a
+# nightly timer has one; this one has none yet.
+CMD="just nightly"
+. "$(dirname "$0")/lib.sh"
+say "no nightly timer in this project: nothing to do here (just test-slow runs the slow lane on demand)"
