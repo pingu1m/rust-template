@@ -15,13 +15,14 @@ siblings with the same spec, contract scenarios and evidence idea:
   (`crates/http-api`) with OTLP telemetry and the API contract (`contracts/api/`).
 - **Human-owned intent:** an approved spec package (`specs/ledger.md`) and executable acceptance
   scenarios (`contracts/`) that agents read but cannot change.
-- **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs with
-  `kani::cover!` against vacuous proofs, diff-scoped mutation testing.
+- **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs of
+  the small rules (each harness proves in seconds; `cargo xtask kani` fails one whose `kani::cover!`
+  Kani could not satisfy), diff-scoped mutation testing.
 - **One gate:** `cargo xtask ci` runs fmt, clippy (`-D warnings`, pedantic + agent guardrails),
   nextest, doctests, rustdoc, cargo-deny, cargo-machete, cargo-shear, typos, squawk (when installed),
   replay-check, layer rules, tidy rules, spec
-  evidence (every invariant names a test, proof or contract that exists) and the offline half of
-  the `decider-core` skill eval. CI also runs Kani,
+  evidence (every invariant names a test, proof or contract that exists) and the skill checks
+  (every skill in `.agents/skills/` well formed, plus the offline half of the `decider-core` eval). CI also runs Kani,
   the Lean model with its differential test, a fuzz run, diff-scoped mutation testing and, when the
   core changes, the experimental Aeneas job. In a generated project the Lean model and Aeneas are
   opt-in (Copier's `formal_model`, default off); Kani is always on
@@ -30,10 +31,12 @@ siblings with the same spec, contract scenarios and evidence idea:
   results to the commit, toolchain, lockfile and policy files. The last CI job merges it with the
   results of every required job into `target/evidence/bundle.json`; CI signs both with artifact
   attestations.
-- **Agent setup:** `AGENTS.md` (short index), `CLAUDE.md` (imports it), `.claude/settings.json`
-  (permissions plus hooks: check after every edit, clippy and tests before stopping; edits to
-  contracts, specs and gate config ask the owner first, and edits to the toolchain, supply-chain
-  and CI files are denied).
+- **Agent setup:** `AGENTS.md` (short index), `CLAUDE.md` (imports it), skills in `.agents/skills/`
+  (building a lane, reviewing, moving a rule behind a frozen oracle, the decider core, specs and
+  plans), `.claude/settings.json`
+  (permissions plus hooks: check after every edit, clippy and tests before stopping; edits to the
+  toolchain, supply-chain and CI files are denied, and nothing prompts, so unattended sessions
+  don't stall; CODEOWNERS review guards contracts, specs, gates and agent config).
 - **Supply chain:** crates.io only, licence allow-list, advisories, a 3-day publish-age cooldown ready to enable (commented in `.cargo/config.toml` until the pinned Cargo supports it),
   `--locked` everywhere.
 
@@ -63,6 +66,8 @@ whether the template covers it, documents it only, or leaves it to build.
 
 ## Use it for a new project
 
+Adopting it in an existing repository instead? See
+[`docs/template-sync.md`](docs/template-sync.md#adopting-the-template-in-an-existing-repository).
 New to the repository? Start with [`docs/onboarding.md`](docs/onboarding.md). The full checklist,
 including every file that encodes the example ledger, is in
 [`docs/repository-setup.md`](docs/repository-setup.md#starting-a-new-project).
@@ -74,8 +79,15 @@ including every file that encodes the example ledger, is in
    uvx --from 'copier==9.19.1' copier copy --vcs-ref HEAD git@github.com:pingu1m/rust-template.git <dest>
    ```
 
-   It asks for the project name and the owner, and the new project passes its own gate as
-   generated. Install the tools below and the git hooks once per clone with `cargo xtask hooks`
+   It asks for the project name, the owner and two options, and the new project passes its own
+   gate as generated:
+
+   | Option | Default | Pick the other answer when |
+   |---|---|---|
+   | `formal_model` | false | the rules have an objective, slow-changing spec and a mistake is expensive: you get a Lean model and Aeneas ([ADR 0002](docs/adr/0002-formal-model-opt-in.md)) |
+   | `delivery` | prototype: the software has not proven its value yet. No external CI; the author reviews their own change against the definition of done; `just test` runs the gate on a clean commit, `just release` ships it ([`docs/dev-flow.md`](docs/dev-flow.md)); the dev build and the deployed build are each used once for real ([`docs/prototype-flow.md`](docs/prototype-flow.md)) | `gated`: CI, pull requests, review. Switch once real users, money or a second person depend on it |
+
+   Install the tools below and the git hooks once per clone with `cargo xtask hooks`
    (people only: agents never install, skip or edit hooks, and never use `--no-verify`).
 2. Rename the example domain in one PR: `cargo xtask rename <name>`, `cargo fmt --all`, the gate.
 3. Merge your spec as a spec PR with `**Status:** draft`, then replace the ledger with your domain
@@ -112,9 +124,9 @@ cargo xtask tidy        # file size, lint-exception reasons, to-do markers, cons
 cargo xtask spec-evidence   # every invariant in specs/ names evidence that exists
 cargo xtask spec-ears   # every requirement row in specs/ is one EARS sentence
 cargo xtask plan-tier   # every cheap-tier plan has allowed files, stop conditions, done-when lines
-cargo xtask skill-eval  # decider-core eval: check the cases, grade this repository
+cargo xtask skill-eval  # every skill well formed; decider-core eval graded on this repository
 cargo xtask rename NAME # rename the example domain everywhere (a new project's first PR)
-cargo kani -p domain    # prove the core's obligations
+cargo xtask kani        # prove the core's obligations, as the kani job does
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```
 

@@ -22,12 +22,12 @@ The `kani` and `mutants` CI jobs, locally with CI's flags (without `--run-ignore
 database the store-pg mutants all count as missed):
 
 ```bash
-cargo kani -p domain -Z function-contracts -Z stubbing -Z unstable-options --jobs --output-format terse --harness-timeout 5m
+cargo xtask kani      # CI's flags, a budget that kills cbmc too, and covers checked
 git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgres://<migrated database> \
   cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
 ```
 
-Run the full gate once per feature or milestone, not after every edit.
+Run the full gate once per feature or milestone. The `just` commands: [docs/dev-flow.md](docs/dev-flow.md).
 Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
 [security](docs/security.md), [agent cost](docs/agent-cost.md).
 
@@ -61,8 +61,6 @@ cargo nextest run -p <crate>
 cargo clippy -p <crate> --all-targets -- -D warnings
 ```
 
-Use `rustc --explain <code>` for an unfamiliar error.
-
 ## After X, run Y
 
 | After you… | Run |
@@ -73,7 +71,7 @@ Use `rustc --explain <code>` for an unfamiliar error.
 | change a `sqlx` query in `crates/store-pg` | `cargo sqlx prepare --workspace` against a migrated database (`DATABASE_URL`), commit `.sqlx/`; the Postgres tests run with `--run-ignored only` (`docs/persistence.md`) |
 | change the HTTP API | `cargo run -p http-api -- openapi > contracts/api/ledger.openapi.json`: a contract change, so owner-approved |
 | add a crate | add it to `xtask/layers.toml` and the codemap in `ARCHITECTURE.md`; then `cargo xtask layers` |
-| change the `decider-core` skill or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
+| change a skill in `.agents/skills/` or its eval cases | `cargo xtask skill-eval`; the agent runs are by hand (`docs/agent-setup.md`, "Evaluating the skill") |
 | need a new dependency | **stop and ask**: propose the crate, its docs.rs link and why std or existing deps don't do |
 | change public docs | `cargo doc --workspace --no-deps` with `RUSTDOCFLAGS="-D warnings"` |
 
@@ -102,7 +100,7 @@ Every PR says which one it is (the PR template asks):
   exactly one SHALL and no weak word; a spec has at most three `[NEEDS CLARIFICATION` markers, and
   none once approved.
 - Plan tier (`cargo xtask plan-tier`): a `Tier: cheap` plan has Facts, Allowed files, Forbidden,
-  Stop conditions, and per step a Test first line and a Done when line with a type check.
+  Stop conditions, a Completion report, and per step a Test first and a type-checked Done when.
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
   code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width
@@ -114,11 +112,11 @@ Every PR says which one it is (the PR template asks):
 
 ## Write code like this
 
-The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
-Adding business logic? Load the `decider-core` skill (`.claude/skills/decider-core/`) first.
-Modeling a new domain or workflow: [docs/domain-modeling.md](docs/domain-modeling.md).
-Turning an issue into a draft spec, reviewing a spec PR, or writing a plan? Load `spec-interview`,
-`spec-review` or `write-plan`.
+The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md); a new domain
+or workflow: [docs/domain-modeling.md](docs/domain-modeling.md). Skills (`.agents/skills/`), loaded
+first: adding business logic, `decider-core`; building a brief or plan, `build-lane`; moving a rule
+with no behavior change, `move-rule`; reviewing a change, `review-bar`; a draft spec, a spec PR or a
+plan, `spec-interview`, `spec-review` or `write-plan`; an alert or incident, `incident-rca`.
 
 - Every domain is event-sourced: state is a fold of events (required; this template is not for CRUD).
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
@@ -128,6 +126,7 @@ Turning an issue into a draft spec, reviewing a spec PR, or writing a plan? Load
   `kani::cover!`, a simulation, a differential test or a contract (`cargo xtask spec-evidence`).
 - Before writing a function, search for one that already does it and reuse it.
 - Don't refactor code the task doesn't need; keep the diff to the change asked for.
+- No feature flags or toggles for new behavior unless the owner explicitly asks; ship small, revert to roll back.
 - When a check fails, fix the code, never delete the behavior that triggered it. After the gate
   turns green, reread the diff for removed behavior.
 - Small units: functions ≤ 70 lines; split files before 800 lines. Size limits are prompts to
@@ -145,7 +144,6 @@ Turning an issue into a draft spec, reviewing a spec PR, or writing a plan? Load
 - Don't edit `AGENTS.md`, `CLAUDE.md` or `.claude/` mid-session: it breaks the prompt cache, which
   is most of the bill ([docs/agent-cost.md](docs/agent-cost.md)).
 - After two red gate runs in a row on one PR, stop, write the handoff in the plan, and re-plan.
-- Investigating an alert or incident? Load the `incident-rca` skill (`.claude/skills/incident-rca/`).
 
 ## Code quality
 
@@ -173,15 +171,17 @@ not allowed (use an enum that names both cases).
 
 ## Owner-approved zones
 
-- `contracts/` and `specs/`: draft changes only for **new behavior**, and only after the owner
-  approves the edit (the session asks). A failing contract means the code changed behavior; fix the
-  code, don't edit the contract.
-- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`. Edits
-  ask the owner first. To add a dependency, propose the crate, its docs.rs link and why std or existing
-  deps don't do.
+Edit these only when your task says the owner approved that change; otherwise stop and ask in the
+issue or your report. Nothing prompts in the session: CODEOWNERS review of the PR is the guard.
+
+- `contracts/` and `specs/`: draft changes only for **new behavior**. A failing contract means the
+  code changed behavior; fix the code, don't edit the contract.
+- Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`,
+  `.agents/`. To add a dependency, propose the crate, its docs.rs link and why std or existing deps
+  don't do (`cargo add` is denied).
 - Agent config and bot policy: `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.codex/`, `.gemini/`,
   `.cursor/`, `.vscode/`, `renovate.json` and `docs/adr/`, with `.claude/` above. Attacks arrive
-  through these files ([docs/security.md](docs/security.md)); edits ask the owner first.
+  through these files ([docs/security.md](docs/security.md)).
 - `crates/domain/src/lib.rs` must keep its `no_std` and `deny(...)` lines; `cargo xtask tidy` fails
   without them.
 

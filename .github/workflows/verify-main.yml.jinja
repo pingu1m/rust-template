@@ -5,7 +5,7 @@ name: verify-main
 {% else %}
 # The watermark: every merge to main runs the whole CI workflow (gate, kani, fuzz,
 {% endif %}
-# kani-slow, store-integration, package and the evidence bundle) plus mutation testing over the workspace,
+# store-integration, package and the evidence bundle) plus mutation testing over the workspace,
 # and only when all of it passes does `refs/heads/verified` move to that commit. A deploy takes
 # `verified`, never `main` (docs/release.md).
 on:

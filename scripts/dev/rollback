@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# `just rollback [ROLE] [--restore BACKUP]`: puts the previous release back on THIS machine and
+# health-checks it (docs/dev-flow.md). "Previous" is the release that ran before the last swap; a
+# second rollback goes forward again.
+#
+# When the previous release carries an older schema than the data (a deploy migrated it since),
+# the binary alone would run on a schema it does not know: rollback refuses (exit 10) and names
+# the backups taken before the migration. --restore BACKUP (a file in <data>/backups/, ROLE
+# required) restores that backup into the role's data_dir first; the data it replaces is kept
+# beside it, and every change made after the backup was taken is lost from the service.
+#
+# Exit 10 without a host profile or a previous release, or on that refusal; 13 if the previous
+# release is unhealthy too (the newer one is put back; after a restore, the restored data stays).
+CMD="just rollback"
+. "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/runtime.sh"
+
+role_arg="" restore=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --restore) restore=${2:?--restore needs a backup file}; shift 2 ;;
+        -*) die "$EXIT_USAGE" "usage: just rollback [ROLE] [--restore BACKUP]" ;;
+        *) [ -z "$role_arg" ] || die "$EXIT_USAGE" "usage: just rollback [ROLE] [--restore BACKUP]"; role_arg=$1; shift ;;
+    esac
+done
+require_host
+[ -z "$restore" ] || [ -n "$role_arg" ] || die "$EXIT_USAGE" "--restore needs the ROLE: just rollback ROLE --restore BACKUP"
+[ -z "$restore" ] || [ -f "$restore" ] || restore="$BACKUPS/$(basename "$restore")"
+
+# restore_into ROLE BACKUP: stop the role, set its data_dir aside, unpack BACKUP in its place.
+restore_into() {
+    local role=$1 file=$2 data_dir aside
+    data_dir=$(host_get "$role" data_dir)
+    [ -n "$data_dir" ] || die "$EXIT_CONFIG" "$role: the host profile names no data_dir to restore into"
+    [ -f "$file" ] || die "$EXIT_USAGE" "$role: no backup $file"
+    backup_opens "$file" "$role" || die "$EXIT_FAIL" "$role: the backup $file does not open; nothing changed"
+    stop_role "$role"
+    aside="$data_dir.replaced-$(now_utc)"
+    if [ -e "$data_dir" ]; then mv "$data_dir" "$aside"; fi
+    tar -xzf "$file" -C "$(dirname "$data_dir")"
+    say "$role: restored $(basename "$file") into $data_dir; the data it replaced is in $aside"
+}
+
+for role in $(roles_here "$role_arg"); do
+    current=$(release_of "$(current_link "$role")")
+    previous=$(release_of "$(previous_link "$role")")
+    [ -n "$previous" ] && [ -d "$previous" ] || die "$EXIT_CONFIG" "$role: no previous release on this machine"
+    built=$(runtime_built "$previous")
+    [ -z "$built" ] || [ "$built" = "$(runtime_of "$role")" ] \
+        || die "$EXIT_CONFIG" "$role: the previous release was built for $built, this host now runs $(runtime_of "$role"): deploy it with just deploy instead"
+    verify_release "$previous" || die "$EXIT_FAIL" "$role: $previous does not match its SHA256SUMS"
+    tag=$(basename "$(dirname "$previous")")
+    commit=$(cat "$previous/COMMIT")
+    schema_before=$(live_schema "$role")
+    schema_after=$(release_schema "$previous")
+    backup_file=""
+    if schema_older "$schema_after" "$schema_before"; then
+        if [ -z "$restore" ]; then
+            candidates=$(for file in $(ls -1t "$BACKUPS/$role"-*.tar.gz 2>/dev/null); do
+                [ "$(cat "$file.schema" 2>/dev/null)" != "$schema_after" ] || printf '\n  %s' "$file"
+            done)
+            die "$EXIT_CONFIG" "$role: $tag carries schema ${schema_after:-none}, and the data was migrated to $schema_before since: the binary alone would run on a schema it does not know. Restore a backup from schema ${schema_after:-none} with just rollback $role --restore BACKUP; every change made after that backup is lost. Backups at that schema:${candidates:-
+  none (deploy forward instead)}"
+        fi
+        [ "$(cat "$restore.schema" 2>/dev/null)" = "$schema_after" ] \
+            || die "$EXIT_CONFIG" "$role: $restore is at schema $(cat "$restore.schema" 2>/dev/null || echo unknown), not ${schema_after:-none}"
+        restore_into "$role" "$restore"
+        backup_file=$restore
+        set_live_schema "$role" "$schema_after"
+    elif [ -n "$restore" ]; then
+        restore_into "$role" "$restore"
+        backup_file=$restore
+    elif schema_older "$schema_before" "$schema_after"; then
+        # Forward again, onto a release with a newer schema than the data (after a restore).
+        backup "$role" "$tag"
+        migrate "$role" "$previous"
+    else
+        schema_after=$schema_before
+    fi
+    say "$role: roll back from $(basename "$(dirname "${current:-none/none}")") to $tag"
+    point "$(current_link "$role")" "$previous"
+    [ -z "$current" ] || point "$(previous_link "$role")" "$current"
+    restart_role "$role" || say "$role: the restart failed"
+    if healthy "$role" "$commit"; then
+        receipt=$(write_receipt "$role" "$tag" "$commit" "$([ -n "$backup_file" ] && echo rolled-back-restored || echo rolled-back)" "$current")
+        say "$role: $tag is healthy; receipt $receipt"
+        continue
+    fi
+    if [ -n "$backup_file" ]; then
+        write_receipt "$role" "$tag" "$commit" "rollback-unhealthy-after-restore" "$current" >/dev/null
+        die "$EXIT_ROLLED_BACK" "$role: $tag is unhealthy on the restored data: look at just logs $role"
+    fi
+    say "$role: $tag is unhealthy; putting $current back"
+    [ -n "$current" ] || die "$EXIT_FAIL" "$role: nothing to put back"
+    point "$(current_link "$role")" "$current"
+    point "$(previous_link "$role")" "$previous"
+    restart_role "$role" || say "$role: the restart failed"
+    write_receipt "$role" "$tag" "$commit" "rollback-unhealthy" "$current" >/dev/null
+    die "$EXIT_ROLLED_BACK" "$role: the previous release $tag is unhealthy; kept $(basename "$(dirname "$current")")"
+done

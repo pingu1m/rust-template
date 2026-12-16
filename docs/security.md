@@ -1,7 +1,6 @@
 # Security: agents, secrets and the supply chain
 
-**Status:** in the template: the lane-D agent-config paths behind CODEOWNERS and `ask`
-permissions (with a test), the invisible-character and agent-config checks in `cargo xtask tidy`,
+**Status:** in the template: the lane-D agent-config paths behind CODEOWNERS (with a test), the invisible-character and agent-config checks in `cargo xtask tidy`,
 opt-in git hooks (gitleaks on staged changes), gitleaks over each
 change's commits, zizmor over the workflows, `persist-credentials: false` on every checkout,
 `cargo deny` (licences, advisories, sources), the Renovate config and a signed SBOM. **To
@@ -49,9 +48,12 @@ Meta's rule (guideline): within one session an agent holds at most two of (A) un
 ## The controls
 
 **Agent config is human-owned (lane D).** Every path an attack above used is in the lane-D list in
-[trusted-merge.md](trusted-merge.md#lane-d-paths): CODEOWNERS routes it to the owner, the agent's
-session asks before an edit, the evidence file records its exact content, and a test fails if a
-listed path loses either guard. `cargo xtask tidy` fails on zero-width and bidirectional control
+[trusted-merge.md](trusted-merge.md#lane-d-paths): CODEOWNERS routes it to the owner, the evidence
+file records its exact content, and a test fails if a listed path loses its owner. The agent's
+session does not prompt before such an edit: an `ask` rule prompts even under
+`--dangerously-skip-permissions`, so it stopped unattended sessions without making them safer
+(the review on the PR is the guard). What runs on its own when a session opens is checked
+instead: the hook allow-list below. `cargo xtask tidy` fails on zero-width and bidirectional control
 characters (U+200B–U+200F, U+202A–U+202E, U+2060–U+2064, U+2066–U+2069, U+FEFF) and on the Unicode
 Tags block (U+E0000–U+E007F, which spells out hidden ASCII text) in every tracked or new text file.
 It also fails when `.claude/settings.json` uses a hook event other than `PreToolUse`,

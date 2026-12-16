@@ -21,8 +21,8 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 
 # The service shell: every crate below stays out of `domain` (`xtask/layers.toml`).
 # JSON for stored payloads, the corpus and HTTP bodies.
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 # The Postgres event store: no TLS feature, so no second crypto stack; `migrate` embeds migrations/.
 sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "json"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
@@ -57,8 +57,9 @@ redundant_lifetimes = "warn"
 trivial_numeric_casts = "warn"
 unsafe_op_in_unsafe_fn = "warn"
 unused_lifetimes = "warn"
-# Kani proof harnesses live behind `#[cfg(kani)]`.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+# Kani proof harnesses live behind `#[cfg(kani)]`; a harness too slow for the `kani` job is parked
+# with `#[cfg_attr(kani_slow, kani::proof)]` (docs/deeper-verification.md#slow-kani-harnesses).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(kani_slow)"] }
 
 [workspace.lints.clippy]
 # All major groups (Microsoft M-STATIC-VERIFICATION). CI runs clippy with -D warnings.

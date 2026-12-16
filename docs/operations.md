@@ -92,7 +92,7 @@ that tests had missed, at about 2% p90 CPU (study, self-reported). The template'
 ## Runbooks
 
 One entry per alert, each also readable by agents through the `incident-rca` skill
-(`.claude/skills/incident-rca/`):
+(`.agents/skills/incident-rca/`):
 
 | Alert | First check | Mitigation |
 |---|---|---|

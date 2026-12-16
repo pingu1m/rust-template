@@ -3,9 +3,9 @@
 **Status:** built: the signed evidence bundle and SBOM, a container image (`Dockerfile`) built
 with provenance and an SBOM by the `package` CI job, and the verified watermark
 (`.github/workflows/verify-main.yml`). Not built, and the **recommended next step** in this order:
-a deploy target and `deploy.yml`, release PRs for published crates, feature flags (none exists
-yet), canary and rollback, and deploy events. Merge on evidence, release separately: that
-principle is in [trusted-merge.md](trusted-merge.md#after-merge).
+a deploy target and `deploy.yml`, release PRs for published crates, canary and rollback, and deploy
+events. Feature flags only when the owner asks ([rules](#feature-flags)). Merge on evidence,
+release separately: that principle is in [trusted-merge.md](trusted-merge.md#after-merge).
 
 ## What the evidence says
 
@@ -107,6 +107,10 @@ any merge: fix forward with the next PR or revert. Never move `verified` by hand
   restricted to `verified`, with prevent-self-review on (official: GitHub environments).
 
 ## Feature flags
+
+**Default: no flags.** Agents add one only when the owner explicitly asks
+([AGENTS.md](../AGENTS.md#write-code-like-this)); a small change that can be reverted comes
+first. When the owner asks for one, these rules apply from the first flag.
 
 Knight Capital reused an old flag name, deployed to 7 of 8 servers, and lost more than $460 million
 in about 45 minutes (official: SEC order). Uber built a tool to delete about 2,000 stale flags

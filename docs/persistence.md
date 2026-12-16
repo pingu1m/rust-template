@@ -111,6 +111,13 @@ minus the checkpoint; not exposed as a metric yet.
 
 ## Migrations
 
+- **Names.** A new file is `YYYYMMDDHHMM_what_it_does.sql`, the UTC minute it was written
+  (`date -u +%Y%m%d%H%M`), never "the next integer": two branches written in parallel cannot pick
+  the same id. `scripts/dev/migrations-check` (in `just lint-fast` and `just test`) refuses a
+  duplicate, a non-time or future id and an out-of-order name; `0001_events.sql` predates the rule
+  (`MIGRATIONS_LEGACY` in `scripts/dev/project.sh`). `just deploy` migrates a release that carries a
+  newer schema after a backup, and `just rollback` to an older schema needs `--restore`
+  ([dev-flow.md](dev-flow.md)).
 - Plain SQL files in `migrations/`, applied in file-name order by `store_pg::migrate`
   (`sqlx::migrate!`), each in one transaction. Forward only: no down scripts; roll back by rolling
   forward.

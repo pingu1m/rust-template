@@ -22,7 +22,7 @@
 //! spells an outcome in the contract vocabulary.
 //!
 //! Replace the example domain with your own, but keep that shape (the `decider-core` skill in
-//! `.claude/skills/` scaffolds it).
+//! `.agents/skills/` scaffolds it).
 
 #![no_std]
 #![deny(clippy::arithmetic_side_effects, clippy::indexing_slicing)]

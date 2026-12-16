@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# `just release`: ships the tested HEAD (docs/dev-flow.md).
+#
+#   1. refuse a dirty tree or a HEAD that `just test` did not stamp (exit 11), a disk under
+#      min_free_gb or a missing fleet file (exit 10)
+#   2. every OS the fleet ships to needs a pass for HEAD: this machine's stamp, and for another OS
+#      `just test-slow --attest` (exit 11 without it)
+#   3. fetch every release remote; refuse when its main is not an ancestor of HEAD (exit 12:
+#      rebase, `just test`, release again)
+#   4. tag the next vX.Y.Z (or reuse the tag already on HEAD). Prototype delivery: push main
+#      (fast-forward only) and the tag in one atomic push to every release remote: the push is the
+#      lock, and a rejected push is exit 12. Gated delivery: main moves through pull requests, so
+#      HEAD must already be every remote's main (exit 12 otherwise); only the tag is pushed
+#   5. deploy to the fleet (~/.config/<project>/fleet) in file order: `local` runs `just deploy`
+#      here; `HOST PATH` runs `cd PATH && git pull --ff-only --tags && just deploy` over ssh. The
+#      first host is the canary: if it rolls back (exit 13) or fails, no other host is touched.
+#      A host already running the tag, healthy, is skipped, so a rerun deploys only the rest
+#
+# Exit 14 when the canary took the tag but some other host did not (named). The release's own
+# output is kept in <data>/logs/release-*.log and scanned for secrets (a hit is exit 1); its
+# receipt is <data>/receipts/*-release-<tag>.json.
+CMD="just release"
+. "$(dirname "$0")/lib.sh"
+logged release "$@"
+
+[ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
+require_clean
+head=$(git rev-parse HEAD)
+stamped=$(stamped_sha)
+[ "$stamped" = "$head" ] || die "$EXIT_UNTESTED" "HEAD $head is not the tested commit (stamp: ${stamped:-none}): run just test first"
+require_disk "$ROOT"
+[ -f "$FLEET" ] || die "$EXIT_CONFIG" "no fleet file at $FLEET: run \`just host init\` (one ssh host per line, \`local\` for this machine)"
+
+fleet=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$FLEET")
+here_os=$(uname -s)
+for os in $(printf '%s\n' "$fleet" | while read -r host _path; do
+    if [ "$host" = local ]; then echo "$here_os"; else ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" uname -s </dev/null 2>/dev/null || true; fi
+done | sort -u); do
+    [ "$os" != "$here_os" ] || continue
+    attested=$(awk 'NR == 1 { print $1 }' "$(attest_file "$os")" 2>/dev/null || true)
+    [ "$attested" = "$head" ] || die "$EXIT_UNTESTED" "the fleet runs $os, and $head has no passing $os gate (attested: ${attested:-none}): run just test-slow --attest"
+done
+
+remotes=$(release_remotes)
+[ -n "$remotes" ] || die "$EXIT_CONFIG" "no git remote to release to"
+mode=$(delivery)
+
+for remote in $remotes; do
+    git fetch -q "$remote" || die "$EXIT_FAIL" "cannot fetch $remote"
+    if git rev-parse -q --verify "refs/remotes/$remote/main" >/dev/null; then
+        git merge-base --is-ancestor "$remote/main" HEAD \
+            || die "$EXIT_MAIN_MOVED" "$remote/main moved past HEAD: rebase on it, run just test, then just release"
+        if [ "$mode" = gated ] && [ "$(git rev-parse "$remote/main")" != "$head" ]; then
+            die "$EXIT_MAIN_MOVED" "gated delivery: main moves through pull requests; release once HEAD is $remote/main"
+        fi
+    elif [ "$mode" = gated ]; then
+        die "$EXIT_MAIN_MOVED" "gated delivery: $remote has no main yet; merge through a pull request first"
+    fi
+done
+
+tag=$(head_tag)
+made_tag=false
+if [ -z "$tag" ]; then
+    tag=$(next_tag)
+    git tag -a "$tag" -m "$PROJECT $tag" HEAD
+    made_tag=true
+fi
+for remote in $remotes; do
+    if [ "$mode" = prototype ]; then
+        say "push main and $tag to $remote"
+        if ! git push -q --atomic "$remote" "HEAD:refs/heads/main" "refs/tags/$tag"; then
+            ! $made_tag || git tag -d "$tag" >/dev/null
+            die "$EXIT_MAIN_MOVED" "$remote rejected the push (main moved, or $tag is taken): rebase, run just test, then just release"
+        fi
+    else
+        git push -q "$remote" "refs/tags/$tag" || die "$EXIT_FAIL" "cannot push $tag to $remote: push it by hand, then just release again"
+    fi
+done
+say "released $tag ($head) to: $remotes"
+
+# on_tag HOST PATH: whether every role of HOST already runs $tag, healthy (by `just status --json`).
+on_tag() {
+    local json
+    if [ "$1" = local ]; then
+        json=$(just status --json 2>/dev/null </dev/null) || return 1
+    else
+        # shellcheck disable=SC2029 # the path is expanded here on purpose
+        json=$(ssh -o BatchMode=yes "$1" "cd '$2' && just status --json" 2>/dev/null </dev/null) || return 1
+    fi
+    on_tag_json "$json" "$tag"
+}
+
+results="" missing="" hosts=0 canary=""
+while read -r host path _rest; do
+    [ -n "$host" ] || continue
+    hosts=$((hosts + 1))
+    [ -n "$canary" ] || canary=$host
+    code=0
+    if on_tag "$host" "$path"; then
+        say "$host: already runs $tag, healthy: skipped"
+        code=skip
+    elif [ "$host" = local ]; then
+        say "deploy $tag here"
+        just deploy </dev/null || code=$?
+    elif [ -z "$path" ]; then
+        say "$host: no checkout path in $FLEET (write \`$host /path/to/checkout\`)"
+        code=$EXIT_CONFIG
+    else
+        say "deploy $tag on $host:$path"
+        # shellcheck disable=SC2029 # the path and tag are expanded here on purpose
+        ssh -o BatchMode=yes "$host" "cd '$path' && git pull -q --ff-only --tags && just deploy" </dev/null || code=$?
+    fi
+    results="$results${results:+,}{\"host\":$(json_string "$host"),\"exit\":$(json_string "$code")}"
+    case "$code" in
+        0 | skip) [ "$code" = skip ] || say "$host: deployed $tag" ;;
+        "$EXIT_ROLLED_BACK") say "$host: $tag was unhealthy and rolled back"; missing="$missing $host" ;;
+        *) say "$host: deploy failed (exit $code)"; missing="$missing $host" ;;
+    esac
+    if [ "$host" = "$canary" ] && [ -n "$missing" ]; then
+        say "the canary ($host) did not take $tag: no other host is touched"
+        break
+    fi
+done <<<"$fleet"
+
+mkdir -p "$DATA_HOME/receipts"
+printf '{"project":%s,"tag":%s,"stamp":%s,"delivery":%s,"hosts":[%s],"not_on_tag":%s,"at":%s}\n' \
+    "$(json_string "$PROJECT")" "$(json_string "$tag")" "$(json_string "$(cat "$STAMP")")" \
+    "$(json_string "$mode")" "$results" "$(json_string "${missing# }")" \
+    "$(json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" >"$DATA_HOME/receipts/$(now_utc)-release-$tag.json"
+
+[ "$hosts" -gt 0 ] || { say "the fleet lists no host: $tag is tagged and pushed, deployed nowhere"; exit 0; }
+if [ -n "$missing" ]; then
+    case " $missing " in
+        *" $canary "*)
+            [ "$code" != "$EXIT_ROLLED_BACK" ] || die "$EXIT_ROLLED_BACK" "the canary $canary rolled back from $tag: fix forward, then just release again"
+            die "$EXIT_FAIL" "the canary $canary failed to deploy $tag: fix it, then just release again"
+            ;;
+    esac
+    die "$EXIT_PARTIAL_FLEET" "$tag is released, but not on:$missing (fix them, then just release again: it deploys only to those)"
+fi
+say "done: $tag on $hosts host(s)"

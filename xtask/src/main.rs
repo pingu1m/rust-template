@@ -7,6 +7,8 @@
 //! - `cargo xtask fast` runs clippy, the tests and `cargo shear`: what the Stop hook and the pre-push
 //!   git hook run.
 //! - `cargo xtask hooks` installs the git hooks in `.pre-commit-config.yaml` with prek.
+//! - `cargo xtask kani` proves the core with CI's Kani flags under a time budget, killing the whole
+//!   process group when it runs out, and fails on a cover property Kani could not satisfy.
 //! - `cargo xtask evidence-bundle name=result ...` merges every required CI job's result with the
 //!   gate evidence into `target/evidence/bundle.json`.
 //! - `cargo xtask layers`, `tidy`, `spec-evidence`, `spec-ears` and `plan-tier` run one check.
@@ -14,6 +16,7 @@
 
 mod agent_config;
 mod agent_settings;
+mod agent_skills;
 mod append_only;
 mod bundle;
 mod claude_hooks;
@@ -22,6 +25,7 @@ mod evidence;
 mod gates;
 mod git_hooks;
 mod hidden_chars;
+mod kani;
 mod layers;
 mod plan_tier;
 mod rename;
@@ -52,6 +56,13 @@ commands:
                  merge CI job results and the gate evidence into target/evidence/bundle.json
   hooks          install the git hooks in .pre-commit-config.yaml (prek install); people
                  run it once per clone, agents never do
+  kani [--slow] [--harness NAME]
+                 prove the core with CI's Kani flags in its own process group under a time
+                 budget (the whole group is killed when it runs out) and fail on an
+                 unsatisfied cover; --slow also proves the harnesses parked behind
+                 --cfg kani_slow
+  kani --covers LOG
+                 fail on an unsatisfied cover in a Kani log (CI's kani job)
   layers         check crate dependencies against xtask/layers.toml
   skill-eval [WORKSPACE]
                  check the decider-core eval cases and grade WORKSPACE (default: this repository)
@@ -59,9 +70,9 @@ commands:
                  (missing evidence of a draft spec or a `pending:` row is pending)
   spec-ears      check every requirement row (R<n>) in specs/ is one EARS sentence with one
                  SHALL and no weak word; at most three open questions, none once approved
-  plan-tier      check every `Tier: cheap` plan has Facts, Allowed files, Forbidden and
-                 Stop conditions, and a Test first line and a Done when line with a type
-                 check in each step
+  plan-tier      check every `Tier: cheap` plan has Facts, Allowed files, Forbidden,
+                 Stop conditions and a Completion report, and a Test first line and a Done
+                 when line with a type check in each step
   rename NAME    rename the example domain (ledger) to NAME everywhere; see
                  docs/repository-setup.md
   tidy           check file size, lint-exception reasons, to-do markers, constant docs,
@@ -107,6 +118,7 @@ fn run(command: &str, rest: &[String], root: &Path) -> Option<Result<(), String>
         },
         "fast" => gates::verdict(&gates::run_fast(root)),
         "hooks" => git_hooks::install(root, git_hooks::PREK),
+        "kani" => kani::run(root, rest),
         "rename" => rename::run(root, rest),
         "evidence" => evidence::write(root),
         "evidence-bundle" => bundle::write(root, rest),
@@ -233,6 +245,19 @@ mod tests {
         assert!(
             hooks.is_some_and(|outcome| outcome.is_err()),
             "no git repo to install into"
+        );
+    }
+
+    #[test]
+    fn kani_is_a_command() {
+        let outcome = run(
+            "kani",
+            &["--covers".to_owned(), "no-such.log".to_owned()],
+            Path::new("/nonexistent"),
+        );
+        assert!(
+            outcome.is_some_and(|result| result.is_err_and(|e| e.starts_with("read "))),
+            "the kani command reads the log it is given"
         );
     }
 

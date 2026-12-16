@@ -1,0 +1,132 @@
+# Dev flow
+
+Every project made from Felipe's templates builds, checks, ships and runs through the same `just`
+commands, with no external CI and no external review service: whoever did the work checks it,
+ships it, deploys it and proves it runs. Fix forward. The checks are `cargo xtask` (AGENTS.md); the
+recipes wrap them. The scripts are in `scripts/dev/`: `project.sh` is this project's part (the
+gate, the slow lane, how the server is built and started), the rest is the same in every project.
+
+| Command | What it does here |
+|---|---|
+| `just` | Lists the recipes |
+| `just lint-fast` | `cargo fmt --check`, `typos`, `cargo xtask tidy`, and the dev-flow scripts parse and pass their self-test. Builds nothing of the project, works on a dirty tree, never stamps. Run it before a commit |
+| `just test` | The full gate on a clean, committed tree (tracked and untracked): tool preflight, gitleaks on the commits not yet on the release remote's main, `cargo xtask ci`, then a check that HEAD and the tree did not change during the run. On success it writes the stamp, one line `SHA TREE GATE-VERSION OS`, to `<git dir>/<project>-tested` (each worktree its own). It refuses a disk under the host profile's `min_free_gb` (exit 10), waits for one of this machine's gate slots (`gate_slots`), checks the migration ids, prints each phase's time and warns over `GATE_BUDGET_S` (default 600 s). |
+| `just test-slow` | The slow lane on the Linux build host: sends HEAD to `git config <project>.linuxHost` (default `ws2`) as a git bundle over ssh and runs `cargo xtask ci` and `cargo xtask kani` in `~/ci/<project>` there. `--here` runs it on this machine. Never stamps. `--attest` (on a clean tree) also records the pass in `<git dir>/<project>-attest-<OS>`, which `just release` needs for every OS the fleet runs besides this one. |
+| `just review [task]` | Advisory self-review by one Codex model (`CODEX_MODEL`, default `gpt-6-luna`, read-only) of `git diff origin/main...HEAD` against the task's definition of done: a file, `task-N` (a Vela task) or text. The author reads it and fixes what is real; nobody waits for it. The diff is scanned with gitleaks first: a secret stops the review before anything is sent. |
+| `just release` | Ships the tested HEAD: refuses a dirty tree, a HEAD that is not the stamped SHA, a disk under `min_free_gb`, or a fleet OS without a pass for HEAD (`just test-slow --attest`); tags the next `vX.Y.Z` and pushes `main` (fast-forward only) and the tag in one atomic push to every release remote; then deploys in fleet-file order. The first host is the canary: if it rolls back or fails, no other host is touched. A host already running the tag, healthy, is skipped, so a rerun deploys only the rest; exit 14 names the hosts not on the tag. Its output is kept in `logs/release-*.log` and scanned with gitleaks; a receipt records the stamp and each host's result |
+| `just deploy [server]` | Puts the release tag on HEAD on this machine: builds it from `git archive` (never the working tree), writes and verifies `SHA256SUMS`, backs up the role's `data_dir`, swaps the `current` link, restarts the service, health-checks it and rolls back by itself if it is unhealthy; writes a receipt. Run it after `ssh host && cd repo && git pull`. It refuses a disk under `min_free_gb`, checks that cofre answers for the role's keys (exit 10 if not), proves the backup opens, and when the release carries a newer schema (its newest migration id) migrates the data before the swap; a release with an older schema is refused. It installs the tag's `scripts/dev` into `~/.local/share/<project>/ops` (checksum, atomic swap, `.prev` kept), records the schema before and after in the receipt, and keeps the newest `keep_backups` backups and releases. Its output is kept in `logs/deploy-*.log` and scanned with gitleaks. |
+| `just status` | What runs here: the checkout's commit and tag (and whether it is tested), then per role the runtime, release, commit, running, health, previous release, last backup and last receipt. `--json` for machines. It also shows the schema each role's data is at and any drift of the files deploy installed (ops scripts, units): changed, missing, or from another tag than the one running. |
+| `just logs [server]` | Follows this machine's logs (`LOGS_FOLLOW=0` prints the last lines) |
+| `just rollback [server]` | Puts the previous release back on this machine and health-checks it; a second rollback goes forward again. To a release with an older schema than the data it refuses (exit 10) and lists the backups from that schema; `just rollback ROLE --restore BACKUP` restores one into `data_dir` first (the data it replaces is kept beside it) and says that every change after the backup is lost. |
+| `just host init` | Writes this machine's host profile and, if there is none, a fleet file with `local` |
+| `just nightly` | There is no nightly timer in this project: it says so and exits 0 |
+
+`[server]` defaults to every role the host profile lists. This project has one role, `server`:
+the ledger HTTP service (`ledger-http serve`, in memory unless `LEDGER_DATABASE_URL` comes from a
+cofre key).
+
+## Rules
+
+- **Tested means stamped.** Only `just test` writes the stamp; `just release` refuses any other
+  HEAD. A change after the run (a new commit, a rebase) needs `just test` again.
+- **Clean means clean.** `test` and `release` refuse tracked changes and untracked files.
+- **Main moves only through `just release`** (prototype delivery): fast-forward only; when main
+  moved, rebase and test again. A gated project (`delivery: gated`) merges through pull requests
+  and CI instead; there `just release` refuses a HEAD that is not every remote's main, and only tags
+  and deploys.
+- **Every release is a tag**, `vX.Y.Z`, the next patch. Tags are the rollback points; never move
+  or delete one.
+- **Secrets only through cofre.** A role's `cofre_keys` are injected by
+  `cofre run --scope personal --only KEY,...` around the service; no value is ever written or
+  printed.
+- **Disk floor.** `test`, `release` and `deploy` refuse (exit 10) when the disk has less free
+  space than the host profile's `min_free_gb`; deploy keeps the newest `keep_backups` backups and
+  release folders per role.
+- **One gate per machine.** `just test` and `just test-slow --here` take one of the machine's
+  `gate_slots` (default 1, shared by every project on it), print each phase's time and warn over
+  `GATE_BUDGET_S`.
+- **Migrations.** New files in `migrations/` are `YYYYMMDDHHMM_what.sql`, the UTC minute they were
+  written, never "the next integer"; `scripts/dev/migrations-check` (in `lint-fast` and `test`)
+  checks the ids are unique, real times and in order. A release only expands the schema; drops and
+  renames ship at least one release later.
+- **Backup, then migrate, then check.** A deploy backs up `data_dir` and proves the backup opens
+  before it migrates; the receipt records the schema before and after. `just rollback` to an older
+  schema needs `--restore BACKUP`.
+- **Host scripts from the tag.** Deploy installs the tag's ops scripts and the service units with a
+  checksum each; `just status` shows drift.
+- **Secrets never on a command line or in a kept log.** Values reach a process through
+  `cofre run`'s environment, never its arguments; release and deploy logs, and the diff
+  `just review` sends out, are scanned with gitleaks, and a hit fails the step.
+- **Every OS that gets a release has passed** its gate for that commit: this machine's stamp, and
+  `just test-slow --attest` for Linux.
+- **No external CI** in a prototype project, and **no feature flags** unless the owner asks.
+
+## Exit codes
+
+| Code | Meaning | Next step |
+|---|---|---|
+| 0 | ok | |
+| 1 | a check failed | fix it |
+| 2 | bad usage | read the recipe's usage line |
+| 10 | host profile, fleet file or a tool missing, a disk under `min_free_gb`, or a secret store that does not answer | `just host init`, or install the tool |
+| 11 | untested or dirty tree, or HEAD is not a release tag (deploy) | commit, `just test` |
+| 12 | main moved | rebase on it, `just test`, `just release` |
+| 13 | deployed but unhealthy, rolled back | fix forward, release again |
+| 14 | released, but some fleet hosts are not on the tag (named) | fix those hosts, `just release` again: it deploys only to them |
+
+`just review` also exits 3 when the model gave no verdict or timed out: run it again.
+
+## Host profile
+
+`just host init` writes `~/.config/<project>/host.toml` (outside git: it describes this machine):
+
+```toml
+project = "rust-template"
+roles = ["server"]
+min_free_gb = 2            # test, release and deploy refuse under this much free disk
+keep_backups = 5           # backups and release folders kept per role
+gate_slots = 1             # gates that run at once on this machine
+
+[server]
+runtime = "launchd"        # process | launchd | systemd | compose
+port = 18080
+health_url = "http://127.0.0.1:18080/accounts/health-probe"
+version_url = "http://127.0.0.1:18080/version"   # must name the deployed commit
+health_timeout = 30
+data_dir = ""              # backed up before every deploy
+cofre_keys = []            # e.g. ["LEDGER_DATABASE_URL"]
+```
+
+The health check needs `health_url` to answer 2xx and `version_url`, the service's `GET /version`,
+to name the commit `just deploy` built: deploy passes it as `LEDGER_COMMIT` and `LEDGER_TAG`
+(`RELEASE_COMMIT` and `RELEASE_TAG` in `scripts/dev/project.sh`), so an old process still answering
+counts as unhealthy and is rolled back.
+
+`runtime` is how the role runs: `launchd` (a macOS user agent, `dev.<project>.<role>`), `systemd` (a
+Linux user unit, `<project>-<role>.service`), `compose` (a docker compose project `<project>-<role>`
+running the image `just deploy` builds from the `Dockerfile` as `<project>-<role>:<tag>`, published
+on `127.0.0.1:<port>`, `data_dir` mounted at `/data`, cofre keys passed through; the image id is
+kept with the release's checksums and checked before a swap or a rollback) or `process` (a
+background process with a pid file, for a quick test; it does not survive a reboot). Releases,
+backups, receipts, logs and the `current-<role>` and `previous-<role>` links live in
+`~/.local/share/<project>/`.
+
+The fleet, `~/.config/<project>/fleet`, lists the hosts `just release` deploys to, one per line:
+`local` for this machine, or `SSH_HOST /path/to/checkout` (that checkout is on `main`; release runs
+`git pull --ff-only --tags && just deploy` there). Release remotes are every git remote, or
+`git config <project>.releaseRemotes "origin homelab"`.
+
+## One change, start to end
+
+```bash
+just lint-fast                 # while working
+git commit ...                 # everything: test and release refuse a dirty tree
+just review task-123           # optional second look; fix what is real
+just test                      # the gate; stamps HEAD
+cargo run -p cli               # use the dev build once for real
+just release                   # push main, tag, deploy to the fleet
+just status                    # the new tag runs and is healthy; use it once for real
+```
+
+If the deployed version misbehaves, fix forward (commit, `just test`, `just release`) or
+`just rollback`, whichever restores service sooner.

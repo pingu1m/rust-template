@@ -60,6 +60,30 @@ is why this template gates on mutation of the changed code and not on a coverage
 - **No retries.** The nextest `ci` profile never retries a failed test: a flaky test is a bug to
   fix (`.config/nextest.toml`).
 
+## Tests under load
+
+The gate runs next to other work: other agents' builds, another lane's gate. In the Vela adoption
+(December 2026) two tests that take 7 s alone timed out at 120 s at load 13, and both had real
+causes, not bad luck:
+
+- **A frozen test clock against code that polls on real time.** The test fixed the clock while the
+  client waited for a deadline measured on it, so the client waited for the wall-clock timeout.
+  Advance the test clock in the test (or inject the waiting too); never mix a frozen clock with
+  real-time polling.
+- **A self-test that raced its own background build.** A test that starts work in the background
+  waits for that work's completion signal, not for a sleep.
+
+A test that fails only under load is a bug in the test or the code, never a flake to retry (the
+nextest `ci` profile has no retries). Run one heavy build per machine; `cargo xtask ci` and `fast`
+name every missing gate tool before the first build, so a missing tool costs seconds.
+
+## Fixture data
+
+Fixtures, corpora and scenarios use synthetic names and values: in the adoption a guard caught a
+real person's name in a fixture. A file that holds hidden characters on purpose (a parser's test
+data) is exempt from tidy's invisible-character rule by its exact path only
+(`TEST_DATA` in `xtask/src/hidden_chars.rs`, never agent config or docs).
+
 ## What studies say about LLM-written tests
 
 - **Oracles follow the code, not the intent.** Asked for an assertion, GPT-3.5 tracked what the code

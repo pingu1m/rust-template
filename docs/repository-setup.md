@@ -36,9 +36,10 @@ stays safe even when `main` goes red. The real options:
 
    Why the SSH URL and `HEAD`, and why never a local path:
    [template-sync.md](template-sync.md#creating-a-project). It asks for `project_name`, `owner`
-   (no default: the template's author is never a project's owner) and `formal_model` (default
-   false: no Lean model, no Aeneas; Kani stays on), and fills in the CODEOWNERS, `LICENSE` and
-   `ops/slo.yaml` owner lines and the project README. Answer `formal_model` true only for rules
+   (no default: the template's author is never a project's owner), `formal_model` (default
+   false: no Lean model, no Aeneas; Kani stays on) and `delivery` (default gated; `prototype` has
+   no CI and needs none of the GitHub settings below: `docs/prototype-flow.md`), and fills in the
+   CODEOWNERS, `LICENSE` and `ops/slo.yaml` owner lines and the project README. Answer `formal_model` true only for rules
    that pass [Should this be proved?](deeper-verification.md#should-this-be-proved); you can turn
    it on later ([deeper-verification.md](deeper-verification.md#the-formal-model-is-opt-in)).
 2. **Set ownership:** the owner line of the example spec (the rename below keeps it; your own spec
@@ -162,7 +163,7 @@ on purpose).
 | The domain code | `crates/domain/src/` (account, command, event, money, error, upcasting, projection, invariants) | Write your deciders with the `decider-core` skill; keep the core `no_std` |
 | Its evidence | `crates/domain/tests/it/` (properties, contracts runner), `crates/domain/src/proofs.rs` (Kani), `crates/store-laws/`, `crates/app/tests/it/` | One property, proof or law per invariant; `crates/domain/tests/it/contracts.rs` runs `contracts/<domain>/`. New Kani harnesses are checked by the `kani` CI job (below) |
 | The shell | `crates/app/`, `crates/store-pg/`, `crates/http-api/`, `crates/cli/` and its fuzz target `fuzz/fuzz_targets/parse_command.rs` | Keep the effects here; regenerate `.sqlx/` with `cargo sqlx prepare --workspace` |
-| The store schema | `migrations/` | The template's `0001_events.sql` creates the generic `events` and `projection_checkpoints` tables and the example's `account_summaries`. Either keep it and add `0002_<yours>.sql` (retire `account_summaries` with a later contract migration: [persistence.md](persistence.md#retiring-a-table)), or replace it through the allowance below: write your own `0001_<yours>.sql` first, then delete the example's (`git rm` of the folder's only file removes the folder too). `PROJECTIONS` in `crates/store-pg/src/projection.rs` names every checkpoint row. Either way, no migration in this PR drops `account_summaries`: squawk (CI's `store-integration` job, and `cargo xtask ci` when it is installed) bans `DROP TABLE`, so keep the unused table and retire it later |
+| The store schema | `migrations/` | The template's `0001_events.sql` creates the generic `events` and `projection_checkpoints` tables and the example's `account_summaries`. Either keep it and add `<YYYYMMDDHHMM>_<yours>.sql`, named for the UTC minute (retire `account_summaries` with a later contract migration: [persistence.md](persistence.md#retiring-a-table)), or replace it through the allowance below: write your own `<YYYYMMDDHHMM>_<yours>.sql` first, then delete the example's (and its name from `MIGRATIONS_LEGACY` in `scripts/dev/project.sh`) (`git rm` of the folder's only file removes the folder too). `PROJECTIONS` in `crates/store-pg/src/projection.rs` names every checkpoint row. Either way, no migration in this PR drops `account_summaries`: squawk (CI's `store-integration` job, and `cargo xtask ci` when it is installed) bans `DROP TABLE`, so keep the unused table and retire it later |
 | The event corpus | `contracts/events/<domain>/` | Delete the example corpus files (the rename put them in the allowance) and add your own in a new folder, with its own `expected-state.json`: your domain's name, or `v2` if the domain kept the renamed name, because a listed path may be deleted but never written again. Point `crates/app/tests/it/corpus.rs` and `crates/cli/tests/it/replay_check.rs` at it; the gate's replay-check finds every version folder itself |
 | The HTTP layer and the API contract | `crates/http-api/src/` and `crates/http-api/tests/it/`, `contracts/api/<domain>.openapi.json` | Change the routes and their tests together, then regenerate the contract in the same step with `cargo run -p http-api -- openapi > contracts/api/<domain>.openapi.json` and commit it; `crates/http-api/tests/it/contract.rs` fails on a stale one |
 | The rejection codes | the code table in `docs/operations.md` | One row per error code. `cargo xtask skill-eval` compares codes with this repository's own `error.rs`, so it follows your domain |
@@ -171,11 +172,11 @@ on purpose).
 | Aeneas (formal model only) | the `aeneas` folder in `verification/` and `extract-items.txt` in it (the Rust items it translates) | List your `decide` and `evolve` rules, then either regenerate the translation (`extract.sh` in that folder, or commit the file the `aeneas` job uploads when it is stale) and re-prove, or drop Aeneas (below) in the same series |
 | The trusted base | `verification/TRUSTED-BASE.md` | Keep one row per check. Without the formal model the file has only the Kani rows; rewrite them for your harnesses' names |
 | The `replay-matches` requirement | `REQUIRED_INVARIANT` in `xtask/src/spec_evidence.rs` | Keep it (every domain is event-sourced); point your spec's `replay-matches` row at your replay property |
-| The skill eval | `.claude/skills/decider-core/SKILL.md` and its eval cases in `.claude/skills/decider-core/eval/cases.md` | Rewrite the cases for your domain's commands |
+| The skill eval | `.agents/skills/decider-core/SKILL.md` and its eval cases in `.agents/skills/decider-core/eval/cases.md` | Rewrite the cases for your domain's commands |
 | The issue form | `.github/ISSUE_TEMPLATE/change-request.yml` | Its `area` example uses placeholders; add your paths if you like |
 | The owner | CODEOWNERS, `LICENSE` and `ops/slo.yaml` (Copier filled them in) and your spec's header | Use the same owner everywhere |
 | Example words in prose | anywhere tidy doesn't look: `ARCHITECTURE.md`'s codemap, `README.md`, endpoint names in `docs/persistence.md` and `docs/operations.md` | Tidy lists stale paths, not bare file names or words. Before the implementation PR, run `git grep -n -i -e account -e deposit -e withdraw -e balance` and rewrite or delete each hit that describes your project. The template's manual (`docs/` pages such as functional-patterns, code-quality, deeper-verification, test-quality, verification-stack) uses the bank example to explain the template itself, and `copier update` keeps it in sync: leave those examples, and fix only the paths tidy lists |
-| If you rename `crates/domain` | `REQUIRED_LINES` in `xtask/src/tidy.rs`, `xtask/layers.toml`, the `exclude_globs` in `.cargo/mutants.toml`, the `-p domain` arguments in `.github/workflows/ci.yml`, and the codemap in `ARCHITECTURE.md` | Change them together |
+| If you rename `crates/domain` | `REQUIRED_LINES` in `xtask/src/tidy.rs`, `xtask/layers.toml`, the `exclude_globs` in `.cargo/mutants.toml`, the `-p domain` arguments in `.github/workflows/ci.yml` and `KANI_ARGS` in `xtask/src/kani.rs`, and the codemap in `ARCHITECTURE.md` | Change them together |
 
 **Replacing the example corpus and migration once.** Tidy keeps `migrations/` and the corpus
 `.json` files append-only against `origin/main`, and Copier puts the template's on `main` in the
@@ -193,9 +194,9 @@ which downloads its own toolchain, so most people let the `kani` CI job check ne
 them in parallel with Kani's terse output: each starts with `Thread <n>: Checking harness
 <name>...`, and that thread's result block ends in `VERIFICATION:- SUCCESSFUL` or `FAILED` with
 the failed check, a count such as `2 of 2 cover properties satisfied`, and `Verification Time`. A
-cover that is not satisfied means the harness proves nothing for that path; run the harness alone
-(`cargo kani -p domain -Z function-contracts -Z stubbing -Z unstable-options --harness-timeout 5m --harness <name>`) to see one
-`SATISFIED` or `UNSATISFIABLE` line per `kani::cover!`. Each harness has a time limit
+cover that is not satisfied means the harness proves nothing for that path, and the job fails on
+it (Kani alone would pass it); run the harness alone (`cargo xtask kani --harness <name>`) and read
+`target/kani/kani.log` to see which `kani::cover!` it is. Each harness has a time limit
 ([ci-budget.md](ci-budget.md#kani)); a slow one is narrowed as in
 [deeper-verification.md](deeper-verification.md#slow-kani-harnesses).
 
@@ -208,7 +209,7 @@ for a project that answered true, and adding them later is in
 
 | Drop | Delete | CI job | Required check |
 |---|---|---|---|
-| Kani | `proofs.rs` in `crates/domain/src/` and its `mod proofs` in `crates/domain/src/lib.rs`, the `kani` and `kani-slow` rows in `docs/ci-budget.md`, the `cfg(kani)` line in `Cargo.toml`, the `kani-slow` feature in `crates/domain/Cargo.toml`, the `exclude_globs` entry in `.cargo/mutants.toml` | `kani` and `kani-slow` in `ci.yml`, and both from `evidence-bundle`'s `needs` and arguments | remove `kani` |
+| Kani | `proofs.rs` in `crates/domain/src/` and its `mod proofs` in `crates/domain/src/lib.rs`, the `kani` row in `docs/ci-budget.md`, the `cfg(kani)` line in `Cargo.toml`, `xtask/src/kani.rs` and its `kani` command in `xtask/src/main.rs`, the `exclude_globs` entry in `.cargo/mutants.toml` | `kani` in `ci.yml`, and `kani` from `evidence-bundle`'s `needs` and arguments | remove `kani` |
 | Lean model | the `lean-model` folder and `spec-mutants.sh` in `verification/`, `lean_oracle.rs` in `crates/domain/tests/it/` and its `mod` line, the `lean` row in `docs/ci-budget.md`, the Lean rows of `verification/TRUSTED-BASE.md`, the `lean_oracle::` filter in the `mutants` steps of `ci.yml` and `verify-main.yml` | `lean` in `ci.yml`, and `lean` from `evidence-bundle` | remove `lean` |
 | Aeneas | the `aeneas` folder in `verification/` and its line in `.dockerignore`, its row in `docs/ci-budget.md`, the Aeneas section of `verification/TRUSTED-BASE.md` | the `aeneas.yml` workflow | none (advisory) |
 | Lean and Aeneas both | also `check-axioms.sh` in `verification/` | as above | as above |

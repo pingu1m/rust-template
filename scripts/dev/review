@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# `just review [TASK]`: a light self-review by one Codex model against the task's definition of
+# done (docs/dev-flow.md). Advisory: the author reads it and fixes what is real. Never a separate
+# reviewer, never a wait.
+#
+# TASK is a file holding the definition of done, `task-N` (the Vela task, `vela task show task-N
+# --full`), or text; without it the reviewer judges the diff against its commit messages. The prompt
+# is the branch's commit subjects and `git diff BASE...HEAD` (BASE: REVIEW_BASE, default the first
+# release remote's main), capped at REVIEW_MAX_BYTES (200 KB). The model is CODEX_MODEL (default
+# gpt-6-luna), run as `codex exec -s read-only --ephemeral` in an empty folder, stopped after
+# REVIEW_TIMEOUT_S (720) seconds.
+#
+# The diff is scanned with gitleaks before it is sent; a secret in it stops the review (exit 1).
+#
+# Exit 0 VERDICT: PASS, 1 VERDICT: FAIL (fix the findings, or say in writing why they are wrong),
+# 3 no verdict or timed out (run it again), 2 bad usage or no codex on PATH.
+CMD="just review"
+. "$(dirname "$0")/lib.sh"
+
+[ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just review [TASK]"
+command -v codex >/dev/null 2>&1 || die "$EXIT_USAGE" "codex is not on PATH"
+model=${CODEX_MODEL:-gpt-6-luna}
+max_bytes=${REVIEW_MAX_BYTES:-204800}
+timeout_s=${REVIEW_TIMEOUT_S:-720}
+remote=$(release_remotes | awk '{ print $1 }')
+base=${REVIEW_BASE:-${remote:-origin}/main}
+git rev-parse -q --verify "$base^{commit}" >/dev/null || die "$EXIT_USAGE" "no base $base: set REVIEW_BASE"
+[ -n "$(git rev-list "$base..HEAD")" ] || { say "HEAD adds nothing to $base: nothing to review"; exit 0; }
+
+task=${1:-}
+if [ -z "$task" ]; then
+    dod="No definition of done was given: judge whether the diff does what its commit messages say, and nothing else."
+elif [ -f "$task" ]; then
+    dod=$(cat "$task")
+elif printf '%s' "$task" | grep -qE '^task-[0-9]+$'; then
+    dod=$("${VELA_CLI:-vela}" task show "$task" --full) || die "$EXIT_USAGE" "cannot read $task with ${VELA_CLI:-vela}"
+else
+    dod=$task
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-review.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+git diff "$base...HEAD" >"$work/diff"
+# The diff goes to an outside model: a secret in it never leaves this machine.
+gitleaks stdin --redact --no-banner --exit-code 1 <"$work/diff" >&2 \
+    || die "$EXIT_FAIL" "gitleaks found a secret in the diff: not sent; remove it from the branch first"
+size=$(wc -c <"$work/diff" | tr -d ' ')
+cut_note=""
+if [ "$size" -gt "$max_bytes" ]; then
+    head -c "$max_bytes" "$work/diff" >"$work/diff.cut" && mv "$work/diff.cut" "$work/diff"
+    cut_note="The diff is $size bytes; only the first $max_bytes are below. Say which files you could not see."
+    say "diff cut from $size to $max_bytes bytes"
+fi
+{
+    printf 'Review this change to %s as its author'"'"'s second pair of eyes.\n' "$PROJECT"
+    printf 'Use no tools and write nothing anywhere: answer in plain text only. '
+    printf 'Answer with a first line `VERDICT: PASS` or `VERDICT: FAIL`, then each finding as file:line, why, and which item of the definition of done it breaks. Report only real defects; process items (tested, released, deployed) are out of scope.\n\n'
+    printf '## Definition of done\n\n%s\n\n## Commits\n\n' "$dod"
+    git log --format='- %s' "$base..HEAD"
+    printf '\n## Diff (%s...HEAD)\n\n%s\n\n' "$base" "$cut_note"
+    cat "$work/diff"
+} >"$work/prompt"
+mkdir "$work/empty"
+
+say "codex $model on $(git rev-list --count "$base..HEAD") commit(s), $size bytes of diff"
+code=0
+# A background job's stdin is /dev/null, so the prompt is redirected inside the timed command.
+(cd "$work/empty" && run_with_timeout "$timeout_s" sh -c 'exec codex exec -m "$1" -s read-only --ephemeral \
+    --skip-git-repo-check -o "$2" - <"$3"' review "$model" "$work/answer" "$work/prompt" >"$work/log" 2>&1) || code=$?
+{ cat "$work/answer" && echo; } 2>/dev/null || true
+if [ "$code" -eq 124 ]; then
+    die 3 "codex timed out after $timeout_s s: run just review again"
+fi
+verdict=$(sed -E 's/[*_`]//g' "$work/answer" 2>/dev/null | grep -oE '^[[:space:]]*VERDICT: (PASS|FAIL)' | head -n 1 | awk '{ print $2 }' || true)
+case "$verdict" in
+    PASS) say "PASS (advisory)" ;;
+    FAIL) die "$EXIT_FAIL" "FAIL (advisory): fix what is real, or say in writing why a finding is wrong" ;;
+    *)
+        tail -n 20 "$work/log" >&2
+        die 3 "no verdict from codex (exit $code): run just review again"
+        ;;
+esac

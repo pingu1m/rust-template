@@ -2,11 +2,15 @@
 
 A proof holds only under its trusted base: the statement, the model of the world, the checker and
 the translation. Report every result as "proved X about Y, trusting Z" and never as "verified".
-Human-owned (CODEOWNERS and the agent's ask list): this file, everything in `verification/`, and
+Human-owned (CODEOWNERS): this file, everything in `verification/`, and
 `crates/domain/src/proofs.rs`. When a proof, its harness or what it is checked against changes,
 update its row here in the same PR.
 
+{% if delivery == 'prototype' %}
+## Kani harnesses (`crates/domain/src/proofs.rs`, `cargo xtask kani`)
+{% else %}
 ## Kani harnesses (`crates/domain/src/proofs.rs`, CI job `kani`)
+{% endif %}
 
 | What is proved | About what | What it trusts | What it does not cover |
 |---|---|---|---|
@@ -21,7 +25,11 @@ PostgreSQL, HTTP, JSON serialization, and concurrency: Kani models one thread an
 Rust's aliasing rules.
 {% if formal_model %}
 
+{% if delivery == 'prototype' %}
+## Lean model theorems (`verification/lean-model/`, run by hand: `docs/deeper-verification.md`)
+{% else %}
 ## Lean model theorems (`verification/lean-model/`, CI job `lean`)
+{% endif %}
 
 | What is proved | About what | What it trusts | What it does not cover |
 |---|---|---|---|
@@ -31,7 +39,11 @@ Rust's aliasing rules.
 | `Witnesses.lean`: each theorem's hypotheses can all hold for a concrete input | The model | The Lean kernel | Whether the theorems are strong enough (the spec mutants check that) |
 | `spec-mutants.sh`: 16 deliberately wrong models each break at least one theorem: wrong limits (withdraw one over the balance, refuse a withdrawal of the whole balance, refuse a deposit that reaches the cap, cap one too high), close with money left, deposit adds one more, closed accepts or applies deposits, zero deposit accepted, and each of the seven rejection codes swapped for another (withdraw 0 rejected with `insufficient-funds` included) | The theorems in `Proofs.lean` | The mutations being a fair sample of likely spec errors; each mutant compiling | Any mutation not in the script |
 
+{% if delivery == 'prototype' %}
+## Lean differential and scenario tests (`crates/domain/tests/it/lean_oracle.rs`, run by hand)
+{% else %}
 ## Lean differential and scenario tests (`crates/domain/tests/it/lean_oracle.rs`, CI job `lean`)
+{% endif %}
 
 These are evidence, not proof: they compare outputs on samples.
 
@@ -42,15 +54,23 @@ These are evidence, not proof: they compare outputs on samples.
 
 Neither covers the shell, PostgreSQL, HTTP, serialization or concurrency.
 
+{% if delivery == 'prototype' %}
+## Aeneas on shipped code (`verification/aeneas/`, run by hand, experimental)
+{% else %}
 ## Aeneas on shipped code (`verification/aeneas/`, CI job `aeneas (experimental)`)
+{% endif %}
 
 | What is proved | About what | What it trusts | What it does not cover |
 |---|---|---|---|
 | `amount_checked_sub_spec`: `Amount::checked_sub` returns `none` exactly when it would go below zero, else the exact difference | Shipped code, as translated to Lean by Charon and Aeneas (`LedgerProofs/Domain.lean`) | The Charon and Aeneas translation (not itself verified); the pinned nightly rustc Charon uses; Aeneas's Lean models of `u64` and `Result`; Mathlib; the Lean kernel, standard axioms only; `extract.sh --check` ignoring `Source:` line comments | Everything else in the translation |
 | `decide_withdraw_spec`: the withdrawal rule accepts exactly when the amount is non-zero and covered by the balance | Shipped code: `decide_withdraw`, as translated | As above | `decide_deposit`, `close`, `evolve_status` (translated but no theorem); `replay` (Aeneas cannot extract it); applied ids; the shell |
 
+{% if delivery == 'prototype' %}
+Nothing runs it for you here: run it when `crates/domain/` or `verification/aeneas/` changes.
+{% else %}
 The job is not a required check: it runs when `crates/domain/` or `verification/aeneas/` changes,
 and weekly.
+{% endif %}
 {% else %}
 
 This project was generated without the formal model (Copier's `formal_model` false), so it has

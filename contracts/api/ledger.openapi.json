@@ -105,11 +105,30 @@
       "Unsigned64": {
         "minimum": 0,
         "type": "integer"
+      },
+      "VersionView": {
+        "additionalProperties": false,
+        "description": "The build this service runs: the commit it was built from and, for a release, its tag.",
+        "properties": {
+          "commit": {
+            "description": "The full commit id, or `unknown` when nobody set it.",
+            "type": "string"
+          },
+          "tag": {
+            "description": "The release tag, such as `v1.2.3`, or empty outside a release.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "tag"
+        ],
+        "type": "object"
       }
     }
   },
   "info": {
-    "summary": "An event-sourced example ledger.",
+    "summary": "An event-sourced bank-account example.",
     "title": "ledger",
     "version": "1"
   },
@@ -227,7 +246,7 @@
                 }
               }
             },
-            "description": "The ledger's rules refuse the command."
+            "description": "The example's rules refuse the command."
           },
           "500": {
             "content": {
@@ -241,6 +260,24 @@
           }
         },
         "summary": "Submit a command to an account"
+      }
+    },
+    "/version": {
+      "get": {
+        "operationId": "getVersion",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read the build this service runs"
       }
     }
   }

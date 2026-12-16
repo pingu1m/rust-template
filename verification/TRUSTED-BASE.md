@@ -2,7 +2,7 @@
 
 A proof holds only under its trusted base: the statement, the model of the world, the checker and
 the translation. Report every result as "proved X about Y, trusting Z" and never as "verified".
-Human-owned (CODEOWNERS and the agent's ask list): this file, everything in `verification/`, and
+Human-owned (CODEOWNERS): this file, everything in `verification/`, and
 `crates/domain/src/proofs.rs`. When a proof, its harness or what it is checked against changes,
 update its row here in the same PR.
 
