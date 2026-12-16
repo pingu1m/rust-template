@@ -3,7 +3,9 @@
 #   [--data-dir DIR] [--cofre-keys K1,K2] [--force]` (runtime compose needs a project image): writes THIS machine's host profile,
 # ~/.config/<project>/host.toml, and a fleet file with `local` if there is none (docs/dev-flow.md).
 # On a terminal it asks for what the flags leave out; elsewhere it takes the defaults. It refuses
-# to overwrite a profile without --force. Secrets are named (cofre keys), never written.
+# to overwrite a profile without --force. Secrets are named (cofre keys), never written. A project
+# with no roles (a library) gets a profile with none and a fleet with no host: release tags and
+# pushes, and deploys nothing.
 CMD="just host init"
 . "$(dirname "$0")/lib.sh"
 
@@ -30,7 +32,11 @@ ask() { # ask QUESTION DEFAULT: the answer on a terminal, else DEFAULT
 }
 
 case "$(uname -s)" in Darwin) default_runtime=launchd ;; Linux) default_runtime=systemd ;; *) default_runtime=process ;; esac
-[ -n "$roles" ] || roles=$(ask "roles this machine runs ($ROLES_AVAILABLE)" "$(echo "$ROLES_AVAILABLE" | tr ' ' ',')")
+if [ -z "$ROLES_AVAILABLE" ]; then
+    [ -z "$roles" ] || die "$EXIT_USAGE" "$PROJECT has no roles: it runs nowhere"
+    runtime=${runtime:-$default_runtime}
+fi
+[ -n "$roles" ] || [ -z "$ROLES_AVAILABLE" ] || roles=$(ask "roles this machine runs ($ROLES_AVAILABLE)" "$(echo "$ROLES_AVAILABLE" | tr ' ' ',')")
 [ -n "$runtime" ] || runtime=$(ask "runtime (process, launchd, systemd, compose)" "$default_runtime")
 case "$runtime" in
     process | launchd | systemd) ;;
@@ -71,7 +77,10 @@ mkdir -p "$CONFIG_DIR"
 } >"$HOST_TOML.new"
 mv "$HOST_TOML.new" "$HOST_TOML"
 say "wrote $HOST_TOML"
-if [ ! -f "$FLEET" ]; then
+if [ ! -f "$FLEET" ] && [ -z "$ROLES_AVAILABLE" ]; then
+    printf '# Hosts `just release` deploys to: none, %s has no roles (a release tags and pushes).\n' "$PROJECT" >"$FLEET"
+    say "wrote $FLEET (no host: $PROJECT has no roles)"
+elif [ ! -f "$FLEET" ]; then
     printf '# Hosts `just release` deploys to: `local` for this machine, else `SSH_HOST /path/to/checkout`.\nlocal\n' >"$FLEET"
     say "wrote $FLEET (this machine only)"
 fi

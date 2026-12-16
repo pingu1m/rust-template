@@ -18,7 +18,7 @@ gate, the slow lane, how the server is built and started), the rest is the same 
 | `just status` | What runs here: the checkout's commit and tag (and whether it is tested), then per role the runtime, release, commit, running, health, previous release, last backup and last receipt. `--json` for machines. It also shows the schema each role's data is at and any drift of the files deploy installed (ops scripts, units): changed, missing, or from another tag than the one running. |
 | `just logs [server]` | Follows this machine's logs (`LOGS_FOLLOW=0` prints the last lines) |
 | `just rollback [server]` | Puts the previous release back on this machine and health-checks it; a second rollback goes forward again. To a release with an older schema than the data it refuses (exit 10) and lists the backups from that schema; `just rollback ROLE --restore BACKUP` restores one into `data_dir` first (the data it replaces is kept beside it) and says that every change after the backup is lost. |
-| `just host init` | Writes this machine's host profile and, if there is none, a fleet file with `local` |
+| `just host init` | Writes this machine's host profile and, if there is none, a fleet file with `local` A project with no roles (a library) gets a profile with none and a fleet with no host, so `just release` tags and pushes and deploys nothing. |
 | `just nightly` | There is no nightly timer in this project: it says so and exits 0 |
 
 `[server]` defaults to every role the host profile lists. This project has one role, `server`:

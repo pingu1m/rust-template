@@ -119,6 +119,7 @@ host_get() { toml_get "$HOST_TOML" "$1" "$2"; }
 roles_here() {
     local roles
     roles=$(host_get "" roles)
+    [ -n "$roles" ] || [ -n "$ROLES_AVAILABLE" ] || die "$EXIT_USAGE" "$PROJECT has no roles: nothing runs, so there is nothing to deploy, show or roll back"
     [ -n "$roles" ] || die "$EXIT_CONFIG" "$HOST_TOML lists no roles: run \`just host init\` again"
     if [ -z "${1:-}" ]; then
         printf '%s\n' "$roles"
