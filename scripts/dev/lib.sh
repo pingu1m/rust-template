@@ -21,8 +21,10 @@ FLEET="$CONFIG_DIR/fleet"
 # Releases, backups, receipts, logs and the service state of this machine: never in the checkout.
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT"
 # The stamp is per worktree (its own git dir): one line, `SHA TREE GATE-VERSION OS`.
+# stamp_file: <git dir>/<project>-tested of the worktree we are in, never the shared common dir.
+stamp_file() { printf '%s/%s-tested\n' "$(git rev-parse --path-format=absolute --git-dir)" "$PROJECT"; }
 GIT_DIR_ABS=$(git rev-parse --path-format=absolute --git-dir)
-STAMP="$GIT_DIR_ABS/$PROJECT-tested"
+STAMP=$(stamp_file)
 
 say() { printf '%s: %s\n' "$CMD" "$*" >&2; }
 die() {
