@@ -195,7 +195,7 @@ for role in $roles; do
     fi
     point "$(current_link "$role")" "$folder"
     say "$role: restart on $tag ($(runtime_of "$role"))"
-    log_mark=$(wc -c <"$(log_of "$role")" 2>/dev/null | tr -d ' ' || true)
+    log_mark=$(log_size "$role")
     restart_role "$role" || say "$role: the restart failed"
     if healthy "$role" "$commit"; then
         receipt=$(write_receipt "$role" "$tag" "$commit" "deployed" "$current")
@@ -205,7 +205,7 @@ for role in $roles; do
     fi
 
     say "$role: $tag is unhealthy (the log since its start below)"
-    { tail -c +"$((${log_mark:-0} + 1))" "$(log_of "$role")" 2>/dev/null || true; } | tail -n 20 >&2
+    log_since "$role" "$log_mark" >&2
     if [ -z "$current" ] || [ "$current" = "$folder" ]; then
         stop_role "$role"
         write_receipt "$role" "$tag" "$commit" "unhealthy-stopped" >/dev/null

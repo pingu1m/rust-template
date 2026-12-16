@@ -322,6 +322,18 @@ gate_slot_take() {
 }
 gate_slot_drop() { [ -z "$GATE_SLOT" ] || rm -rf "$GATE_SLOT"; }
 
+# gitleaks_config_args: `--config <repo>/.gitleaks.toml` when the repo has one (its allowlist), else
+# nothing. A scan of a file outside the repo (a log) does not find that config by itself.
+gitleaks_config_args() { [ ! -f "$ROOT/.gitleaks.toml" ] || printf -- '--config %s\n' "$ROOT/.gitleaks.toml"; }
+
+# remote_sh HOST SCRIPT: SCRIPT on HOST over ssh in a login shell (`bash -lc`), so the tools a
+# login sets on PATH (just, cargo, Homebrew) are found; SCRIPT is quoted once, here.
+remote_sh() {
+    local host=$1
+    shift
+    ssh -o BatchMode=yes "$host" "bash -lc $(printf '%q' "$*")"
+}
+
 # logged KIND "$@": re-runs the calling command with its stderr also kept in
 # <data>/logs/KIND-<time>.log (mode 0600), then scans that log with gitleaks. A secret in the log
 # fails the step (exit 1) and the log stays, readable by its owner only. Call it first thing.
@@ -339,7 +351,8 @@ logged() {
     { DEV_FLOW_LOGGED=1 "$0" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2; } 3>&1
     code=${PIPESTATUS[0]}
     set -e
-    if ! gitleaks dir "$log" --redact --no-banner --exit-code 1 >/dev/null 2>&1; then
+    # shellcheck disable=SC2046 # gitleaks_config_args is no words or two
+    if ! gitleaks dir "$log" $(gitleaks_config_args) --redact --no-banner --exit-code 1 >/dev/null 2>&1; then
         say "gitleaks found a secret in $log: the step fails; the log is kept, readable by you only"
         exit "$EXIT_FAIL"
     fi

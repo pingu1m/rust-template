@@ -20,7 +20,7 @@ gate, the slow lane, how the server is built and started), the rest is the same 
 | `just rollback [server]` | Puts the previous release back on this machine and health-checks it; a second rollback goes forward again. To a release with an older schema than the data it refuses (exit 10) and lists the backups from that schema; `just rollback ROLE --restore BACKUP` restores one into `data_dir` first (the data it replaces is kept beside it) and says that every change after the backup is lost. |
 | `just host init` | Writes this machine's host profile and, if there is none, a fleet file with `local` A project with no roles (a library) gets a profile with none and a fleet with no host, so `just release` tags and pushes and deploys nothing. |
 | `just nightly` | There is no nightly timer in this project: it says so and exits 0 |
-| `just conform` | Checks this project runs the pinned dev flow (`scripts/dev/VERSION`); exit 2 on drift. `just test` runs it. `--update VERSION` vendors another version ([Conformance](#conformance)) |
+| `just conform` | Checks this project keeps the dev flow's contract at `scripts/dev/VERSION`; exit 2 on a breach. `just test` runs it. `--update VERSION` copies another version of the reference ([Conformance](#conformance)) |
 
 `[server]` defaults to every role the host profile lists. This project has one role, `server`:
 the ledger HTTP service (`ledger-http serve`, in memory unless `LEDGER_DATABASE_URL` comes from a
@@ -73,9 +73,14 @@ cofre key).
   rollback, `--restore` and new deploy logic on a scratch role (its own port, data directory and
   service), never on a production host; there run only `just status`, `just logs`, a real
   `just release` and `just rollback`.
-- **One dev flow.** `scripts/dev/` is the same in every project except `project.sh`; `just conform`
-  fails `just test` on any drift ([Conformance](#conformance)).
-- **No external CI** in a prototype project, and **no feature flags** unless the owner asks.
+- **One dev flow, as a contract.** Every project has the same verbs, exit codes, gate and release
+  rules; rust-template's `scripts/dev/` is the reference implementation, which a project copies or
+  matches with scripts of its own. `just conform` fails `just test` on a breach
+  ([Conformance](#conformance)).
+- **No external CI**: `just test` on the machine is the gate, and no workflow runs on push or pull
+  requests. **No feature flags** unless the owner asks.
+- **Builds only on the release machine.** A fleet host installs, restarts and health-checks the
+  build it is sent; it runs no compiler or package manager.
 
 ## Exit codes
 
@@ -83,7 +88,7 @@ cofre key).
 |---|---|---|
 | 0 | ok | |
 | 1 | a check failed | fix it |
-| 2 | bad usage, or the project drifts from the dev flow | read the recipe's usage line; for drift, `just conform` names it |
+| 2 | bad usage, or the project breaks the dev flow's contract | read the recipe's usage line; for a breach, `just conform` names it |
 | 10 | host profile, fleet file or a tool missing, a disk under `min_free_gb` or without twice a backup's size, a secret store that does not answer, or a rollback this machine cannot check | `just host init`, or install the tool |
 | 11 | untested or dirty tree, or HEAD is not a release tag (deploy) | commit, `just test` |
 | 12 | main moved | rebase on it, `just test`, `just release` |
@@ -158,20 +163,25 @@ If the deployed version misbehaves, fix forward (commit, `just test`, `just rele
 
 ## Conformance
 
-Every project runs the same dev flow. `scripts/dev/` is vendored from
+Every project keeps the same dev-flow contract: the same verbs and their arguments, the same exit
+codes, the same gate (`just test` on a clean committed tree, the only gate: no external CI) and
+release (fast-forward `main`, a `vX.Y.Z` tag, deploy with a health check and automatic rollback),
+builds only on the release machine, and the same disk-floor and backup-before-migrate rules. The
+reference implementation is `scripts/dev/` in
 [pingu1m/rust-template](https://github.com/pingu1m/rust-template) at the version in
-`scripts/dev/VERSION` (semver); the tag `dev-flow-vX.Y.Z` there is that version. Only
-`scripts/dev/project.sh` (the project's hooks) and each machine's `~/.config/<project>/` (host
-profile, fleet) differ between projects.
+`scripts/dev/VERSION` (semver); the tag `dev-flow-vX.Y.Z` there is that version. A project copies
+it and adds its hooks in `scripts/dev/project.sh`, or keeps scripts of its own that meet the
+contract.
 
-`just conform` (and so `just test`) fails with exit 2, naming every drift, when a vendored file
-differs from `scripts/dev/MANIFEST`, `scripts/dev/` holds a file that is neither vendored nor
-`project.sh`, a standard recipe (`lint-fast`, `test`, `test-slow`, `review`, `release`, `deploy`,
-`status`, `logs`, `rollback`, `host`, `nightly`, `conform`) differs from `scripts/dev/STANDARD`, or
-this file's sections or exit-code rows differ from it. A project may add recipes of its own and
-write its own text under these sections.
+`just conform` (and so `just test`) fails with exit 2, naming every breach, when a standard recipe
+(`lint-fast`, `test`, `test-slow`, `review`, `release`, `deploy`, `status`, `logs`, `rollback`,
+`host`, `nightly`, `conform`) is missing or its line (name and arguments) differs from
+`scripts/dev/STANDARD`, when this file's sections or exit-code rows differ from it, when a GitHub
+workflow runs on push or pull requests, or when the deploy script cannot install the release
+machine's build (`--artifact`). Scripts that differ from the reference (`scripts/dev/MANIFEST`) are
+listed as a note. A project may add recipes and write its own text under these sections.
 
 An improvement goes to rust-template first: change `scripts/dev/`, raise `VERSION`, run
-`just conform --write`, release (the release tags `dev-flow-vX.Y.Z`). Every project then runs
-`just conform --update X.Y.Z`, adjusts `project.sh` if the new version asks, and releases.
-`just conform --remote` checks the vendored `MANIFEST` and `STANDARD` against the tag.
+`just conform --write`, release (the release tags `dev-flow-vX.Y.Z`). A project that copies the
+reference runs `just conform --update X.Y.Z`, adjusts `project.sh` if the new version asks, and
+releases. `just conform --remote` checks the copied `MANIFEST` and `STANDARD` against the tag.

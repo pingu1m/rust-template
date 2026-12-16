@@ -52,7 +52,7 @@ conform *args:
 |---|---|---|
 | 0 | ok | |
 | 1 | a check failed | fix it |
-| 2 | bad usage, or the project drifts from the dev flow | read the recipe's usage line; for drift, `just conform` names it |
+| 2 | bad usage, or the project breaks the dev flow's contract | read the recipe's usage line; for a breach, `just conform` names it |
 | 10 | host profile, fleet file or a tool missing, a disk under `min_free_gb` or without twice a backup's size, a secret store that does not answer, or a rollback this machine cannot check | `just host init`, or install the tool |
 | 11 | untested or dirty tree, or HEAD is not a release tag (deploy) | commit, `just test` |
 | 12 | main moved | rebase on it, `just test`, `just release` |

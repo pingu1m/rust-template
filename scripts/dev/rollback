@@ -104,12 +104,15 @@ for role in $(roles_here "$role_arg"); do
     say "$role: roll back from $(basename "$(dirname "${current:-none/none}")") to $tag"
     point "$(current_link "$role")" "$previous"
     [ -z "$current" ] || point "$(previous_link "$role")" "$current"
+    log_mark=$(log_size "$role")
     restart_role "$role" || say "$role: the restart failed"
     if healthy "$role" "$commit"; then
         receipt=$(write_receipt "$role" "$tag" "$commit" "$([ -n "$backup_file" ] && echo rolled-back-restored || echo rolled-back)" "$current")
         say "$role: $tag is healthy; receipt $receipt"
         continue
     fi
+    say "$role: $tag is unhealthy (the log since its start below)"
+    log_since "$role" "$log_mark" >&2
     if [ -n "$backup_file" ]; then
         write_receipt "$role" "$tag" "$commit" "rollback-unhealthy-after-restore" "$current" >/dev/null
         die "$EXIT_ROLLED_BACK" "$role: $tag is unhealthy on the restored data: look at just logs $role"

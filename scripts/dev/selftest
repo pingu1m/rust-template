@@ -210,11 +210,19 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     printf '\nextra:\n    @echo mine\n' >>justfile
     check "a verb of the project's own is fine" "0" "$(conform)"
     printf '# edited\n' >>scripts/dev/status
-    check "an edited vendored file is drift" "2" "$(conform)"
+    check "a script of the project's own is fine" "0" "$(conform)"
     cp -p "$ROOT/scripts/dev/status" scripts/dev/status
-    printf 'echo\n' >scripts/dev/mine
-    check "a file of its own in scripts/dev is drift" "2" "$(conform)"
-    rm scripts/dev/mine
+    mkdir -p .github/workflows
+    printf 'name: ci\non:\n  pull_request:\njobs: {}\n' >.github/workflows/ci.yml
+    check "a workflow on pull requests is a breach" "2" "$(conform)"
+    printf 'name: ci\non: [push]\njobs: {}\n' >.github/workflows/ci.yml
+    check "a workflow on push is a breach" "2" "$(conform)"
+    printf 'name: nightly\non:\n  schedule:\n    - cron: "0 3 * * *"\n  workflow_dispatch:\njobs: {}\n' >.github/workflows/ci.yml
+    check "a scheduled workflow is fine" "0" "$(conform)"
+    rm -r .github
+    sed 's/--artifact/--from-build/g' scripts/dev/deploy >deploy.new && cat deploy.new >scripts/dev/deploy && rm deploy.new
+    check "a deploy that cannot install the release machine's build is a breach" "2" "$(conform)"
+    cp -p "$ROOT/scripts/dev/deploy" scripts/dev/deploy
     sed 's/^deploy \*role:/deploy *roles:/' justfile >justfile.new && mv justfile.new justfile
     check "a changed verb is drift" "2" "$(conform)"
     cp -p "$ROOT/justfile" justfile
@@ -232,11 +240,32 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 (
     . "$ROOT/scripts/dev/runtime.sh"
     check "available memory is a number" "yes" "$(available_memory_mb | grep -qE '^[0-9]+$' && echo yes || echo no)"
+    unset -f open_memory_mb 2>/dev/null || true # a project's own hook is not the kit's default
     check "no open_memory_mb hook: room to open" "yes" "$(memory_for server "$scratch" && echo yes || echo no)"
     check "a missing deploy tool exits 10" "10" "$( (DEPLOY_TOOLS="no-such-tool-here" require_deploy_tools >/dev/null 2>&1) && echo 0 || echo $?)"
     check "the deploy tools are here" "0" "$( (require_deploy_tools >/dev/null 2>&1) && echo 0 || echo $?)"
     open_memory_mb() { echo 99999999; }
     check "a hook asking too much: the proof is skipped" "no" "$(memory_for server "$scratch" && echo yes || echo no)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    . "$ROOT/scripts/dev/runtime.sh"
+    LOGS="$scratch/logs-first"
+    check "a role's first deploy has no log: size 0, nothing on stderr" "0|" "$(log_size server 2>"$scratch/log-err")|$(cat "$scratch/log-err")"
+    mkdir -p "$LOGS" && printf 'old line\n' >"$(log_of server)"
+    mark=$(log_size server)
+    printf 'new line\n' >>"$(log_of server)"
+    check "the log since the mark" "new line" "$(log_since server "$mark" 2>&1)"
+    check "no log, nothing since" "" "$(log_since other 0 2>&1)"
+    ssh() { # the remote side of ssh: drop options and the host, then run the words as a login shell would
+        while [ "$#" -gt 0 ]; do case "$1" in -o) shift 2 ;; -*) shift ;; *) shift; break ;; esac; done
+        sh -c "$*"
+    }
+    check "remote commands run in a login shell, quoted once" "a 'b'|2" "$(remote_sh somehost "printf '%s|' \"a 'b'\" && echo \$((1 + 1))")"
+    mkdir -p "$scratch/gl" && : >"$scratch/gl/.gitleaks.toml"
+    check "gitleaks reads the repo's own config" "--config $scratch/gl/.gitleaks.toml" "$(ROOT="$scratch/gl" gitleaks_config_args)"
+    check "no repo config, no flag" "" "$(ROOT="$scratch" gitleaks_config_args)"
     exit "$failures"
 ) || failures=$((failures + $?))
 

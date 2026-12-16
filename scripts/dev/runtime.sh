@@ -49,6 +49,17 @@ plist_of() { printf '%s/Library/LaunchAgents/%s.plist\n' "$HOME" "$(label_of "$1
 compose_project_of() { printf '%s-%s\n' "$PROJECT" "$1"; }
 log_of() { printf '%s/%s.log\n' "$LOGS" "$1"; }
 
+# log_size ROLE: the bytes in the role's log now (0 before its first start): a mark for log_since.
+log_size() {
+    if [ -f "$(log_of "$1")" ]; then wc -c <"$(log_of "$1")" | tr -d ' '; else echo 0; fi
+}
+
+# log_since ROLE MARK: the last 20 lines the role logged after MARK (log_size), for a failed start.
+log_since() {
+    [ -f "$(log_of "$1")" ] || return 0
+    tail -c +"$(($2 + 1))" "$(log_of "$1")" | tail -n 20
+}
+
 # release_of LINK: the release folder a link points at ("" when there is none).
 release_of() {
     if [ -L "$1" ]; then readlink "$1"; fi

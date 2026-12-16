@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
-# `just conform [--update VERSION | --remote | --write]`: checks that this project runs the one
-# dev flow (docs/dev-flow.md#conformance). scripts/dev/ is vendored from pingu1m/rust-template at
-# the version in scripts/dev/VERSION; only scripts/dev/project.sh and the per-host config
-# (~/.config/<project>/) may differ between projects. It fails (exit 2), naming every drift, when:
+# `just conform [--update VERSION | --remote | --write]`: checks that this project keeps the dev
+# flow's contract (docs/dev-flow.md#conformance), the version in scripts/dev/VERSION. The contract
+# is behaviour, not bytes: pingu1m/rust-template's scripts/dev is the reference implementation, and
+# a project may copy it or keep scripts of its own that do the same. It fails (exit 2), naming
+# every breach, when:
 #
-#   - a vendored file differs from scripts/dev/MANIFEST (sha256 per file), is missing, or a file
-#     in scripts/dev/ is neither vendored nor project.sh (or its Copier twin, project.sh.jinja)
-#   - a standard verb's recipe in the justfile (its line and its body) is not the standard's
-#     (scripts/dev/STANDARD); a project may add verbs of its own
+#   - a standard verb is missing from the justfile, or its recipe line (name and arguments) is not
+#     the standard's (scripts/dev/STANDARD); bodies and verbs of the project's own are free
 #   - the `## ` headings of docs/dev-flow.md, or the rows of its exit-code table, are not the
 #     standard's
+#   - a GitHub workflow runs on push, pull_request or merge_group: no external CI gates a change
+#     (just test is the gate); a scheduled or by-hand workflow is fine
+#   - the script the deploy recipe runs has no `--artifact` install: a fleet host installs what
+#     the release machine built and never builds
+#
+# Files that differ from the reference (scripts/dev/MANIFEST) are listed as a note, not a breach.
 #
 # --update VERSION vendors that version: the tag dev-flow-vVERSION of $DEV_FLOW_SOURCE (default
 # https://github.com/pingu1m/rust-template.git), every file but project.sh, then checks.
@@ -59,32 +64,43 @@ check() {
     local problems="" file want got verb
     [ -s "$KIT/VERSION" ] || die "$EXIT_USAGE" "scripts/dev/VERSION is missing: vendor a version with just conform --update VERSION"
     [ -s "$KIT/MANIFEST" ] && [ -s "$KIT/STANDARD" ] || die "$EXIT_USAGE" "scripts/dev/MANIFEST or STANDARD is missing: vendor again with just conform --update $(cat "$KIT/VERSION")"
+    local notes="" deploy_script workflow
     while read -r want file; do
         if [ ! -f "$KIT/$file" ]; then
-            problems="$problems\n  scripts/dev/$file is missing"
+            notes="$notes\n  scripts/dev/$file: not here"
         else
             got=$(sha256_of "$KIT/$file" | awk '{ print $1 }')
-            [ "$got" = "$want" ] || problems="$problems\n  scripts/dev/$file differs from the standard's"
+            [ "$got" = "$want" ] || notes="$notes\n  scripts/dev/$file: the project's own"
         fi
     done <"$KIT/MANIFEST"
-    for file in $(kit_files); do
-        awk -v file="$file" '$2 == file { found = 1 } END { exit !found }' "$KIT/MANIFEST" \
-            || problems="$problems\n  scripts/dev/$file is not part of the standard (project code goes in project.sh)"
-    done
     for verb in $VERBS; do
-        want=$(section verbs | recipe "$verb" /dev/stdin)
-        got=$(recipe "$verb" "$ROOT/justfile")
-        [ "$got" = "$want" ] || problems="$problems\n  the justfile's \`$verb\` recipe is not the standard's:\n$(printf '%s\n' "$want" | sed 's/^/      /')"
+        want=$(section verbs | recipe "$verb" /dev/stdin | head -n 1)
+        got=$(recipe "$verb" "$ROOT/justfile" | head -n 1)
+        [ "$got" = "$want" ] || problems="$problems\n  the justfile's \`$verb\` recipe line is not the standard's: $want"
     done
+    for workflow in "$ROOT"/.github/workflows/*; do
+        [ -f "$workflow" ] || continue
+        if awk '
+            /^on:/ { on = 1; if ($0 ~ /(push|pull_request|merge_group)/) found = 1; next }
+            on && /^[^[:space:]#]/ { on = 0 }
+            on && /^[[:space:]]+(push|pull_request|pull_request_target|merge_group)[[:space:]]*:/ { found = 1 }
+            END { exit !found }' "$workflow"; then
+            problems="$problems\n  ${workflow#"$ROOT"/} runs on push or pull requests: no external CI gates a change (just test is the gate)"
+        fi
+    done
+    deploy_script=$(recipe deploy "$ROOT/justfile" | grep -oE 'scripts/[^ "]+' | head -n 1)
+    [ -n "$deploy_script" ] && grep -q -- '--artifact' "$ROOT/$deploy_script" 2>/dev/null \
+        || problems="$problems\n  the deploy recipe's script has no --artifact install: a fleet host installs what the release machine built"
     [ "$(headings "$ROOT/docs/dev-flow.md")" = "$(section headings)" ] \
         || problems="$problems\n  docs/dev-flow.md's sections are not the standard's: $(section headings | tr '\n' ' ')"
     [ "$(exit_rows "$ROOT/docs/dev-flow.md")" = "$(section exit-codes)" ] \
         || problems="$problems\n  docs/dev-flow.md's exit-code table is not the standard's (scripts/dev/STANDARD, [exit-codes])"
     if [ -n "$problems" ]; then
-        printf '%s: %s drifts from dev flow %s:%b\n' "$CMD" "$PROJECT" "$(cat "$KIT/VERSION")" "$problems" >&2
+        printf '%s: %s breaks the dev flow %s contract:%b\n' "$CMD" "$PROJECT" "$(cat "$KIT/VERSION")" "$problems" >&2
         exit "$EXIT_USAGE"
     fi
-    say "$PROJECT runs dev flow $(cat "$KIT/VERSION")"
+    [ -z "$notes" ] || printf '%s: note: scripts that differ from the reference %s (fine while the contract holds):%b\n' "$CMD" "$(cat "$KIT/VERSION")" "$notes" >&2
+    say "$PROJECT keeps the dev flow $(cat "$KIT/VERSION") contract"
 }
 
 # fetch VERSION DIR: the tag dev-flow-vVERSION of SOURCE, checked out in DIR.

@@ -60,6 +60,6 @@ host *args:
 nightly:
     @scripts/dev/nightly
 
-# Check this project runs the pinned dev flow (scripts/dev/VERSION); --update VERSION vendors another
+# Check this project keeps the dev-flow contract (scripts/dev/VERSION); --update VERSION copies another reference
 conform *args:
     @scripts/dev/conform "$@"

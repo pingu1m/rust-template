@@ -103,15 +103,14 @@ on_tag() {
     if [ "$1" = local ]; then
         json=$(just status --json 2>/dev/null </dev/null) || return 1
     else
-        # shellcheck disable=SC2029 # the path is expanded here on purpose
-        json=$(ssh -o BatchMode=yes "$1" "cd '$2' && just status --json" 2>/dev/null </dev/null) || return 1
+        json=$(remote_sh "$1" "cd '$2' && just status --json" 2>/dev/null </dev/null) || return 1
     fi
     on_tag_json "$json" "$tag"
 }
 
 # remote HOST COMMAND: COMMAND on HOST over ssh, or here when HOST is local.
 remote() {
-    if [ "$1" = local ]; then bash -c "$2"; else ssh -o BatchMode=yes "$1" "$2"; fi
+    if [ "$1" = local ]; then bash -c "$2"; else remote_sh "$1" "$2"; fi
 }
 
 # ship HOST PATH BUILDER: build $tag for HOST's roles on BUILDER (local: this release machine; a
@@ -124,12 +123,11 @@ ship() {
         bpath=$(printf '%s\n' "$fleet" | awk -v h="$builder" '$1 == h { print $2; exit }')
         [ -n "$bpath" ] || { say "$host: build_on=$builder is not a fleet host with a checkout path"; return "$EXIT_CONFIG"; }
     fi
-    # shellcheck disable=SC2029 # the path is expanded here on purpose
-    json=$(ssh -o BatchMode=yes "$host" "cd '$path' && git pull -q --ff-only --tags && just status --json" </dev/null) \
+    json=$(remote_sh "$host" "cd '$path' && git pull -q --ff-only --tags && just status --json" </dev/null) \
         || { say "$host: cannot read its roles (just status --json)"; return "$EXIT_CONFIG"; }
     pairs=$(printf '%s' "$json" | grep -oE '"role":"[^"]*","runtime":"[a-z]+"' | sed -E 's/"role":"([^"]*)","runtime":"([a-z]+)"/\1:\2/' | paste -sd' ' -)
     [ -n "$pairs" ] || { say "$host: its host profile names no role"; return "$EXIT_CONFIG"; }
-    target_platform=$(ssh -o BatchMode=yes "$host" uname -sm </dev/null) || return "$EXIT_CONFIG"
+    target_platform=$(remote_sh "$host" "uname -sm" </dev/null) || return "$EXIT_CONFIG"
     builder_platform=$(remote "$builder" "uname -sm" </dev/null) || return "$EXIT_CONFIG"
     if [ "$target_platform" != "$builder_platform" ]; then
         say "$host runs $target_platform and $builder builds for $builder_platform: add build_on=HOST (a fleet host of $target_platform) to its fleet line"
@@ -141,15 +139,13 @@ ship() {
         # shellcheck disable=SC2086 # pairs is a list of ROLE:RUNTIME words
         just deploy --build-only "$art" $pairs </dev/null || code=$?
     else
-        # shellcheck disable=SC2029 # the path and roles are expanded here on purpose
-        ssh -o BatchMode=yes "$builder" "cd '$bpath' && git pull -q --ff-only --tags >&2 && d=\$(mktemp -d) && just deploy --build-only \$d $pairs >&2 && tar -czf - -C \$d .; rc=\$?; rm -rf \$d; exit \$rc" </dev/null \
+        remote_sh "$builder" "cd '$bpath' && git pull -q --ff-only --tags >&2 && d=\$(mktemp -d) && just deploy --build-only \$d $pairs >&2 && tar -czf - -C \$d .; rc=\$?; rm -rf \$d; exit \$rc" </dev/null \
             | tar -xzf - -C "$art" || code=$?
     fi
     if [ "$code" -ne 0 ]; then rm -rf "$art"; say "$host: the build on $builder failed"; return "$code"; fi
     say "deploy $tag on $host:$path (it installs the build; it builds nothing)"
-    # shellcheck disable=SC2029 # the path is expanded here on purpose
     COPYFILE_DISABLE=1 tar -czf - -C "$art" . \
-        | ssh -o BatchMode=yes "$host" "cd '$path' && d=\$(mktemp -d) && tar -xzf - -C \$d && just deploy --artifact \$d </dev/null; rc=\$?; rm -rf \$d; exit \$rc" \
+        | remote_sh "$host" "cd '$path' && d=\$(mktemp -d) && tar -xzf - -C \$d && just deploy --artifact \$d </dev/null; rc=\$?; rm -rf \$d; exit \$rc" \
         || code=$?
     rm -rf "$art"
     return "$code"
