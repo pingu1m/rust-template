@@ -17,6 +17,9 @@ for role in $(roles_here "${1:-}"); do
         *) files="$files $(log_of "$role")" ;;
     esac
 done
+if [ -n "$units" ] && [ -n "$files" ]; then
+    die "$EXIT_USAGE" "these roles log to the journal and to files: run just logs ROLE for each"
+fi
 if [ -n "$units" ]; then
     # shellcheck disable=SC2086 # one -u per unit
     if [ "$follow" = 1 ]; then exec journalctl --user $units -n 100 -f; else exec journalctl --user $units -n 100 --no-pager; fi
