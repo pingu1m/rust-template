@@ -56,7 +56,9 @@ tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 # The workspace's own crates, so a path changes in one place.
 domain = { path = "crates/domain" }
 app = { path = "crates/app" }
+{% if kind != 'library' %}
 cli = { path = "crates/cli" }
+{% endif %}
 store-laws = { path = "crates/store-laws" }
 {% if kind != 'library' %}
 store-pg = { path = "crates/store-pg" }
