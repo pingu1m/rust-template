@@ -1,4 +1,5 @@
-//! The HTTP API: one command endpoint and one read endpoint over the same `app::handle` as the CLI.
+//! The HTTP API: one command endpoint and one read endpoint over the same `app::handle` as the CLI,
+//! and `/version`, the build the service runs.
 //!
 //! Handlers hold no business logic: they parse the request, call the shell, and map each outcome
 //! to a status and the core's stable error code. The API document ([`openapi_json`]) is the
@@ -165,6 +166,33 @@ struct AccountView {
     version: u64,
 }
 
+/// The build this service runs: the commit it was built from and, for a release, its tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VersionView {
+    /// The full commit id, or `unknown` when nobody set it.
+    pub commit: String,
+    /// The release tag, such as `v1.2.3`, or empty outside a release.
+    pub tag: String,
+}
+
+/// What `/version` reports as the commit when nobody set one (a dev run).
+pub const UNKNOWN_COMMIT: &str = "unknown";
+
+impl VersionView {
+    /// The build named by `commit` and `tag`: an empty or missing commit is [`UNKNOWN_COMMIT`],
+    /// a missing tag is empty.
+    #[must_use]
+    pub fn new(commit: Option<String>, tag: Option<String>) -> Self {
+        Self {
+            commit: commit
+                .filter(|named| !named.is_empty())
+                .unwrap_or_else(|| UNKNOWN_COMMIT.to_owned()),
+            tag: tag.unwrap_or_default(),
+        }
+    }
+}
+
 /// Why a request was refused or failed. `code` is stable; `message` is for people.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -241,12 +269,33 @@ impl IntoResponse for Failure {
     }
 }
 
-/// The service's routes over `stores`.
+/// The service's routes over `stores`, reporting an unknown build at `/version`.
 pub fn router(stores: Stores) -> Router {
+    versioned_router(stores, VersionView::new(None, None))
+}
+
+/// The service's routes over `stores`, reporting `build` at `/version`.
+pub fn versioned_router(stores: Stores, build: VersionView) -> Router {
     Router::new()
         .route("/accounts/{account_id}", get(get_account))
         .route("/accounts/{account_id}/commands", post(submit_command))
         .with_state(stores)
+        .merge(
+            Router::new()
+                .route("/version", get(get_version))
+                .with_state(build),
+        )
+}
+
+/// Read the build this service runs
+#[utoipa::path(
+    get,
+    path = "/version",
+    operation_id = "getVersion",
+    responses((status = 200, description = "Successful Response", body = VersionView))
+)]
+async fn get_version(State(build): State<VersionView>) -> Json<VersionView> {
+    Json(build)
 }
 
 /// Whether `account_id` matches `^[A-Za-z0-9_-]{1,64}$`.
@@ -296,7 +345,7 @@ fn command_kind(request: &CommandRequest) -> Result<CommandKind, Failure> {
         (status = 200, description = "Successful Response", body = CommandResult),
         (status = 400, description = "The request is malformed: `invalid-request`.", body = ErrorBody),
         (status = 409, description = "Another writer appended first: `conflict`.", body = ErrorBody),
-        (status = 422, description = "The ledger's rules refuse the command.", body = ErrorBody),
+        (status = 422, description = "The example's rules refuse the command.", body = ErrorBody),
         (status = 500, description = "`corrupt-history` or `unreadable-event`.", body = ErrorBody),
     )
 )]
@@ -378,7 +427,7 @@ fn view(account_id: String, account: &Account, events: usize) -> AccountView {
 
 #[derive(OpenApi)]
 #[openapi(
-    paths(submit_command, get_account),
+    paths(submit_command, get_account, get_version),
     components(schemas(
         AccountStatus,
         AccountView,
@@ -386,7 +435,8 @@ fn view(account_id: String, account: &Account, events: usize) -> AccountView {
         CommandRequest,
         CommandResult,
         ErrorBody,
-        Unsigned64
+        Unsigned64,
+        VersionView
     ))
 )]
 struct ApiDoc;
@@ -394,7 +444,7 @@ struct ApiDoc;
 /// The API's title, version and summary, as the shared contract has them.
 fn info() -> Value {
     serde_json::json!({
-        "summary": "An event-sourced example ledger.",
+        "summary": "An event-sourced bank-account example.",
         "title": "ledger",
         "version": "1",
     })

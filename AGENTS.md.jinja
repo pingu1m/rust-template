@@ -16,7 +16,7 @@ in the same PR.
 
 ```bash
 {% if delivery == 'prototype' %}
-cargo xtask ci          # the only gate: on the clean, committed HEAD before every push (--keep-going: all)
+just test               # the only gate (cargo xtask ci) on the clean, committed HEAD; stamps it
 {% else %}
 cargo xtask ci          # every gate CI runs; must pass before you say "done" (--keep-going: all)
 {% endif %}
@@ -49,7 +49,7 @@ git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgre
 {% endif %}
 ```
 
-Run the full gate once per feature or milestone, not after every edit.
+Run the full gate once per feature or milestone. The `just` commands: [docs/dev-flow.md](docs/dev-flow.md).
 Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
 [security](docs/security.md), [agent cost](docs/agent-cost.md).
 
@@ -138,11 +138,11 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 
 There is no CI, pull-request wait or second reviewer here; don't look for one. Every commit names
 its relation (the table above; an equivalence changes no behavior, a bug fix starts with a failing
-test). Review your change against the task's definition of done, commit everything, and run
-`cargo xtask ci` on the clean, committed HEAD before every push. Then use the dev build once for
-real, not only through tests; fast-forward push to main, tag, deploy, and use the deployed version
-once for real. Record both runs (what you ran, what you saw) in the commit or task; if the deployed
-one fails, fix forward or roll back. Steps, and when to leave this flow: `docs/prototype-flow.md`.
+test). Review your change against the task's definition of done (`just review` is an advisory
+second look), commit everything, and run `just test` on the clean, committed HEAD. Then use the
+dev build once for real, not only through tests; `just release` (push main, tag, deploy), and use
+the deployed version once for real. Record both runs (what you ran, what you saw) in the commit or
+task; if the deployed one fails, fix forward or `just rollback`. Steps: `docs/prototype-flow.md`.
 {% else %}
 ## Declare the relation of every change
 

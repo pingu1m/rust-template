@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# `just status [--json]`: what runs on THIS machine (docs/dev-flow.md): the checkout's commit and
+# tag, then per role of the host profile: runtime, release and commit, running or not, health,
+# the schema its data is at, previous release, last backup and last receipt; then the files a
+# deploy installed outside a release (ops scripts, units) that drifted: changed or missing since,
+# or from another tag than the one running. Exit 10 without a host profile.
+CMD="just status"
+. "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/runtime.sh"
+
+json=false
+case "${1:-}" in
+    "") ;;
+    --json) json=true ;;
+    *) die "$EXIT_USAGE" "usage: just status [--json]" ;;
+esac
+require_host
+checkout=$(git rev-parse HEAD)
+checkout_tag=$(head_tag)
+tested=$(stamped_sha)
+
+rows=""
+$json || printf '%s on %s\ncheckout  %s %s%s\n' "$PROJECT" "$(hostname)" "$checkout" "${checkout_tag:-(no tag)}" \
+    "$([ "$tested" = "$checkout" ] && echo ' (tested)' || true)"
+for role in $(roles_here); do
+    current=$(release_of "$(current_link "$role")")
+    previous=$(release_of "$(previous_link "$role")")
+    tag=""
+    commit=""
+    if [ -n "$current" ]; then
+        tag=$(basename "$(dirname "$current")")
+        commit=$(cat "$current/COMMIT" 2>/dev/null || true)
+    fi
+    up=false
+    running "$role" && up=true
+    health=unhealthy
+    url=$(host_get "$role" health_url)
+    if $up && [ -n "$url" ] && curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then health=healthy; fi
+    backup=$(latest_file "$BACKUPS"/"$role"-*.tar.gz)
+    schema=$(live_schema "$role")
+    receipt=$(latest_file "$RECEIPTS"/*-"$role"-*.json)
+    if $json; then
+        rows="$rows${rows:+,}{\"role\":$(json_string "$role"),\"runtime\":$(json_string "$(runtime_of "$role")"),\"tag\":$(json_string "$tag"),\"commit\":$(json_string "$commit"),\"running\":$up,\"health\":$(json_string "$health"),\"health_url\":$(json_string "$url"),\"schema\":$(json_string "$schema"),\"previous\":$(json_string "$([ -n "$previous" ] && basename "$(dirname "$previous")")"),\"last_backup\":$(json_string "$backup"),\"last_receipt\":$(cat "$receipt" 2>/dev/null || echo null)}"
+    else
+        printf '\n[%s] runtime %s\n  release   %s %s\n  running   %s, %s (%s)\n  schema    %s\n  previous  %s\n  backup    %s\n  receipt   %s\n' \
+            "$role" "$(runtime_of "$role")" "${tag:-none}" "$commit" "$up" "$health" "$url" "${schema:-none}" \
+            "$([ -n "$previous" ] && basename "$(dirname "$previous")" || echo none)" "${backup:-none}" \
+            "$([ -n "$receipt" ] && cat "$receipt" || echo none)"
+    fi
+done
+running_tag=$(basename "$(dirname "$(release_of "$(current_link "$(roles_here | awk '{ print $1 }')")")")" 2>/dev/null || true)
+drift=$(host_file_drift "$running_tag")
+installed=0
+[ ! -f "$HOST_FILES" ] || installed=$(wc -l <"$HOST_FILES" | tr -d ' ')
+if $json; then
+    drift_json=$(printf '%s\n' "$drift" | sed '/^$/d' | while read -r line; do json_string "$line"; printf ','; done | sed 's/,$//')
+    printf '{"project":%s,"host":%s,"checkout":%s,"checkout_tag":%s,"tested":%s,"stamp":%s,"roles":[%s],"host_files":{"installed":%s,"drift":[%s]}}\n' \
+        "$(json_string "$PROJECT")" "$(json_string "$(hostname)")" "$(json_string "$checkout")" \
+        "$(json_string "$checkout_tag")" "$([ "$tested" = "$checkout" ] && echo true || echo false)" \
+        "$(json_string "$(cat "$STAMP" 2>/dev/null || true)")" "$rows" "${installed:-0}" "$drift_json"
+else
+    printf '\nhost files  %s installed by deploy' "${installed:-0}"
+    if [ -n "$drift" ]; then printf ', drift:\n%s\n' "$(printf '%s\n' "$drift" | sed 's/^/  /')"; else printf ', no drift\n'; fi
+fi
