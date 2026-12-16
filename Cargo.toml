@@ -42,8 +42,8 @@ tracing-opentelemetry = { version = "=0.34.0", default-features = false }
 # The workspace's own crates, so a path changes in one place.
 domain = { path = "crates/domain" }
 app = { path = "crates/app" }
-cli = { path = "crates/cli" }
 store-laws = { path = "crates/store-laws" }
+cli = { path = "crates/cli" }
 store-pg = { path = "crates/store-pg" }
 
 [workspace.lints.rust]
