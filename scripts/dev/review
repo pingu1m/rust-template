@@ -48,6 +48,7 @@ if [ "$size" -gt "$max_bytes" ]; then
 fi
 {
     printf 'Review this change to %s as its author'"'"'s second pair of eyes.\n' "$PROJECT"
+    printf 'Use no tools and write nothing anywhere: answer in plain text only. '
     printf 'Answer with a first line `VERDICT: PASS` or `VERDICT: FAIL`, then each finding as file:line, why, and which item of the definition of done it breaks. Report only real defects; process items (tested, released, deployed) are out of scope.\n\n'
     printf '## Definition of done\n\n%s\n\n## Commits\n\n' "$dod"
     git log --format='- %s' "$base..HEAD"
@@ -58,13 +59,14 @@ mkdir "$work/empty"
 
 say "codex $model on $(git rev-list --count "$base..HEAD") commit(s), $size bytes of diff"
 code=0
-(cd "$work/empty" && run_with_timeout "$timeout_s" codex exec -m "$model" -s read-only --ephemeral \
-    --skip-git-repo-check -o "$work/answer" - <"$work/prompt" >"$work/log" 2>&1) || code=$?
+# A background job's stdin is /dev/null, so the prompt is redirected inside the timed command.
+(cd "$work/empty" && run_with_timeout "$timeout_s" sh -c 'exec codex exec -m "$1" -s read-only --ephemeral \
+    --skip-git-repo-check -o "$2" - <"$3"' review "$model" "$work/answer" "$work/prompt" >"$work/log" 2>&1) || code=$?
 cat "$work/answer" 2>/dev/null || true
 if [ "$code" -eq 124 ]; then
     die 3 "codex timed out after $timeout_s s: run just review again"
 fi
-verdict=$(sed -E 's/[*_`]//g' "$work/answer" 2>/dev/null | grep -oE '^[[:space:]]*VERDICT: (PASS|FAIL)' | head -n 1 | awk '{ print $2 }')
+verdict=$(sed -E 's/[*_`]//g' "$work/answer" 2>/dev/null | grep -oE '^[[:space:]]*VERDICT: (PASS|FAIL)' | head -n 1 | awk '{ print $2 }' || true)
 case "$verdict" in
     PASS) say "PASS (advisory)" ;;
     FAIL) die "$EXIT_FAIL" "FAIL (advisory): fix what is real, or say in writing why a finding is wrong" ;;

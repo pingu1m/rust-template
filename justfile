@@ -48,10 +48,10 @@ rollback *role:
     @scripts/dev/rollback "$@"
 
 # `just host init`: write this machine's host profile (~/.config/<project>/host.toml) and fleet
-host action *args:
+host *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    [ "$1" = init ] || { echo "just host: the only action is init" >&2; exit 2; }
+    [ "${1:-}" = init ] || { echo "just host: usage: just host init [flags]" >&2; exit 2; }
     shift
     exec scripts/dev/host-init "$@"
 
