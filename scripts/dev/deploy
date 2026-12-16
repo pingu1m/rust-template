@@ -9,8 +9,10 @@
 #      instead and writes its compose.yaml
 #   2. verify its checksums (and, for compose, that the image is still the one built)
 #   3. check that cofre hands out the role's keys (exit 10 if the store does not answer)
-#   4. back up the role's data_dir to <data>/backups/ and prove the backup opens (it unpacks, and
-#      project.sh's backup_check passes on the copy)
+#   4. back up the role's data_dir to <data>/backups/ (only with twice its size free: exit 10),
+#      keep the newest keep_backups, and prove the backup opens (it unpacks, and project.sh's
+#      backup_check passes on the copy; skipped, and said in the receipt, where project.sh's
+#      open_memory_mb says this machine has not the memory)
 #   5. when the release carries a newer schema than the data: migrate (project.sh: migrate_role)
 #      and record the new schema; a release with an older schema is refused (exit 10: that is a
 #      `just rollback --restore`)
@@ -114,7 +116,7 @@ for role in $roles; do
 
     schema_before=$(live_schema "$role")
     schema_after=$(release_schema "$folder")
-    backup_file=""
+    backup_file="" backup_proof=""
     current=$(release_of "$(current_link "$role")")
     if [ "$current" = "$folder" ] && running "$role" && healthy "$role" "$commit"; then
         say "$role: $tag already runs here and is healthy"

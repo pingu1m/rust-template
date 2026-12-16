@@ -59,3 +59,7 @@ host *args:
 # How the last nightly slow run ended (no timer in this project)
 nightly:
     @scripts/dev/nightly
+
+# Check this project runs the pinned dev flow (scripts/dev/VERSION); --update VERSION vendors another
+conform *args:
+    @scripts/dev/conform "$@"

@@ -27,13 +27,26 @@ require_host
 [ -z "$restore" ] || [ -n "$role_arg" ] || die "$EXIT_USAGE" "--restore needs the ROLE: just rollback ROLE --restore BACKUP"
 [ -z "$restore" ] || [ -f "$restore" ] || restore="$BACKUPS/$(basename "$restore")"
 
-# restore_into ROLE BACKUP: stop the role, set its data_dir aside, unpack BACKUP in its place.
+# restore_into ROLE BACKUP: stop the role, set its data_dir aside, unpack BACKUP in its place (a
+# project runtime restores with project.sh's project_restore ROLE BACKUP). It refuses (exit 10)
+# where this machine has not the memory to prove the backup opens first.
 restore_into() {
     local role=$1 file=$2 data_dir aside
     data_dir=$(host_get "$role" data_dir)
-    [ -n "$data_dir" ] || die "$EXIT_CONFIG" "$role: the host profile names no data_dir to restore into"
     [ -f "$file" ] || die "$EXIT_USAGE" "$role: no backup $file"
+    memory_for "$role" "$data_dir" \
+        || die "$EXIT_CONFIG" "$role: cannot prove $file opens on this machine ($MEMORY_NOTE); nothing changed"
     backup_opens "$file" "$role" || die "$EXIT_FAIL" "$role: the backup $file does not open; nothing changed"
+    backup_proof="opens"
+    if [ "$(runtime_of "$role")" = project ]; then
+        command -v project_restore >/dev/null 2>&1 \
+            || die "$EXIT_CONFIG" "$role: scripts/dev/project.sh has no project_restore for the project runtime"
+        stop_role "$role"
+        project_restore "$role" "$file" || die "$EXIT_FAIL" "$role: the project's restore of $file failed"
+        say "$role: restored $(basename "$file")"
+        return 0
+    fi
+    [ -n "$data_dir" ] || die "$EXIT_CONFIG" "$role: the host profile names no data_dir to restore into"
     stop_role "$role"
     aside="$data_dir.replaced-$(now_utc)"
     if [ -e "$data_dir" ]; then mv "$data_dir" "$aside"; fi
@@ -53,7 +66,7 @@ for role in $(roles_here "$role_arg"); do
     commit=$(cat "$previous/COMMIT")
     schema_before=$(live_schema "$role")
     schema_after=$(release_schema "$previous")
-    backup_file=""
+    backup_file="" backup_proof=""
     if schema_older "$schema_after" "$schema_before"; then
         if [ -z "$restore" ]; then
             candidates=$(for file in $(ls -1t "$BACKUPS/$role"-*.tar.gz 2>/dev/null); do

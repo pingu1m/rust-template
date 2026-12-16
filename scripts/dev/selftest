@@ -157,5 +157,46 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
     exit "$failures"
 ) || failures=$((failures + $?))
 
+(
+    # A faithful copy conforms; each kind of drift is exit 2; a verb of the project's own is fine.
+    copy="$scratch/conform"
+    mkdir -p "$copy/docs"
+    cp -Rp "$ROOT/scripts" "$copy/"
+    cp -p "$ROOT/justfile" "$copy/justfile"
+    cp -p "$ROOT/docs/dev-flow.md" "$copy/docs/dev-flow.md"
+    cd "$copy" && git init -q
+    conform() { "$copy/scripts/dev/conform" >/dev/null 2>&1 && echo 0 || echo $?; }
+    check "a faithful copy conforms" "0" "$(conform)"
+    printf '\nextra:\n    @echo mine\n' >>justfile
+    check "a verb of the project's own is fine" "0" "$(conform)"
+    printf '# edited\n' >>scripts/dev/status
+    check "an edited vendored file is drift" "2" "$(conform)"
+    cp -p "$ROOT/scripts/dev/status" scripts/dev/status
+    printf 'echo\n' >scripts/dev/mine
+    check "a file of its own in scripts/dev is drift" "2" "$(conform)"
+    rm scripts/dev/mine
+    sed 's/^deploy \*role:/deploy *roles:/' justfile >justfile.new && mv justfile.new justfile
+    check "a changed verb is drift" "2" "$(conform)"
+    cp -p "$ROOT/justfile" justfile
+    sed 's/^| 14 |/| 15 |/' docs/dev-flow.md >d.new && mv d.new docs/dev-flow.md
+    check "a changed exit-code row is drift" "2" "$(conform)"
+    cp -p "$ROOT/docs/dev-flow.md" docs/dev-flow.md
+    printf '\n## Mine\n' >>docs/dev-flow.md
+    check "an extra section is drift" "2" "$(conform)"
+    cp -p "$ROOT/docs/dev-flow.md" docs/dev-flow.md
+    printf '# project hooks\n' >>scripts/dev/project.sh
+    check "project.sh is the project's own" "0" "$(conform)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    . "$ROOT/scripts/dev/runtime.sh"
+    check "available memory is a number" "yes" "$(available_memory_mb | grep -qE '^[0-9]+$' && echo yes || echo no)"
+    check "no open_memory_mb hook: room to open" "yes" "$(memory_for server "$scratch" && echo yes || echo no)"
+    open_memory_mb() { echo 99999999; }
+    check "a hook asking too much: the proof is skipped" "no" "$(memory_for server "$scratch" && echo yes || echo no)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
 [ "$failures" -eq 0 ] || die "$EXIT_FAIL" "$failures check(s) failed"
 say "ok"

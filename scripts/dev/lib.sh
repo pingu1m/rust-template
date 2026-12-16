@@ -5,6 +5,10 @@
 # differs per project (the gate, the build, how a role starts) is in scripts/dev/project.sh.
 set -euo pipefail
 
+# A non-interactive ssh shell (`just release` on a fleet host) may lack the usual tool folders
+# (gitleaks in /opt/homebrew/bin on a Mac): append them, last, so nothing already found is shadowed.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin"
+
 : "${PROJECT:?run this through just: the justfile sets PROJECT}"
 : "${CMD:=scripts/dev}"
 
@@ -317,4 +321,13 @@ on_tag_json() {
     roles=$(printf '%s' "$1" | grep -oE '"role":"[^"]*","runtime":' | wc -l | tr -d ' ')
     good=$(printf '%s' "$1" | grep -oE "\"role\":\"[^\"]*\",\"runtime\":\"[a-z]+\",\"tag\":\"$2\",\"commit\":\"[0-9a-f]+\",\"running\":true,\"health\":\"healthy\"" | wc -l | tr -d ' ')
     [ "$roles" -gt 0 ] && [ "$roles" -eq "$good" ]
+}
+
+# kit_canonical: whether this checkout is pingu1m/rust-template, where the dev flow's versions are
+# made (just conform --write) and tagged dev-flow-vX.Y.Z by just release.
+kit_canonical() {
+    case "$(git config --get remote.origin.url 2>/dev/null || true)" in
+        *pingu1m/rust-template | *pingu1m/rust-template.git) return 0 ;;
+        *) return 1 ;;
+    esac
 }

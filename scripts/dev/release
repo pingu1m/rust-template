@@ -10,7 +10,8 @@
 #   4. tag the next vX.Y.Z (or reuse the tag already on HEAD). Prototype delivery: push main
 #      (fast-forward only) and the tag in one atomic push to every release remote: the push is the
 #      lock, and a rejected push is exit 12. Gated delivery: main moves through pull requests, so
-#      HEAD must already be every remote's main (exit 12 otherwise); only the tag is pushed
+#      HEAD must already be every remote's main (exit 12 otherwise); only the tag is pushed. In
+#      pingu1m/rust-template a new scripts/dev/VERSION is also tagged dev-flow-vX.Y.Z, in the same push
 #   5. deploy to the fleet (~/.config/<project>/fleet) in file order: `local` runs `just deploy`
 #      here; `HOST PATH` runs `cd PATH && git pull --ff-only --tags && just deploy` over ssh. The
 #      first host is the canary: if it rolls back (exit 13) or fails, no other host is touched.
@@ -65,15 +66,31 @@ if [ -z "$tag" ]; then
     git tag -a "$tag" -m "$PROJECT $tag" HEAD
     made_tag=true
 fi
+# The dev flow's own version tag, made where the standard lives, on the first release that carries it.
+kit_refs="" made_kit_tag=""
+if kit_canonical && [ -s scripts/dev/VERSION ]; then
+    kit_tag="dev-flow-v$(cat scripts/dev/VERSION)"
+    if ! git rev-parse -q --verify "refs/tags/$kit_tag" >/dev/null; then
+        git tag -a "$kit_tag" -m "dev flow $(cat scripts/dev/VERSION)" HEAD
+        made_kit_tag=$kit_tag
+    fi
+    kit_refs="refs/tags/$kit_tag"
+fi
+untag() {
+    ! $made_tag || git tag -d "$tag" >/dev/null
+    [ -z "$made_kit_tag" ] || git tag -d "$made_kit_tag" >/dev/null
+}
 for remote in $remotes; do
     if [ "$mode" = prototype ]; then
-        say "push main and $tag to $remote"
-        if ! git push -q --atomic "$remote" "HEAD:refs/heads/main" "refs/tags/$tag"; then
-            ! $made_tag || git tag -d "$tag" >/dev/null
+        say "push main and $tag${kit_refs:+ and ${kit_refs#refs/tags/}} to $remote"
+        # shellcheck disable=SC2086 # kit_refs is one ref or none
+        if ! git push -q --atomic "$remote" "HEAD:refs/heads/main" "refs/tags/$tag" $kit_refs; then
+            untag
             die "$EXIT_MAIN_MOVED" "$remote rejected the push (main moved, or $tag is taken): rebase, run just test, then just release"
         fi
     else
-        git push -q "$remote" "refs/tags/$tag" || die "$EXIT_FAIL" "cannot push $tag to $remote: push it by hand, then just release again"
+        # shellcheck disable=SC2086 # kit_refs is one ref or none
+        git push -q --atomic "$remote" "refs/tags/$tag" $kit_refs || die "$EXIT_FAIL" "cannot push $tag to $remote: push it by hand, then just release again"
     fi
 done
 say "released $tag ($head) to: $remotes"

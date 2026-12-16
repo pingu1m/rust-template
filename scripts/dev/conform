@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# `just conform [--update VERSION | --remote | --write]`: checks that this project runs the one
+# dev flow (docs/dev-flow.md#conformance). scripts/dev/ is vendored from pingu1m/rust-template at
+# the version in scripts/dev/VERSION; only scripts/dev/project.sh and the per-host config
+# (~/.config/<project>/) may differ between projects. It fails (exit 2), naming every drift, when:
+#
+#   - a vendored file differs from scripts/dev/MANIFEST (sha256 per file), is missing, or a file
+#     in scripts/dev/ is neither vendored nor project.sh
+#   - a standard verb's recipe in the justfile (its line and its body) is not the standard's
+#     (scripts/dev/STANDARD); a project may add verbs of its own
+#   - the `## ` headings of docs/dev-flow.md, or the rows of its exit-code table, are not the
+#     standard's
+#
+# --update VERSION vendors that version: the tag dev-flow-vVERSION of $DEV_FLOW_SOURCE (default
+# https://github.com/pingu1m/rust-template.git), every file but project.sh, then checks.
+# --remote compares MANIFEST and STANDARD with the tag of the pinned VERSION (it needs the network).
+# --write, in rust-template only, writes MANIFEST and STANDARD from its own files: how a new
+# version is made. `just test` runs the check.
+CMD="just conform"
+. "$(dirname "$0")/lib.sh"
+
+KIT="$ROOT/scripts/dev"
+SOURCE=${DEV_FLOW_SOURCE:-https://github.com/pingu1m/rust-template.git}
+# The standard verbs, in justfile order: their recipe line and body must match STANDARD.
+VERBS="lint-fast test test-slow review release deploy status logs rollback host nightly conform"
+
+kit_files() { # every vendored file, by name
+    (cd "$KIT" && for file in *; do
+        case "$file" in project.sh | MANIFEST) ;; *) printf '%s\n' "$file" ;; esac
+    done)
+}
+
+# recipe VERB FILE: the recipe of VERB in the justfile FILE: its line, then its body up to a blank line.
+recipe() {
+    awk -v verb="$1" '
+        $0 ~ "^" verb "( |:)" { on = 1 }
+        on && /^$/ { exit }
+        on { print }
+    ' "$2"
+}
+headings() { grep '^## ' "$1" || true; }
+exit_rows() { awk '/^## Exit codes/ { on = 1; next } on && /^## / { exit } on && /^\|/ { print }' "$1"; }
+
+# section NAME: a [NAME] section of STANDARD.
+section() { awk -v name="[$1]" '$0 == name { on = 1; next } /^\[[a-z-]+\]$/ { on = 0 } on' "$KIT/STANDARD"; }
+
+write_standard() {
+    printf '# The dev-flow standard at %s, written by just conform --write: the recipe of each\n' "$(cat "$KIT/VERSION")"
+    printf '# standard verb, the headings of docs/dev-flow.md and the rows of its exit-code table.\n'
+    printf '[verbs]\n'
+    for verb in $VERBS; do recipe "$verb" "$ROOT/justfile"; printf '\n'; done
+    printf '[headings]\n'
+    headings "$ROOT/docs/dev-flow.md"
+    printf '[exit-codes]\n'
+    exit_rows "$ROOT/docs/dev-flow.md"
+}
+
+check() {
+    local problems="" file want got verb
+    [ -s "$KIT/VERSION" ] || die "$EXIT_USAGE" "scripts/dev/VERSION is missing: vendor a version with just conform --update VERSION"
+    [ -s "$KIT/MANIFEST" ] && [ -s "$KIT/STANDARD" ] || die "$EXIT_USAGE" "scripts/dev/MANIFEST or STANDARD is missing: vendor again with just conform --update $(cat "$KIT/VERSION")"
+    while read -r want file; do
+        if [ ! -f "$KIT/$file" ]; then
+            problems="$problems\n  scripts/dev/$file is missing"
+        else
+            got=$(sha256_of "$KIT/$file" | awk '{ print $1 }')
+            [ "$got" = "$want" ] || problems="$problems\n  scripts/dev/$file differs from the standard's"
+        fi
+    done <"$KIT/MANIFEST"
+    for file in $(kit_files); do
+        awk -v file="$file" '$2 == file { found = 1 } END { exit !found }' "$KIT/MANIFEST" \
+            || problems="$problems\n  scripts/dev/$file is not part of the standard (project code goes in project.sh)"
+    done
+    for verb in $VERBS; do
+        want=$(section verbs | recipe "$verb" /dev/stdin)
+        got=$(recipe "$verb" "$ROOT/justfile")
+        [ "$got" = "$want" ] || problems="$problems\n  the justfile's \`$verb\` recipe is not the standard's:\n$(printf '%s\n' "$want" | sed 's/^/      /')"
+    done
+    [ "$(headings "$ROOT/docs/dev-flow.md")" = "$(section headings)" ] \
+        || problems="$problems\n  docs/dev-flow.md's sections are not the standard's: $(section headings | tr '\n' ' ')"
+    [ "$(exit_rows "$ROOT/docs/dev-flow.md")" = "$(section exit-codes)" ] \
+        || problems="$problems\n  docs/dev-flow.md's exit-code table is not the standard's (scripts/dev/STANDARD, [exit-codes])"
+    if [ -n "$problems" ]; then
+        printf '%s: %s drifts from dev flow %s:%b\n' "$CMD" "$PROJECT" "$(cat "$KIT/VERSION")" "$problems" >&2
+        exit "$EXIT_USAGE"
+    fi
+    say "$PROJECT runs dev flow $(cat "$KIT/VERSION")"
+}
+
+# fetch VERSION DIR: the tag dev-flow-vVERSION of SOURCE, checked out in DIR.
+fetch() {
+    git clone -q --depth 1 --branch "dev-flow-v$1" "$SOURCE" "$2" 2>/dev/null \
+        || die "$EXIT_CONFIG" "cannot fetch dev-flow-v$1 from $SOURCE"
+    [ "$(cat "$2/scripts/dev/VERSION")" = "$1" ] || die "$EXIT_CONFIG" "dev-flow-v$1 of $SOURCE carries VERSION $(cat "$2/scripts/dev/VERSION")"
+}
+
+case "${1:-}" in
+    "") [ "$#" -eq 0 ] || die "$EXIT_USAGE" "usage: just conform [--update VERSION | --remote | --write]"; check ;;
+    --write)
+        kit_canonical || die "$EXIT_USAGE" "--write makes a new version of the standard: only in pingu1m/rust-template (elsewhere: just conform --update VERSION)"
+        write_standard >"$KIT/STANDARD"
+        for file in $(kit_files); do (cd "$KIT" && sha256_of "$file"); done | awk '{ print $1, $2 }' >"$KIT/MANIFEST"
+        say "wrote MANIFEST and STANDARD for dev flow $(cat "$KIT/VERSION")"
+        check
+        ;;
+    --update)
+        version=${2:?usage: just conform --update VERSION}
+        work=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-conform.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        fetch "$version" "$work/src"
+        for file in "$KIT"/*; do
+            [ "$(basename "$file")" = project.sh ] || rm -f "$file"
+        done
+        for file in "$work/src/scripts/dev"/*; do
+            [ "$(basename "$file")" = project.sh ] || cp -p "$file" "$KIT/"
+        done
+        say "vendored dev flow $version from $SOURCE; project.sh is unchanged"
+        check
+        ;;
+    --remote)
+        work=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-conform.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        fetch "$(cat "$KIT/VERSION")" "$work/src"
+        for file in MANIFEST STANDARD; do
+            cmp -s "$KIT/$file" "$work/src/scripts/dev/$file" \
+                || die "$EXIT_USAGE" "scripts/dev/$file is not the one of dev-flow-v$(cat "$KIT/VERSION"): just conform --update $(cat "$KIT/VERSION")"
+        done
+        check
+        ;;
+    *) die "$EXIT_USAGE" "usage: just conform [--update VERSION | --remote | --write]" ;;
+esac

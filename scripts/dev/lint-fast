@@ -7,6 +7,7 @@ CMD="just lint-fast"
 
 [ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
 for script in scripts/dev/*; do
+    case "$(basename "$script")" in VERSION | MANIFEST | STANDARD) continue ;; esac
     bash -n "$script" || die "$EXIT_FAIL" "$script does not parse"
 done
 scripts/dev/selftest || die "$EXIT_FAIL" "the dev-flow self-test failed"

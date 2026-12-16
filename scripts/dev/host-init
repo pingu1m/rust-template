@@ -37,11 +37,12 @@ if [ -z "$ROLES_AVAILABLE" ]; then
     runtime=${runtime:-$default_runtime}
 fi
 [ -n "$roles" ] || [ -z "$ROLES_AVAILABLE" ] || roles=$(ask "roles this machine runs ($ROLES_AVAILABLE)" "$(echo "$ROLES_AVAILABLE" | tr ' ' ',')")
-[ -n "$runtime" ] || runtime=$(ask "runtime (process, launchd, systemd, compose)" "$default_runtime")
+[ -n "$runtime" ] || runtime=$(ask "runtime (process, launchd, systemd, compose, project)" "$default_runtime")
 case "$runtime" in
     process | launchd | systemd) ;;
     compose) command -v image_build >/dev/null 2>&1 || die "$EXIT_USAGE" "$PROJECT builds no container image: pick process, launchd or systemd" ;;
-    *) die "$EXIT_USAGE" "runtime '$runtime' is not process, launchd, systemd or compose" ;;
+    project) command -v project_start >/dev/null 2>&1 || die "$EXIT_USAGE" "$PROJECT has no project runtime (no project_start in scripts/dev/project.sh)" ;;
+    *) die "$EXIT_USAGE" "runtime '$runtime' is not process, launchd, systemd, compose or project" ;;
 esac
 
 roles=$(printf '%s' "$roles" | tr ',' ' ')
@@ -63,7 +64,7 @@ mkdir -p "$CONFIG_DIR"
         role_data=${data_dir:-$(ask "$role: data directory to back up before a deploy (empty: none)" "$(default_data_dir "$role")")}
         role_keys=${keys:-$(ask "$role: cofre keys it needs, comma-separated (empty: none)" "")}
         printf '\n[%s]\n' "$role"
-        printf 'runtime = "%s"          # process | launchd | systemd | compose\n' "$runtime"
+        printf 'runtime = "%s"          # process | launchd | systemd | compose | project\n' "$runtime"
         printf 'port = %s\n' "$role_port"
         printf 'health_url = "%s"\n' "$(health_url "$role" "$role_port")"
         # project.sh may name a URL whose body names the running commit (version_url_of ROLE PORT).

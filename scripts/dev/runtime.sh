@@ -29,8 +29,15 @@ runtime_of() {
                 || die "$EXIT_CONFIG" "$PROJECT builds no container image (scripts/dev/project.sh has no image_build): pick process, launchd or systemd"
             printf '%s\n' "$runtime"
             ;;
-        "") die "$EXIT_CONFIG" "$HOST_TOML: [$1] has no runtime (process, launchd, systemd or compose)" ;;
-        *) die "$EXIT_CONFIG" "$HOST_TOML: [$1] runtime '$runtime' is not process, launchd, systemd or compose" ;;
+        project)
+            # The project runs the role itself (on another box, as another user): project.sh's
+            # project_start, project_stop, project_running and project_logs hooks.
+            command -v project_start >/dev/null 2>&1 \
+                || die "$EXIT_CONFIG" "$PROJECT has no project runtime (scripts/dev/project.sh has no project_start): pick process, launchd, systemd or compose"
+            printf '%s\n' "$runtime"
+            ;;
+        "") die "$EXIT_CONFIG" "$HOST_TOML: [$1] has no runtime (process, launchd, systemd, compose or project)" ;;
+        *) die "$EXIT_CONFIG" "$HOST_TOML: [$1] runtime '$runtime' is not process, launchd, systemd, compose or project" ;;
     esac
 }
 
@@ -81,6 +88,7 @@ stop_role() {
         launchd) launchctl bootout "gui/$(id -u)/$(label_of "$role")" 2>/dev/null || true ;;
         systemd) systemctl --user stop "$(unit_of "$role")" 2>/dev/null || true ;;
         compose) docker compose -p "$(compose_project_of "$role")" down >>"$(log_of "$role")" 2>&1 || true ;;
+        project) project_stop "$role" >>"$(log_of "$role")" 2>&1 || true ;;
     esac
 }
 
@@ -116,6 +124,7 @@ EOF
             launchctl bootstrap "gui/$(id -u)" "$(plist_of "$role")"
             ;;
         compose) "$run" >>"$(log_of "$role")" 2>&1 ;;
+        project) project_start "$role" "$(current_link "$role")" >>"$(log_of "$role")" 2>&1 ;;
         systemd)
             local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit
             unit=$(mktemp "${TMPDIR:-/tmp}/$PROJECT-unit.XXXXXX")
@@ -155,6 +164,7 @@ running() {
         launchd) launchctl print "gui/$(id -u)/$(label_of "$role")" 2>/dev/null | grep -q 'state = running' ;;
         systemd) systemctl --user is-active -q "$(unit_of "$role")" ;;
         compose) [ -n "$(docker compose -p "$(compose_project_of "$role")" ps --status running -q 2>/dev/null)" ] ;;
+        project) project_running "$role" ;;
     esac
 }
 
@@ -180,37 +190,80 @@ healthy() {
 }
 
 # write_receipt ROLE TAG COMMIT OUTCOME [FROM]: one JSON line per deploy or rollback. The globals
-# schema_before, schema_after and backup_file (set by deploy and rollback) go in too.
+# schema_before, schema_after, backup_file and backup_proof (set by deploy and rollback) go in too.
 write_receipt() {
     mkdir -p "$RECEIPTS"
     local file
     file="$RECEIPTS/$(now_utc)-$1-$2.json"
-    printf '{"project":%s,"role":%s,"tag":%s,"commit":%s,"outcome":%s,"from":%s,"schema_before":%s,"schema_after":%s,"backup":%s,"host":%s,"at":%s}\n' \
+    printf '{"project":%s,"role":%s,"tag":%s,"commit":%s,"outcome":%s,"from":%s,"schema_before":%s,"schema_after":%s,"backup":%s,"backup_proof":%s,"host":%s,"at":%s}\n' \
         "$(json_string "$PROJECT")" "$(json_string "$1")" "$(json_string "$2")" "$(json_string "$3")" \
         "$(json_string "$4")" "$(json_string "${5:-}")" "$(json_string "${schema_before:-}")" \
-        "$(json_string "${schema_after:-}")" "$(json_string "${backup_file:-}")" "$(json_string "$(hostname)")" \
+        "$(json_string "${schema_after:-}")" "$(json_string "${backup_file:-}")" "$(json_string "${backup_proof:-}")" \
+        "$(json_string "$(hostname)")" \
         "$(json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" >"$file"
     printf '%s\n' "$file"
 }
 
 # backup ROLE TAG: the role's data_dir as <data>/backups/<role>-<time>-before-<TAG>.tar.gz, with the
-# schema it is at beside it (.schema); sets backup_file. A backup that does not open is exit 1.
+# schema it is at beside it (.schema); sets backup_file and backup_proof. It changes nothing unless
+# the backups' disk has twice the data's size free (exit 10), and keeps only the newest
+# keep_backups right after. A backup that does not open is exit 1; where opening the data once more
+# would not fit in this machine's memory (project.sh: open_memory_mb), the proof is skipped and the
+# receipt says so. A project runtime may make the archive itself (project.sh: project_backup).
 backup() {
-    local role=$1 tag=$2 data_dir
-    backup_file=""
+    local role=$1 tag=$2 data_dir need free
+    backup_file="" backup_proof=""
     data_dir=$(host_get "$role" data_dir)
-    if [ -z "$data_dir" ] || [ ! -d "$data_dir" ]; then
+    mkdir -p "$BACKUPS"
+    if [ "$(runtime_of "$role")" = project ] && command -v project_backup >/dev/null 2>&1; then
+        backup_file="$BACKUPS/$role-$(now_utc)-before-$tag.tar.gz"
+        project_backup "$role" "$backup_file" \
+            || { rm -f "$backup_file"; die "$EXIT_FAIL" "$role: the project's backup failed; nothing changed"; }
+    elif [ -z "$data_dir" ] || [ ! -d "$data_dir" ]; then
         say "$role: no data_dir to back up"
+        backup_proof="no data"
+        return 0
+    else
+        need=$(du -sk "$data_dir" | awk '{ print $1 }')
+        free=$(df -Pk "$BACKUPS" | awk 'NR == 2 { print $4 }')
+        [ "$free" -gt $((need * 2)) ] \
+            || die "$EXIT_CONFIG" "$role: only $free KiB free in $BACKUPS for a backup of $need KiB (twice that is needed); nothing changed"
+        backup_file="$BACKUPS/$role-$(now_utc)-before-$tag.tar.gz"
+        tar -czf "$backup_file" -C "$(dirname "$data_dir")" "$(basename "$data_dir")" \
+            || { rm -f "$backup_file"; die "$EXIT_FAIL" "$role: backup of $data_dir failed; nothing changed on this machine"; }
+    fi
+    live_schema "$role" >"$backup_file.schema"
+    prune_backups "$role"
+    if ! memory_for "$role" "$data_dir"; then
+        backup_proof="skipped: $MEMORY_NOTE"
+        say "$role: backed up to $backup_file; NOT proving it opens ($backup_proof)"
         return 0
     fi
-    mkdir -p "$BACKUPS"
-    backup_file="$BACKUPS/$role-$(now_utc)-before-$tag.tar.gz"
-    tar -czf "$backup_file" -C "$(dirname "$data_dir")" "$(basename "$data_dir")" \
-        || die "$EXIT_FAIL" "$role: backup of $data_dir failed; nothing changed on this machine"
-    live_schema "$role" >"$backup_file.schema"
     backup_opens "$backup_file" "$role" \
         || die "$EXIT_FAIL" "$role: the backup $backup_file does not open; nothing changed on this machine"
-    say "$role: backed up $data_dir to $backup_file (it opens)"
+    backup_proof="opens"
+    say "$role: backed up ${data_dir:-the data} to $backup_file (it opens)"
+}
+
+# memory_for ROLE DATA_DIR: whether this machine has the memory to open ROLE's data once more,
+# by project.sh's open_memory_mb ROLE DATA_DIR (MiB; no hook: always). MEMORY_NOTE says why not.
+MEMORY_NOTE=""
+memory_for() {
+    local need avail
+    command -v open_memory_mb >/dev/null 2>&1 || return 0
+    need=$(open_memory_mb "$1" "$2")
+    avail=$(available_memory_mb)
+    MEMORY_NOTE="$avail MiB available, opening the data needs about $need MiB"
+    [ "$avail" -ge "$need" ]
+}
+
+# available_memory_mb: memory this machine can give a new process, in MiB.
+available_memory_mb() {
+    if [ -r /proc/meminfo ]; then
+        awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo
+    else
+        vm_stat | awk '/page size of/ { size = $8 } /Pages (free|inactive|speculative)/ { gsub(/\./, "", $NF); pages += $NF } END { print int(pages * size / 1048576) }'
+    fi
 }
 
 # migrate ROLE FOLDER: bring the role's data to the release's schema with project.sh's
@@ -295,17 +348,25 @@ host_file_drift() {
     done <"$HOST_FILES"
 }
 
-# prune ROLE: keep the newest keep_backups (host profile, default 5) backups and release folders
-# of ROLE; the releases current and previous point at always stay.
+# prune_backups ROLE: keep the newest keep_backups (host profile, default 5) backups of ROLE.
+prune_backups() {
+    local role=$1 keep file
+    keep=$(host_setting keep_backups 5)
+    # shellcheck disable=SC2012 # names are ours: <role>-<time>-before-<tag>.tar.gz
+    { ls -1t "$BACKUPS/$role"-*.tar.gz 2>/dev/null || true; } | tail -n +"$((keep + 1))" | while read -r file; do
+        rm -f "$file" "$file.schema"
+    done
+}
+
+# prune ROLE: keep the newest keep_backups backups and release folders of ROLE; the releases
+# current and previous point at always stay. Only a deploy that ended healthy prunes; a rollback
+# never does, so a refused one loses no backup.
 prune() {
     local role=$1 keep current previous folder ref _id
     keep=$(host_setting keep_backups 5)
     current=$(release_of "$(current_link "$role")")
     previous=$(release_of "$(previous_link "$role")")
-    # shellcheck disable=SC2012 # names are ours: <role>-<time>-before-<tag>.tar.gz
-    { ls -1t "$BACKUPS/$role"-*.tar.gz 2>/dev/null || true; } | tail -n +"$((keep + 1))" | while read -r folder; do
-        rm -f "$folder" "$folder.schema"
-    done
+    prune_backups "$role"
     # shellcheck disable=SC2012 # names are ours: releases/<tag>/<role>
     { ls -1td "$RELEASES"/*/"$role" 2>/dev/null || true; } | tail -n +"$((keep + 1))" | while read -r folder; do
         [ "$folder" != "$current" ] && [ "$folder" != "$previous" ] || continue
