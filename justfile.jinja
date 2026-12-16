@@ -1,6 +1,7 @@
 # The dev and release flow, the same commands in every project (docs/dev-flow.md). Exit codes:
 # 0 ok, 1 check failed, 2 bad usage, 10 host profile or config missing, 11 untested or dirty tree,
-# 12 main moved (rebase and test again), 13 deployed but unhealthy, rolled back.
+# 12 main moved (rebase and test again), 13 deployed but unhealthy, rolled back, 14 released but
+# some fleet hosts are not on the tag.
 # The checks themselves are `cargo xtask` (AGENTS.md); these recipes wrap them.
 
 set positional-arguments
@@ -19,7 +20,7 @@ lint-fast:
 test:
     @scripts/dev/test
 
-# The slow lane on the Linux build host (ws2) over ssh; --here runs it on this machine
+# The slow lane on the Linux build host (ws2) over ssh; --attest records the pass for release; --here runs it here
 test-slow *args:
     @scripts/dev/test-slow "$@"
 
@@ -27,7 +28,7 @@ test-slow *args:
 review *task:
     @scripts/dev/review "$@"
 
-# Ship the tested HEAD: push main fast-forward, tag vX.Y.Z, deploy to every fleet host
+# Ship the tested HEAD: push main and tag vX.Y.Z atomically, deploy to the fleet, canary first
 release:
     @scripts/dev/release
 
@@ -43,7 +44,7 @@ status *args:
 logs *role:
     @scripts/dev/logs "$@"
 
-# Put the previous release back on this machine and health-check it
+# Put the previous release back on this machine and health-check it (--restore BACKUP for an older schema)
 rollback *role:
     @scripts/dev/rollback "$@"
 

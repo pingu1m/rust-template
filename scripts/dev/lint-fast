@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `just lint-fast`: format and lint checks with no build of the project, on a dirty tree too; it
 # never stamps (docs/dev-flow.md). Runs before a commit: the dev-flow scripts parse and pass their
-# self-test, then the project's own fast checks (scripts/dev/project.sh: lint_fast).
+# self-test, the migration ids are well formed, then the project's own fast checks (scripts/dev/project.sh: lint_fast).
 CMD="just lint-fast"
 . "$(dirname "$0")/lib.sh"
 
@@ -10,5 +10,6 @@ for script in scripts/dev/*; do
     bash -n "$script" || die "$EXIT_FAIL" "$script does not parse"
 done
 scripts/dev/selftest || die "$EXIT_FAIL" "the dev-flow self-test failed"
+scripts/dev/migrations-check || die "$EXIT_FAIL" "fix the migration ids above"
 lint_fast || die "$EXIT_FAIL" "a fast check failed"
 say "ok"

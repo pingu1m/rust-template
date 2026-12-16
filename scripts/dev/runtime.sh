@@ -14,6 +14,10 @@ STATE="$DATA_HOME/state"
 LOGS="$DATA_HOME/logs"
 RECEIPTS="$DATA_HOME/receipts"
 BACKUPS="$DATA_HOME/backups"
+# Ops scripts installed from the tag a deploy put here, and the manifest of every file a deploy
+# installed on this machine outside a release folder (checksum, path, where it came from).
+OPS="$DATA_HOME/ops"
+HOST_FILES="$DATA_HOME/state/host-files"
 
 runtime_of() {
     local runtime
@@ -91,8 +95,9 @@ start_role() {
             printf '%s\n' "$!" >"$STATE/$role.pid"
             ;;
         launchd)
-            mkdir -p "$(dirname "$(plist_of "$role")")"
-            cat >"$(plist_of "$role")" <<EOF
+            local plist
+            plist=$(mktemp "${TMPDIR:-/tmp}/$PROJECT-plist.XXXXXX")
+            cat >"$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -106,13 +111,15 @@ start_role() {
 </dict>
 </plist>
 EOF
+            install_file "$plist" "$(plist_of "$role")" "generated:launchd"
+            rm -f "$plist"
             launchctl bootstrap "gui/$(id -u)" "$(plist_of "$role")"
             ;;
         compose) "$run" >>"$(log_of "$role")" 2>&1 ;;
         systemd)
-            local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-            mkdir -p "$units"
-            cat >"$units/$(unit_of "$role")" <<EOF
+            local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user" unit
+            unit=$(mktemp "${TMPDIR:-/tmp}/$PROJECT-unit.XXXXXX")
+            cat >"$unit" <<EOF
 [Unit]
 Description=$PROJECT $role (written by just deploy)
 
@@ -123,6 +130,8 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 EOF
+            install_file "$unit" "$units/$(unit_of "$role")" "generated:systemd"
+            rm -f "$unit"
             systemctl --user daemon-reload
             systemctl --user enable -q "$(unit_of "$role")"
             systemctl --user restart "$(unit_of "$role")"
@@ -170,16 +179,143 @@ healthy() {
     return 1
 }
 
-# write_receipt ROLE TAG COMMIT OUTCOME [FROM]: one JSON line per deploy or rollback.
+# write_receipt ROLE TAG COMMIT OUTCOME [FROM]: one JSON line per deploy or rollback. The globals
+# schema_before, schema_after and backup_file (set by deploy and rollback) go in too.
 write_receipt() {
     mkdir -p "$RECEIPTS"
     local file
     file="$RECEIPTS/$(now_utc)-$1-$2.json"
-    printf '{"project":%s,"role":%s,"tag":%s,"commit":%s,"outcome":%s,"from":%s,"host":%s,"at":%s}\n' \
+    printf '{"project":%s,"role":%s,"tag":%s,"commit":%s,"outcome":%s,"from":%s,"schema_before":%s,"schema_after":%s,"backup":%s,"host":%s,"at":%s}\n' \
         "$(json_string "$PROJECT")" "$(json_string "$1")" "$(json_string "$2")" "$(json_string "$3")" \
-        "$(json_string "$4")" "$(json_string "${5:-}")" "$(json_string "$(hostname)")" \
+        "$(json_string "$4")" "$(json_string "${5:-}")" "$(json_string "${schema_before:-}")" \
+        "$(json_string "${schema_after:-}")" "$(json_string "${backup_file:-}")" "$(json_string "$(hostname)")" \
         "$(json_string "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" >"$file"
     printf '%s\n' "$file"
+}
+
+# backup ROLE TAG: the role's data_dir as <data>/backups/<role>-<time>-before-<TAG>.tar.gz, with the
+# schema it is at beside it (.schema); sets backup_file. A backup that does not open is exit 1.
+backup() {
+    local role=$1 tag=$2 data_dir
+    backup_file=""
+    data_dir=$(host_get "$role" data_dir)
+    if [ -z "$data_dir" ] || [ ! -d "$data_dir" ]; then
+        say "$role: no data_dir to back up"
+        return 0
+    fi
+    mkdir -p "$BACKUPS"
+    backup_file="$BACKUPS/$role-$(now_utc)-before-$tag.tar.gz"
+    tar -czf "$backup_file" -C "$(dirname "$data_dir")" "$(basename "$data_dir")" \
+        || die "$EXIT_FAIL" "$role: backup of $data_dir failed; nothing changed on this machine"
+    live_schema "$role" >"$backup_file.schema"
+    backup_opens "$backup_file" "$role" \
+        || die "$EXIT_FAIL" "$role: the backup $backup_file does not open; nothing changed on this machine"
+    say "$role: backed up $data_dir to $backup_file (it opens)"
+}
+
+# migrate ROLE FOLDER: bring the role's data to the release's schema with project.sh's
+# migrate_role ROLE, run in the release folder (it reaches secrets through with_keys ROLE). A project
+# without migrate_role has no schema outside the release (an in-memory store): only the record moves.
+migrate() {
+    local role=$1 folder=$2
+    say "$role: migrate the data from schema ${schema_before:-none} to $schema_after"
+    if command -v migrate_role >/dev/null 2>&1 && ! (cd "$folder" && migrate_role "$role"); then
+        die "$EXIT_FAIL" "$role: the migration to $schema_after failed; the running release is unchanged, and ${backup_file:-no backup} holds the data from before"
+    fi
+    set_live_schema "$role" "$schema_after"
+}
+
+# live_schema ROLE: the schema this machine's data for ROLE is at ("" before the first deploy
+# that knew about schemas). set_live_schema ROLE SCHEMA records a migration or a restore.
+live_schema() { cat "$STATE/$1.schema" 2>/dev/null || true; }
+set_live_schema() {
+    mkdir -p "$STATE"
+    printf '%s\n' "$2" >"$STATE/$1.schema"
+}
+release_schema() { cat "$1/SCHEMA" 2>/dev/null || true; }
+
+# backup_opens FILE ROLE: the backup is a readable archive that unpacks, and the project's
+# backup_check ROLE DIR (project.sh, optional: open the database, run its integrity check) passes
+# on the unpacked copy.
+backup_opens() {
+    local check
+    check=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-backup-check.XXXXXX")
+    if ! tar -xzf "$1" -C "$check" 2>/dev/null; then
+        rm -rf "$check"
+        return 1
+    fi
+    if command -v backup_check >/dev/null 2>&1 && ! backup_check "$2" "$check"; then
+        rm -rf "$check"
+        return 1
+    fi
+    rm -rf "$check"
+}
+
+# install_file SOURCE DEST ORIGIN: put SOURCE at DEST by an atomic rename, the old DEST kept as
+# DEST.prev, and record its checksum and ORIGIN in the host-files manifest (`just status` shows
+# drift from it).
+install_file() {
+    local source=$1 dest=$2 origin=$3 sum
+    mkdir -p "$(dirname "$dest")" "$(dirname "$HOST_FILES")"
+    sum=$(sha256_of "$source" | awk '{ print $1 }')
+    if [ ! -f "$dest" ] || [ "$(sha256_of "$dest" | awk '{ print $1 }')" != "$sum" ]; then
+        cp -p "$source" "$dest.new"
+        [ ! -f "$dest" ] || cp -p "$dest" "$dest.prev"
+        mv -f "$dest.new" "$dest"
+    fi
+    { awk -v dest="$dest" '$2 != dest' "$HOST_FILES" 2>/dev/null || true; printf '%s %s %s\n' "$sum" "$dest" "$origin"; } >"$HOST_FILES.new"
+    mv -f "$HOST_FILES.new" "$HOST_FILES"
+}
+
+# install_ops TAG: the tag's scripts/dev into <data>/ops: the ops scripts this host runs outside a
+# checkout, and what `just status` checks for drift.
+install_ops() {
+    local tag=$1 tree file
+    tree=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-ops.XXXXXX")
+    git archive --format=tar "$tag" scripts/dev | tar -x -C "$tree"
+    for file in "$tree"/scripts/dev/*; do
+        install_file "$file" "$OPS/$(basename "$file")" "$tag:scripts/dev/$(basename "$file")"
+    done
+    rm -rf "$tree"
+}
+
+# host_file_drift [TAG]: one line per installed file that no longer matches what a deploy
+# installed (`changed`, `missing`), or that came from another tag than TAG (`from vX.Y.Z`).
+host_file_drift() {
+    local tag=${1:-} sum dest origin
+    [ -f "$HOST_FILES" ] || return 0
+    while read -r sum dest origin; do
+        if [ ! -f "$dest" ]; then
+            printf '%s missing\n' "$dest"
+        elif [ "$(sha256_of "$dest" | awk '{ print $1 }')" != "$sum" ]; then
+            printf '%s changed\n' "$dest"
+        elif [ -n "$tag" ] && [ "${origin%%:*}" != generated ] && [ "${origin%%:*}" != "$tag" ]; then
+            printf '%s from %s\n' "$dest" "${origin%%:*}"
+        fi
+    done <"$HOST_FILES"
+}
+
+# prune ROLE: keep the newest keep_backups (host profile, default 5) backups and release folders
+# of ROLE; the releases current and previous point at always stay.
+prune() {
+    local role=$1 keep current previous folder ref _id
+    keep=$(host_setting keep_backups 5)
+    current=$(release_of "$(current_link "$role")")
+    previous=$(release_of "$(previous_link "$role")")
+    # shellcheck disable=SC2012 # names are ours: <role>-<time>-before-<tag>.tar.gz
+    { ls -1t "$BACKUPS/$role"-*.tar.gz 2>/dev/null || true; } | tail -n +"$((keep + 1))" | while read -r folder; do
+        rm -f "$folder" "$folder.schema"
+    done
+    # shellcheck disable=SC2012 # names are ours: releases/<tag>/<role>
+    { ls -1td "$RELEASES"/*/"$role" 2>/dev/null || true; } | tail -n +"$((keep + 1))" | while read -r folder; do
+        [ "$folder" != "$current" ] && [ "$folder" != "$previous" ] || continue
+        if [ -f "$folder/IMAGE" ]; then
+            read -r ref _id <"$folder/IMAGE"
+            docker image rm -f "$ref" >/dev/null 2>&1 || true
+        fi
+        rm -rf "$folder"
+        rmdir "$(dirname "$folder")" 2>/dev/null || true
+    done
 }
 
 # verify_release FOLDER: its files match the SHA256SUMS written when it was built.

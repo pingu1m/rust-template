@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
-# `just test-slow [--here]`: the slow lane on the Linux build host (docs/dev-flow.md). It sends
-# HEAD there as a git bundle over ssh (no push, no token), checks it out in ~/ci/<project> and runs
-# the project's slow checks (scripts/dev/project.sh: slow). The host is
-# `git config <project>.linuxHost` (default ws2). --here runs the same checks on this machine.
-# It never writes the `just test` stamp.
+# `just test-slow [--attest | --here]`: the slow lane on the Linux build host (docs/dev-flow.md).
+# It sends HEAD there as a git bundle over ssh (no push, no token), checks it out in
+# ~/ci/<project> and runs the project's slow checks (scripts/dev/project.sh: slow) in one of that
+# machine's gate slots. The host is `git config <project>.linuxHost` (default ws2). --here runs the
+# same checks on this machine. It never writes the `just test` stamp.
+#
+# --attest, on a clean tree, also records the pass for `just release`, which ships to a host of
+# another OS only a commit that passed there: `SHA TREE GATE-VERSION OS HOST` in
+# <git dir>/<project>-attest-<OS>.
 CMD="just test-slow"
 . "$(dirname "$0")/lib.sh"
 
+attest=false
 case "${1:-}" in
     --here)
+        require_disk "$ROOT"
+        gate_slot_take
+        trap gate_slot_drop EXIT
         say "slow lane on $(hostname) at $(git rev-parse --short HEAD)"
         slow || die "$EXIT_FAIL" "the slow lane failed"
         say "slow lane passed"
         exit 0
         ;;
+    --attest) attest=true; require_clean ;;
     "") ;;
-    *) die "$EXIT_USAGE" "usage: just test-slow [--here]" ;;
+    *) die "$EXIT_USAGE" "usage: just test-slow [--attest | --here]" ;;
 esac
 
 host=$(git config --get "$PROJECT.linuxHost" || echo ws2)
@@ -38,3 +47,9 @@ ssh -o BatchMode=yes "$host" "bash -lc '
     PROJECT=$PROJECT exec scripts/dev/test-slow --here
 '" || die "$EXIT_FAIL" "the slow lane failed on $host"
 say "slow lane passed on $host at $head"
+if $attest; then
+    os=$(ssh -o BatchMode=yes "$host" uname -s) || die "$EXIT_CONFIG" "cannot ask $host for its OS"
+    file=$(attest_file "$os")
+    printf '%s %s %s %s %s\n' "$head" "$(git rev-parse "$head^{tree}")" "$(gate_version "$head")" "$os" "$host" >"$file"
+    say "attested $head for $os in $file"
+fi

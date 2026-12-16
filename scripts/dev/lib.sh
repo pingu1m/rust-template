@@ -12,14 +12,17 @@ ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
 
 # Exit codes, the same in every project (docs/dev-flow.md#exit-codes).
-readonly EXIT_FAIL=1 EXIT_USAGE=2 EXIT_CONFIG=10 EXIT_UNTESTED=11 EXIT_MAIN_MOVED=12 EXIT_ROLLED_BACK=13
+readonly EXIT_FAIL=1 EXIT_USAGE=2 EXIT_CONFIG=10 EXIT_UNTESTED=11 EXIT_MAIN_MOVED=12 EXIT_ROLLED_BACK=13 \
+    EXIT_PARTIAL_FLEET=14
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$PROJECT"
 HOST_TOML="$CONFIG_DIR/host.toml"
 FLEET="$CONFIG_DIR/fleet"
 # Releases, backups, receipts, logs and the service state of this machine: never in the checkout.
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT"
-STAMP="$(git rev-parse --path-format=absolute --git-common-dir)/$PROJECT-tested"
+# The stamp is per worktree (its own git dir): one line, `SHA TREE GATE-VERSION OS`.
+GIT_DIR_ABS=$(git rev-parse --path-format=absolute --git-dir)
+STAMP="$GIT_DIR_ABS/$PROJECT-tested"
 
 say() { printf '%s: %s\n' "$CMD" "$*" >&2; }
 die() {
@@ -170,4 +173,145 @@ json_string() {
     local text=${1//\\/\\\\}
     text=${text//\"/\\\"}
     printf '"%s"' "$text"
+}
+
+# gate_version [REV]: what ran the gate: the tree id of scripts/dev (the kit and project.sh) at REV.
+gate_version() { git rev-parse "${1:-HEAD}:scripts/dev"; }
+
+# stamp_line [REV]: `SHA TREE GATE-VERSION OS`, what `just test` and `just test-slow --attest` write.
+stamp_line() {
+    local rev=${1:-HEAD}
+    printf '%s %s %s %s\n' "$(git rev-parse "$rev^{commit}")" "$(git rev-parse "$rev^{tree}")" \
+        "$(gate_version "$rev")" "$(uname -s)"
+}
+
+# stamped_sha: the commit the stamp names ("" when there is none).
+stamped_sha() { awk 'NR == 1 { print $1 }' "$STAMP" 2>/dev/null || true; }
+
+# attest_file OS: where `just test-slow --attest` records a passing slow lane on OS for a commit.
+attest_file() { printf '%s/%s-attest-%s\n' "$GIT_DIR_ABS" "$PROJECT" "$1"; }
+
+# host_setting KEY DEFAULT: a top-level setting of the host profile, or DEFAULT without one.
+host_setting() {
+    local value
+    value=$(toml_get "$HOST_TOML" "" "$1")
+    printf '%s\n' "${value:-$2}"
+}
+
+# require_disk PATH: exit 10 when the filesystem holding PATH has less free space than the host
+# profile's min_free_gb (default 2): a full disk is a cause outside the repo, not a test failure.
+require_disk() {
+    local path=$1 floor free_kb
+    floor=$(host_setting min_free_gb 2)
+    while [ ! -e "$path" ]; do path=$(dirname "$path"); done
+    free_kb=$(df -Pk "$path" | awk 'NR == 2 { print $4 }')
+    [ "$free_kb" -ge $((floor * 1024 * 1024)) ] \
+        || die "$EXIT_CONFIG" "$((free_kb / 1024 / 1024)) GB free on the disk of $path, under the floor of $floor GB (min_free_gb in $HOST_TOML): free space first"
+}
+
+# gate_slot_take: wait for one of this machine's gate slots (gate_slots in the host profile,
+# default 1), shared by every project on the machine; gate_slot_drop gives it back. A slot whose
+# holder is gone is taken over.
+GATE_SLOT=""
+gate_slot_take() {
+    local slots dir n holder waited=0
+    slots=$(host_setting gate_slots 1)
+    dir="${XDG_STATE_HOME:-$HOME/.local/state}/dev-flow/gate-slots"
+    mkdir -p "$dir"
+    while :; do
+        for n in $(seq 1 "$slots"); do
+            if mkdir "$dir/$n" 2>/dev/null; then
+                printf '%s %s %s\n' "$$" "$PROJECT" "$ROOT" >"$dir/$n/holder"
+                GATE_SLOT="$dir/$n"
+                return 0
+            fi
+            holder=$(awk '{ print $1 }' "$dir/$n/holder" 2>/dev/null || true)
+            if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+                rm -rf "$dir/$n"
+            fi
+        done
+        if [ $((waited % 60)) -eq 0 ]; then
+            say "waiting for a gate slot ($slots on this machine): $(cat "$dir"/*/holder 2>/dev/null | awk '{ print $2 " (pid " $1 ")" }' | paste -sd, -)"
+        fi
+        sleep 5
+        waited=$((waited + 5))
+    done
+}
+gate_slot_drop() { [ -z "$GATE_SLOT" ] || rm -rf "$GATE_SLOT"; }
+
+# logged KIND "$@": re-runs the calling command with its stderr also kept in
+# <data>/logs/KIND-<time>.log (mode 0600), then scans that log with gitleaks. A secret in the log
+# fails the step (exit 1) and the log stays, readable by its owner only. Call it first thing.
+logged() {
+    local kind=$1 log code=0
+    shift
+    if [ -n "${DEV_FLOW_LOGGED:-}" ]; then
+        unset DEV_FLOW_LOGGED # the commands this one runs keep their own logs
+        return 0
+    fi
+    mkdir -p "$DATA_HOME/logs"
+    log="$DATA_HOME/logs/$kind-$(now_utc).log"
+    (umask 077 && : >"$log")
+    set +e
+    { DEV_FLOW_LOGGED=1 "$0" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2; } 3>&1
+    code=${PIPESTATUS[0]}
+    set -e
+    if ! gitleaks dir "$log" --redact --no-banner --exit-code 1 >/dev/null 2>&1; then
+        say "gitleaks found a secret in $log: the step fails; the log is kept, readable by you only"
+        exit "$EXIT_FAIL"
+    fi
+    exit "$code"
+}
+
+# with_keys ROLE COMMAND...: COMMAND with the role's cofre keys in its environment (names in the host
+# profile, values from `cofre run`, never on a command line), or plain when the role names none.
+with_keys() {
+    local keys
+    keys=$(host_get "$1" cofre_keys | tr ' ' ',')
+    shift
+    if [ -n "$keys" ]; then
+        cofre run --scope personal --only "$keys" -- "$@"
+    else
+        "$@"
+    fi
+}
+
+# cofre_reachable ROLE: when the role names cofre keys, check that cofre hands them out (three
+# tries, 20 s each). A secret store that does not answer is exit 10, before anything changes.
+cofre_reachable() {
+    local keys try
+    keys=$(host_get "$1" cofre_keys | tr ' ' ',')
+    [ -n "$keys" ] || return 0
+    for try in 1 2 3; do
+        if run_with_timeout 20 cofre run --scope personal --only "$keys" -- true >/dev/null 2>&1; then
+            return 0
+        fi
+        say "$1: cofre did not hand out $keys (try $try of 3)"
+        sleep $((try * 2))
+    done
+    die "$EXIT_CONFIG" "$1: the secret store did not answer: nothing changed; try again when cofre is up"
+}
+
+# schema_of DIR: the schema a source tree carries: the id of the newest file in its MIGRATIONS_DIR
+# ("" when it has none). Ids compare as numbers (schema_older A B).
+schema_of() {
+    local dir="$1/${MIGRATIONS_DIR:-migrations}" newest
+    [ -d "$dir" ] || return 0
+    newest=$(find "$dir" -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort | tail -n 1)
+    [ -z "$newest" ] || basename "$newest" | sed 's/_.*//'
+}
+
+# schema_older A B: whether schema A is older than schema B ("" is older than any).
+schema_older() {
+    [ -n "$2" ] || return 1
+    [ -z "$1" ] || [ "$((10#$1))" -lt "$((10#$2))" ]
+}
+
+# on_tag_json JSON TAG: whether a `just status --json` answer shows every role on TAG, running and
+# healthy (a role row is the object with a runtime; receipts inside it have none).
+on_tag_json() {
+    local roles good
+    roles=$(printf '%s' "$1" | grep -oE '"role":"[^"]*","runtime":' | wc -l | tr -d ' ')
+    good=$(printf '%s' "$1" | grep -oE "\"role\":\"[^\"]*\",\"runtime\":\"[a-z]+\",\"tag\":\"$2\",\"commit\":\"[0-9a-f]+\",\"running\":true,\"health\":\"healthy\"" | wc -l | tr -d ' ')
+    [ "$roles" -gt 0 ] && [ "$roles" -eq "$good" ]
 }
