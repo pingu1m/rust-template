@@ -49,7 +49,9 @@ cofre key).
   machine-wide, in `~/.config/dev-flow/host.toml` (else the project's host profile; default a
   quarter of the cores, at most one per 8 GB of memory), and a raised value frees waiting runs at
   once. A light run (`GATE_WEIGHT=light` in `project.sh`, or `DEV_FLOW_GATE_WEIGHT=light` for a
-  toy or proof run) queues for `light_gate_slots` (default 2) instead. `just status` shows who holds each slot and since when.
+  toy or proof run) queues for `light_gate_slots` (default 2) instead. `DEV_FLOW_GATE_PRIORITY=high`
+  (a P0 release) queues ahead of normal runs, first come first served among highs; it never stops
+  a running gate. `just status` shows who holds each slot and since when.
   Each phase's time is printed, with a warning over `GATE_BUDGET_S`.
 - **Migrations.** New files in `migrations/` are `YYYYMMDDHHMM_what.sql`, the UTC minute they were
   written, never "the next integer"; `scripts/dev/migrations-check` (in `lint-fast` and `test`)

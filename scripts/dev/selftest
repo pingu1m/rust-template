@@ -157,6 +157,37 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # Priority: a high ticket goes ahead of normal ones, and highs stay first come, first served.
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT DEV_FLOW_GATE_PRIORITY
+    export XDG_STATE_HOME="$scratch/prio" XDG_CONFIG_HOME="$scratch/prio-config" GATE_POLL_S=0.2 PROJECT
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow" && printf 'gate_slots = 1\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    order="$scratch/prio-order"
+    runner() { # runner NAME PRIORITY: take the slot, note it, hold it until NAME.go exists
+        DEV_FLOW_GATE_PRIORITY=$2 bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.$2.go" ]; do sleep 0.1; done; gate_slot_drop' \
+            _ "$ROOT" "$1" "$order" 2>/dev/null &
+    }
+    tickets() { find "$XDG_STATE_HOME/dev-flow/gate-slots/queue" -type f 2>/dev/null | wc -l | tr -d ' '; }
+    wait_for() { local n=0; until eval "$1"; do sleep 0.1; n=$((n + 1)); [ "$n" -lt 100 ] || return 1; done; }
+    lines() { wc -l <"$order" | tr -d ' '; }
+    runner holder normal
+    wait_for '[ -s "$order" ]'
+    runner routine normal
+    wait_for '[ "$(tickets)" = 1 ]'
+    runner p0 high
+    wait_for '[ "$(tickets)" = 2 ]'
+    runner p0b high
+    wait_for '[ "$(tickets)" = 3 ]'
+    for name in holder p0 p0b; do
+        touch "$order.$name.go"
+        wait_for '[ "$(lines)" -ge 2 ] && [ "$(tail -n 1 "$order")" != "$name" ]'
+    done
+    touch "$order.routine.go"
+    wait
+    check "high goes ahead of normal, first come first served among highs" "holder p0 p0b routine" "$(paste -sd' ' - <"$order")"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # How many gates at once: the machine-wide setting, else the project's, else sized by the machine.
     unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
     export XDG_CONFIG_HOME="$scratch/slots-config"

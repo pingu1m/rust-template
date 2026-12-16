@@ -346,7 +346,8 @@ gate_slot_count() {
 # gate_slot_take: wait for one of this machine's gate slots of this run's weight (gate_slot_count),
 # shared by every project on the machine.
 # Waiters are served first come, first served: each takes a numbered ticket and may take a free
-# slot only when fewer tickets are ahead of it than slots are free. A slot or ticket whose process
+# slot only when fewer tickets are ahead of it than slots are free. DEV_FLOW_GATE_PRIORITY=high puts
+# a ticket ahead of the normal ones (first come, first served among highs). A slot or ticket whose process
 # is gone is dropped. gate_slot_drop gives the slot back.
 GATE_SLOT=""
 gate_slot_take() {
@@ -357,7 +358,9 @@ gate_slot_take() {
     gate_lock "$dir"
     number=$(($(cat "$dir/counter" 2>/dev/null || echo 0) + 1))
     printf '%s\n' "$number" >"$dir/counter"
-    ticket="$dir/queue/$(printf '%012d' "$number")"
+    # A high-priority ticket (DEV_FLOW_GATE_PRIORITY=high: a P0 release) sorts before every normal
+    # one and after earlier highs; it never takes a slot from a running gate.
+    ticket="$dir/queue/$([ "${DEV_FLOW_GATE_PRIORITY:-normal}" = high ] && echo 0 || echo 1)-$(printf '%012d' "$number")"
     printf '%s %s %s %s\n' "$$" "$PROJECT" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$ticket"
     gate_unlock "$dir"
     while :; do
