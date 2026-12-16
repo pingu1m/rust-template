@@ -306,3 +306,12 @@ schema_older() {
     [ -n "$2" ] || return 1
     [ -z "$1" ] || [ "$((10#$1))" -lt "$((10#$2))" ]
 }
+
+# on_tag_json JSON TAG: whether a `just status --json` answer shows every role on TAG, running and
+# healthy (a role row is the object with a runtime; receipts inside it have none).
+on_tag_json() {
+    local roles good
+    roles=$(printf '%s' "$1" | grep -oE '"role":"[^"]*","runtime":' | wc -l | tr -d ' ')
+    good=$(printf '%s' "$1" | grep -oE "\"role\":\"[^\"]*\",\"runtime\":\"[a-z]+\",\"tag\":\"$2\",\"commit\":\"[0-9a-f]+\",\"running\":true,\"health\":\"healthy\"" | wc -l | tr -d ' ')
+    [ "$roles" -gt 0 ] && [ "$roles" -eq "$good" ]
+}

@@ -97,6 +97,13 @@ check "an id that is no time fails" "1" "$(migrations_check "$scratch/not-a-time
 printf 'min_free_gb = 999999\n' >"$scratch/full.toml"
 check "the disk floor exits 10" "10" "$( (HOST_TOML="$scratch/full.toml" require_disk "$scratch" >/dev/null 2>&1) && echo 0 || echo $?)"
 check "the default floor passes" "0" "$( (require_disk "$scratch" >/dev/null 2>&1) && echo 0 || echo $?)"
+receipt='"last_receipt":{"project":"p","role":"server","tag":"v1","commit":"ab","outcome":"deployed"}'
+row() { printf '{"role":"%s","runtime":"process","tag":"%s","commit":"ab12","running":%s,"health":"%s",%s}' "$1" "$2" "$3" "$4" "$receipt"; }
+check "on the tag" "yes" "$(on_tag_json "{\"roles\":[$(row server v2 true healthy)]}" v2 && echo yes || echo no)"
+check "on the tag, two roles" "yes" "$(on_tag_json "{\"roles\":[$(row server v2 true healthy),$(row app v2 true healthy)]}" v2 && echo yes || echo no)"
+check "one role behind" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true healthy),$(row app v1 true healthy)]}" v2 && echo yes || echo no)"
+check "on the tag, unhealthy" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true unhealthy)]}" v2 && echo yes || echo no)"
+check "no roles" "no" "$(on_tag_json '{"roles":[]}' v2 && echo yes || echo no)"
 check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
 
 (

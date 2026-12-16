@@ -80,16 +80,14 @@ say "released $tag ($head) to: $remotes"
 
 # on_tag HOST PATH: whether every role of HOST already runs $tag, healthy (by `just status --json`).
 on_tag() {
-    local json roles good
+    local json
     if [ "$1" = local ]; then
         json=$(just status --json 2>/dev/null </dev/null) || return 1
     else
         # shellcheck disable=SC2029 # the path is expanded here on purpose
         json=$(ssh -o BatchMode=yes "$1" "cd '$2' && just status --json" 2>/dev/null </dev/null) || return 1
     fi
-    roles=$(printf '%s' "$json" | grep -o '"role":' | wc -l)
-    good=$(printf '%s' "$json" | grep -oE "\"tag\":\"$tag\",\"commit\":\"[0-9a-f]+\",\"running\":true,\"health\":\"healthy\"" | wc -l)
-    [ "$roles" -gt 0 ] && [ "$roles" -eq "$good" ]
+    on_tag_json "$json" "$tag"
 }
 
 results="" missing="" hosts=0 canary=""
