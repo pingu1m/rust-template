@@ -16,7 +16,9 @@ xtask = 9
 [forbidden]
 # Crates the pure core must never reach, directly or transitively: I/O runtimes, clocks,
 # randomness, networking, storage, HTTP, serialization formats and telemetry belong in the shell.
-domain = ["tokio", "async-std", "smol", "mio", "reqwest", "hyper", "rand", "getrandom", "chrono", "time", "jiff", "rusqlite", "sqlx", "axum", "tower", "http", "utoipa", "serde_json", "tracing", "tracing-subscriber", "opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "tracing-opentelemetry"]
+# serde too: a derived Deserialize would build domain types without their smart constructors
+# (docs/domain-modeling.md, "a newtype is a name, not a proof"). Parse into DTOs in the shell.
+domain = ["serde", "tokio", "async-std", "smol", "mio", "reqwest", "hyper", "rand", "getrandom", "chrono", "time", "jiff", "rusqlite", "sqlx", "axum", "tower", "http", "utoipa", "serde_json", "tracing", "tracing-subscriber", "opentelemetry", "opentelemetry_sdk", "opentelemetry-otlp", "tracing-opentelemetry"]
 # The port and the in-memory store stay store- and transport-agnostic: no database, HTTP or
 # telemetry crate; those live in store-pg and http-api.
 app = ["sqlx", "axum", "hyper", "tracing", "opentelemetry"]

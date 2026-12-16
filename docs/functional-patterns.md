@@ -2,7 +2,8 @@
 
 This template uses eight functional programming techniques. Each one turns a kind of agent mistake
 into something a machine catches: the compiler, a lint, a property test, a contract scenario or a
-proof. Keep them when you replace the example domain with your own.
+proof. Keep them when you replace the example domain with your own. How to model a new domain
+in this shape, and where to stop, is in [domain-modeling.md](domain-modeling.md).
 
 ## 1. Pure functional core, imperative shell
 
@@ -128,6 +129,9 @@ The research behind this template recommends these too; add them when a project 
   than read by the core. The ledger doesn't need any yet.
 - **Typestate** for protocol order (for example `Connection<Unauthenticated>` →
   `Connection<Authenticated>`) and **refinement types** with Flux for bounds checked at compile time.
+  Not for aggregate state, which is rebuilt from events at runtime and stays an enum.
+- **Process managers and sagas** for workflows across aggregates: see
+  [domain-modeling.md](domain-modeling.md#6-not-in-the-template-yet-process-managers-and-sagas).
 - **Relational checks between old and new code,** for refactors that claim to change nothing: run
   both versions on the same inputs and compare.
 - **Deeper proofs** with Verus or Aeneas → Lean, which the pure, dependency-free core is already

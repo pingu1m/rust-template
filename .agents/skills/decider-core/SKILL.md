@@ -9,6 +9,14 @@ The core is checked by machines, not by reading. Keep every change in this shape
 working. The why is in `docs/functional-patterns.md`; the worked example is the ledger in
 `crates/domain`.
 
+## 0. Model before code
+
+For a new domain or workflow, follow `docs/domain-modeling.md`: write the domain as text (AND =
+struct, OR = enum), cut it into slices (command, view, automation, translation), and check every
+field has an origin and a destination. Make illegal states unrepresentable, but keep *unwanted*
+states that the outside world can produce representable and resolve them in rules. No effect
+libraries, typestate for aggregate state, or `Deserialize` on domain types.
+
 ## 1. Spec first (a human approves this part)
 
 New behavior starts as a spec change, not code.
