@@ -3,7 +3,7 @@
 # It sends HEAD there as a git bundle over ssh (no push, no token), checks it out in
 # ~/ci/<project> and runs the project's slow checks (scripts/dev/project.sh: slow) in one of that
 # machine's gate slots. The host is `git config <project>.linuxHost` (default ws2); its
-# ~/.local/toolchains/bin (pinned go, node, pnpm, uv, when present) comes first on PATH there, for
+# ~/.local/toolchains/bin (pinned go, node, pnpm, uv, golangci-lint, osv-scanner, when present) comes first on PATH there, for
 # the slow lane only. --here runs the same checks on this machine. It never writes the `just test`
 # stamp.
 #
