@@ -305,6 +305,10 @@ flow.
 
 Replaces the container image and deploy steps of [release.md](release.md) for a library:
 
+- **The `just` commands** ([dev-flow.md](dev-flow.md)): a library has no roles, so
+  `just host init` writes a fleet with no host and `just release` runs the gate checks, tags and
+  pushes, and deploys nothing. `just deploy`, `just status` and `just rollback` have nothing to act on.
+
 - **release-plz** opens a release PR with the version bump (it runs cargo-semver-checks to choose
   major or minor) and a changelog in Keep a Changelog format from the Conventional Commits the gate
   already requires, then publishes when the PR merges.

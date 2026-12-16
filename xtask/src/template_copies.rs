@@ -28,6 +28,7 @@ const COPIES: &[(&str, &str)] = &[
     ("LICENSE.jinja", "LICENSE"),
     ("Cargo.toml.jinja", "Cargo.toml"),
     ("justfile.jinja", "justfile"),
+    ("scripts/dev/project.sh.jinja", "scripts/dev/project.sh"),
     ("ops/slo.yaml.jinja", "ops/slo.yaml"),
     ("AGENTS.md.jinja", "AGENTS.md"),
     (".pre-commit-config.yaml.jinja", ".pre-commit-config.yaml"),
