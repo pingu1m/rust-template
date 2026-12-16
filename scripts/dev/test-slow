@@ -2,8 +2,10 @@
 # `just test-slow [--attest | --here]`: the slow lane on the Linux build host (docs/dev-flow.md).
 # It sends HEAD there as a git bundle over ssh (no push, no token), checks it out in
 # ~/ci/<project> and runs the project's slow checks (scripts/dev/project.sh: slow) in one of that
-# machine's gate slots. The host is `git config <project>.linuxHost` (default ws2). --here runs the
-# same checks on this machine. It never writes the `just test` stamp.
+# machine's gate slots. The host is `git config <project>.linuxHost` (default ws2); its
+# ~/.local/toolchains/bin (pinned go, node, pnpm, uv, golangci-lint, osv-scanner, when present) comes first on PATH there, for
+# the slow lane only. --here runs the same checks on this machine. It never writes the `just test`
+# stamp.
 #
 # --attest, on a clean tree, also records the pass for `just release`, which ships to a host of
 # another OS only a commit that passed there: `SHA TREE GATE-VERSION OS HOST` in
@@ -37,6 +39,7 @@ scp -q -o BatchMode=yes "$bundle" "$host:/tmp/$PROJECT-slow.bundle" || die "$EXI
 # shellcheck disable=SC2029 # expanded here on purpose
 ssh -o BatchMode=yes "$host" "bash -lc '
     set -e
+    if [ -d \$HOME/.local/toolchains/bin ]; then export PATH=\$HOME/.local/toolchains/bin:\$PATH; fi
     dir=\$HOME/ci/$PROJECT
     [ -d \$dir/.git ] || git init -q \$dir
     cd \$dir

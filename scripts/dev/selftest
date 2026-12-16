@@ -146,6 +146,12 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
     check "next patch" "v0.1.11" "$(next_tag)"
     check "tag on HEAD" "v0.1.9" "$(git tag --points-at HEAD -l 'v0.1.9')"
     check "no answers file means gated" "gated" "$(delivery)"
+    git worktree add -q ../wt 2>/dev/null
+    main_stamp=$(stamp_file)
+    other_stamp=$(cd ../wt && stamp_file)
+    check "the stamp is in this worktree's git dir" "$(git rev-parse --path-format=absolute --git-dir)/$PROJECT-tested" "$main_stamp"
+    check "another worktree has its own stamp" "$(cd ../wt && git rev-parse --path-format=absolute --git-dir)/$PROJECT-tested" "$other_stamp"
+    check "the two stamps differ" "yes" "$([ "$main_stamp" != "$other_stamp" ] && echo yes || echo no)"
     printf 'delivery: prototype\n' >.copier-answers.yml
     check "prototype answer" "prototype" "$(delivery)"
     exit "$failures"
