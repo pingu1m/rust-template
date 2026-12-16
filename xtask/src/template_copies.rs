@@ -390,9 +390,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        COPIES, FORMAL_MODEL_PATHS, GATED_PATHS, LIBRARY_PATHS, PROTOTYPE_PATHS, SERVICE_PATHS,
-        TEMPLATE_ONLY_PATHS, check, excluded_paths, is_library, is_prototype,
-        paths_left_in_the_template, relative_links, render,
+        COPIES, FORMAL_MODEL_PATHS, GATED_PATHS, Kind, LIBRARY_PATHS, PROTOTYPE_PATHS,
+        SERVICE_PATHS, TEMPLATE_ONLY_PATHS, check, excluded_paths, excluded_paths_for, is_library,
+        is_prototype, paths_left_in_the_template, relative_links, render,
     };
 
     /// The condition of `copier.yml`'s exclusions for a project without the formal model.
@@ -473,6 +473,21 @@ mod tests {
         let twin = "{% if kind == 'library' %}\nlib\n{% else %}\nservice\n{% endif %}\n\
                     {% if kind != 'library' %}\nstore\n{% endif %}\n";
         assert_eq!(render(twin), "service\nstore\n");
+    }
+
+    #[test]
+    fn each_kind_loses_only_its_own_exclusions() {
+        let settings = "owner:\n  type: str\n_exclude:\n  - copier.yml\n  \
+                        - \"{% if kind == 'library' %}migrations{% endif %}\"\n  \
+                        - \"{% if kind != 'library' %}LICENSE-APACHE{% endif %}\"\n\nkind:\n";
+        assert_eq!(
+            excluded_paths_for(settings, Kind::Library),
+            ["copier.yml", "migrations"]
+        );
+        assert_eq!(
+            excluded_paths_for(settings, Kind::Service),
+            ["copier.yml", "LICENSE-APACHE"]
+        );
     }
 
     #[test]
