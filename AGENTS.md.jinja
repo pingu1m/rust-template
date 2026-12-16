@@ -195,11 +195,11 @@ Every PR says which one it is (the PR template asks):
 
 ## Write code like this
 
-The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md).
-Skills are in `.agents/skills/`. Load the one that fits before you start: adding business logic,
-`decider-core`; building a brief or plan, `build-lane`; moving a rule with no behavior change,
-`move-rule`; reviewing a change, `review-bar`; a draft spec, a spec PR or a plan,
-`spec-interview`, `spec-review` or `write-plan`; an alert or incident, `incident-rca`.
+The why behind these rules: [docs/functional-patterns.md](docs/functional-patterns.md); a new domain
+or workflow: [docs/domain-modeling.md](docs/domain-modeling.md). Skills (`.agents/skills/`), loaded
+first: adding business logic, `decider-core`; building a brief or plan, `build-lane`; moving a rule
+with no behavior change, `move-rule`; reviewing a change, `review-bar`; a draft spec, a spec PR or a
+plan, `spec-interview`, `spec-review` or `write-plan`; an alert or incident, `incident-rca`.
 
 - Every domain is event-sourced: state is a fold of events (required; this template is not for CRUD).
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
