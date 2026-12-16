@@ -146,16 +146,41 @@ roles_here() {
     esac
 }
 
-# next_tag: the next patch version after the highest vX.Y.Z tag (v0.0.1 when there is none).
+# declared_version: the X.Y.Z the project declares, if any: project.sh's project_version, else
+# Cargo.toml ([workspace.package], then [package]), pyproject.toml ([project]) or package.json.
+declared_version() {
+    local version=""
+    if command -v project_version >/dev/null 2>&1; then
+        version=$(project_version)
+    elif [ -f Cargo.toml ]; then
+        version=$(toml_get Cargo.toml workspace.package version)
+        [ -n "$version" ] || version=$(toml_get Cargo.toml package version)
+    elif [ -f pyproject.toml ]; then
+        version=$(toml_get pyproject.toml project version)
+    elif [ -f package.json ]; then
+        version=$(sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)
+    fi
+    printf '%s\n' "$version" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
+}
+
+# next_tag: the next patch version after the highest vX.Y.Z tag (v0.0.1 when there is none), or
+# the declared version (declared_version) when it is ahead of that tag: a bumped version leads.
 next_tag() {
-    git tag -l 'v[0-9]*' | awk -F. '
+    local declared
+    declared=$(declared_version)
+    git tag -l 'v[0-9]*' | awk -F. -v declared="$declared" '
+        function newer(a, b, c) { return !seen || a > M || (a == M && (b > m || (b == m && c > p))) }
         /^v[0-9]+\.[0-9]+\.[0-9]+$/ {
             major = substr($1, 2) + 0; minor = $2 + 0; patch = $3 + 0
-            if (!seen || major > M || (major == M && (minor > m || (minor == m && patch > p)))) {
-                M = major; m = minor; p = patch; seen = 1
-            }
+            if (newer(major, minor, patch)) { M = major; m = minor; p = patch; seen = 1 }
         }
-        END { if (seen) printf "v%d.%d.%d\n", M, m, p + 1; else print "v0.0.1" }'
+        END {
+            if (declared != "") {
+                split(declared, d, ".")
+                if (newer(d[1] + 0, d[2] + 0, d[3] + 0)) { printf "v%d.%d.%d\n", d[1], d[2], d[3]; exit }
+            }
+            if (seen) printf "v%d.%d.%d\n", M, m, p + 1; else print "v0.0.1"
+        }'
 }
 
 # head_tag: the vX.Y.Z tag on HEAD, if any.

@@ -218,6 +218,20 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     check "first tag" "v0.0.1" "$(next_tag)"
     git tag v0.1.9 && git tag v0.1.10 && git tag v0.0.99 && git tag vnot-a-version
     check "next patch" "v0.1.11" "$(next_tag)"
+    printf '[workspace.package]\nversion = "0.3.0"\n' >Cargo.toml
+    check "a bumped Cargo.toml version leads" "v0.3.0" "$(next_tag)"
+    printf '[workspace.package]\nversion = "0.1.2"\n' >Cargo.toml
+    check "an older declared version does not" "v0.1.11" "$(next_tag)"
+    rm Cargo.toml
+    printf '{\n  "name": "x",\n  "version": "1.0.0"\n}\n' >package.json
+    check "a bumped package.json version leads" "v1.0.0" "$(next_tag)"
+    rm package.json
+    printf '[project]\nname = "x"\nversion = "0.2.0"\n' >pyproject.toml
+    check "a bumped pyproject.toml version leads" "v0.2.0" "$(next_tag)"
+    rm pyproject.toml
+    project_version() { echo 2.0.0; }
+    check "project.sh's project_version leads" "v2.0.0" "$(next_tag)"
+    unset -f project_version
     check "tag on HEAD" "v0.1.9" "$(git tag --points-at HEAD -l 'v0.1.9')"
     check "no answers file means gated" "gated" "$(delivery)"
     git worktree add -q ../wt 2>/dev/null
