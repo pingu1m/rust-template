@@ -1,8 +1,8 @@
-use axum::http::StatusCode;
-use http_api::api::{Stores, router};
+use axum::http::{Method, StatusCode};
+use http_api::api::{Stores, VersionView, router, versioned_router};
 use serde_json::json;
 
-use crate::{read, submit};
+use crate::{call, read, submit};
 
 #[tokio::test]
 async fn commands_change_the_account_and_a_retry_is_a_no_op() {
@@ -118,4 +118,26 @@ async fn an_account_id_outside_the_pattern_is_400() {
         let (status, _) = submit(&app, account, r#"{"id": 1, "command": "open"}"#).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{account}");
     }
+}
+
+#[tokio::test]
+async fn version_reports_the_build_deploy_named() {
+    let unknown = router(Stores::in_memory());
+    assert_eq!(
+        call(&unknown, Method::GET, "/version", None).await,
+        (StatusCode::OK, json!({"commit": "unknown", "tag": ""}))
+    );
+    let build = VersionView::new(Some("a".repeat(40)), Some("v1.2.3".to_owned()));
+    let deployed = versioned_router(Stores::in_memory(), build);
+    assert_eq!(
+        call(&deployed, Method::GET, "/version", None).await,
+        (
+            StatusCode::OK,
+            json!({"commit": "a".repeat(40), "tag": "v1.2.3"})
+        )
+    );
+    assert_eq!(
+        VersionView::new(Some(String::new()), None),
+        VersionView::new(None, None)
+    );
 }
