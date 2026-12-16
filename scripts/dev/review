@@ -62,7 +62,7 @@ code=0
 # A background job's stdin is /dev/null, so the prompt is redirected inside the timed command.
 (cd "$work/empty" && run_with_timeout "$timeout_s" sh -c 'exec codex exec -m "$1" -s read-only --ephemeral \
     --skip-git-repo-check -o "$2" - <"$3"' review "$model" "$work/answer" "$work/prompt" >"$work/log" 2>&1) || code=$?
-cat "$work/answer" 2>/dev/null || true
+{ cat "$work/answer" && echo; } 2>/dev/null || true
 if [ "$code" -eq 124 ]; then
     die 3 "codex timed out after $timeout_s s: run just review again"
 fi
