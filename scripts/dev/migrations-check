@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# `scripts/dev/migrations-check`, run by `just test` (docs/dev-flow.md#migrations): the migration
+# files in MIGRATIONS_DIR (project.sh, default `migrations`) have ids that cannot collide between
+# parallel branches: `YYYYMMDDHHMM_name.sql`, the UTC minute it was written, never "the next
+# integer". The ids are unique, valid times no later than tomorrow, and file-name order is id order.
+# Files named in MIGRATIONS_LEGACY (project.sh) predate the rule and must sort before every other.
+# Exit 0 when the folder is absent or every file passes, 1 with every problem named.
+CMD="migrations-check"
+. "$(dirname "$0")/lib.sh"
+
+dir=${MIGRATIONS_DIR:-migrations}
+[ -d "$dir" ] || exit 0
+legacy=" ${MIGRATIONS_LEGACY:-} "
+tomorrow=$(date -u -v+1d +%Y%m%d%H%M 2>/dev/null || date -u -d tomorrow +%Y%m%d%H%M)
+problems="" seen="" last="" last_timestamp=""
+for path in $(find "$dir" -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort); do
+    name=$(basename "$path")
+    id=${name%%_*}
+    case "$legacy" in
+        *" $name "*)
+            [ -z "$last_timestamp" ] || problems="$problems
+  $name: a legacy id sorts after $last_timestamp"
+            ;;
+        *)
+            if ! printf '%s' "$name" | grep -qE '^[0-9]{12}_[a-z0-9_]+\.sql$'; then
+                problems="$problems
+  $name: name it YYYYMMDDHHMM_what_it_does.sql with the UTC minute you write it ($(date -u +%Y%m%d%H%M) now)"
+                continue
+            fi
+            month=${id:4:2} day=${id:6:2} hour=${id:8:2} minute=${id:10:2}
+            if [ "$((10#$month))" -lt 1 ] || [ "$((10#$month))" -gt 12 ] || [ "$((10#$day))" -lt 1 ] \
+                || [ "$((10#$day))" -gt 31 ] || [ "$((10#$hour))" -gt 23 ] || [ "$((10#$minute))" -gt 59 ]; then
+                problems="$problems
+  $name: $id is not a UTC time"
+            elif [ "$id" -gt "$tomorrow" ]; then
+                problems="$problems
+  $name: $id is in the future"
+            fi
+            last_timestamp=$name
+            ;;
+    esac
+    case " $seen " in *" $id "*) problems="$problems
+  $name: id $id is used twice" ;; esac
+    if [ -n "$last" ] && [ "$((10#$id))" -le "$((10#${last%%_*}))" ]; then
+        problems="$problems
+  $name: its id does not come after $last"
+    fi
+    seen="$seen $id"
+    last=$name
+done
+[ -z "$problems" ] || die "$EXIT_FAIL" "migration ids in $dir:$problems"

@@ -3,19 +3,39 @@
 # (docs/dev-flow.md). Only this command writes the stamp, and `just release` ships only the
 # stamped commit.
 #
-#   1. refuse tracked changes and untracked files (exit 11)
-#   2. tool preflight: every missing tool named at once (exit 10)
-#   3. secret scan (gitleaks) of the commits not yet on the release remote's main
-#   4. the project's gate (scripts/dev/project.sh: gate)
-#   5. refuse if HEAD or the tree changed during the run (exit 1)
-#   6. write HEAD's SHA to <git common dir>/<project>-tested
+#   1. refuse tracked changes and untracked files (exit 11), and a disk under the host profile's
+#      min_free_gb (exit 10)
+#   2. take one of this machine's gate slots (gate_slots, default 1): one gate at a time
+#   3. tool preflight: every missing tool named at once (exit 10)
+#   4. secret scan (gitleaks) of the commits not yet on the release remote's main
+#   5. migration ids (scripts/dev/migrations-check), then the project's gate (project.sh: gate)
+#   6. refuse if HEAD or the tree changed during the run (exit 1)
+#   7. write `SHA TREE GATE-VERSION OS` to <git dir>/<project>-tested
+#
+# Each phase prints its time; over GATE_BUDGET_S (project.sh, default 600) it warns.
 CMD="just test"
 . "$(dirname "$0")/lib.sh"
 
 [ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
 require_clean
+require_disk "$ROOT"
 rm -f "$STAMP"
 head=$(git rev-parse HEAD)
+
+started=$(date +%s)
+gate_slot_take
+trap gate_slot_drop EXIT
+phase_started=$(date +%s)
+waited=$((phase_started - started))
+[ "$waited" -eq 0 ] || say "waited $waited s for a gate slot"
+
+# phase NAME: close the running phase, printing its time.
+phase() {
+    local now
+    now=$(date +%s)
+    say "phase $1: $((now - phase_started)) s"
+    phase_started=$now
+}
 
 missing=""
 for tool in git gitleaks $GATE_TOOLS; do
@@ -23,7 +43,6 @@ for tool in git gitleaks $GATE_TOOLS; do
 done
 [ -z "$missing" ] || die "$EXIT_CONFIG" "missing tools:$missing (install them, then run just test again)"
 
-started=$(date +%s)
 remote=$(release_remotes | awk '{ print $1 }')
 if [ -n "$remote" ] && git rev-parse -q --verify "refs/remotes/$remote/main" >/dev/null; then
     range="$remote/main..HEAD"
@@ -33,14 +52,22 @@ fi
 say "secret scan of $range"
 gitleaks git --log-opts="$range" --redact --no-banner --exit-code 1 >&2 \
     || die "$EXIT_FAIL" "gitleaks found a secret in $range: remove it from history before shipping"
+phase "secret scan"
+
+"$ROOT/scripts/dev/migrations-check" || die "$EXIT_FAIL" "fix the migration ids above"
+phase "migration ids"
 
 say "gate on $head"
 gate || die "$EXIT_FAIL" "the gate failed on $head"
+phase gate
 
 [ "$(git rev-parse HEAD)" = "$head" ] || die "$EXIT_FAIL" "HEAD moved during the run: run just test again"
 dirty=$(dirty_files)
 [ -z "$dirty" ] || die "$EXIT_FAIL" "the tree changed during the run (a check wrote files?):
 $dirty"
 
-printf '%s\n' "$head" >"$STAMP"
-say "tested $head in $(($(date +%s) - started)) s; stamped $STAMP"
+stamp_line "$head" >"$STAMP"
+took=$(($(date +%s) - started - waited))
+say "tested $head in $took s; stamped $STAMP"
+budget=${GATE_BUDGET_S:-600}
+[ "$took" -le "$budget" ] || say "warning: the gate took $took s, over its budget of $budget s (GATE_BUDGET_S): find the slow phase above"

@@ -4,24 +4,37 @@
 # every fleet host. ROLE defaults to every role the host profile lists. Per role:
 #
 #   1. build the tag from `git archive` (not the working tree) into
-#      <data>/releases/<tag>/<role>, write SHA256SUMS and COMMIT; a built release is reused. The
-#      compose runtime builds the project's image instead and writes its compose.yaml
+#      <data>/releases/<tag>/<role>, write SHA256SUMS, COMMIT and SCHEMA (the id of its newest
+#      migration); a built release is reused. The compose runtime builds the project's image
+#      instead and writes its compose.yaml
 #   2. verify its checksums (and, for compose, that the image is still the one built)
-#   3. back up the role's data_dir (server roles that have one) to <data>/backups/
-#   4. swap <data>/current-<role> to the new release, restart the service by its runtime
-#   5. health check: health_url answers 2xx (and version_url names the commit) within
-#      health_timeout; if not, swap back to the previous release, restart it and exit 13
-#   6. write a receipt to <data>/receipts/
+#   3. check that cofre hands out the role's keys (exit 10 if the store does not answer)
+#   4. back up the role's data_dir to <data>/backups/ and prove the backup opens (it unpacks, and
+#      project.sh's backup_check passes on the copy)
+#   5. when the release carries a newer schema than the data: migrate (project.sh: migrate_role)
+#      and record the new schema; a release with an older schema is refused (exit 10: that is a
+#      `just rollback --restore`)
+#   6. install the tag's ops scripts into <data>/ops (checksum, atomic swap, .prev kept)
+#   7. swap <data>/current-<role> to the new release, restart the service by its runtime
+#   8. health check: health_url answers 2xx (and version_url names the commit) within
+#      health_timeout; if not, swap back to the previous release, restart it and exit 13. Migrations
+#      only expand the schema, so the previous release runs on the migrated data
+#   9. write a receipt to <data>/receipts/ (schema before and after, the backup), then keep only
+#      the newest keep_backups backups and releases
 #
-# Exit 10 without a host profile, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled
-# back, 1 when a step failed (the previous release keeps running when the failure is before the
-# swap).
+# Exit 10 without a host profile, on a disk under min_free_gb or when a secret store does not
+# answer, 11 when HEAD carries no vX.Y.Z tag, 13 when unhealthy and rolled back, 1 when a step
+# failed (the previous release keeps running when the failure is before the swap). Its output is
+# kept in <data>/logs/deploy-*.log and scanned for secrets (a hit is exit 1).
 CMD="just deploy"
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/runtime.sh"
+logged deploy "$@"
 
 [ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just deploy [ROLE]"
 require_host
+mkdir -p "$DATA_HOME"
+require_disk "$DATA_HOME"
 roles=$(roles_here "${1:-}")
 tag=$(head_tag)
 [ -n "$tag" ] || die "$EXIT_UNTESTED" "HEAD carries no vX.Y.Z tag: deploy a release (git pull, or git checkout vX.Y.Z), or run just release"
@@ -43,6 +56,7 @@ build() {
         rm -rf "$source" "$folder.partial"
         die "$EXIT_FAIL" "$role: the build of $tag failed; nothing changed on this machine"
     fi
+    schema_of "$source" >"$folder.partial/SCHEMA"
     rm -rf "$source"
     runtime_of "$role" >"$folder.partial/RUNTIME"
     run_script "$role" >"$folder.partial/run"
@@ -84,19 +98,8 @@ run_script() {
     fi
 }
 
-backup() {
-    local role=$1 data_dir file
-    data_dir=$(host_get "$role" data_dir)
-    if [ -z "$data_dir" ] || [ ! -d "$data_dir" ]; then
-        say "$role: no data_dir to back up"
-        return 0
-    fi
-    mkdir -p "$BACKUPS"
-    file="$BACKUPS/$role-$(now_utc)-before-$tag.tar.gz"
-    tar -czf "$file" -C "$(dirname "$data_dir")" "$(basename "$data_dir")" \
-        || die "$EXIT_FAIL" "$role: backup of $data_dir failed; nothing changed on this machine"
-    say "$role: backed up $data_dir to $file"
-}
+install_ops "$tag"
+say "installed the ops scripts of $tag in $OPS"
 
 status=0
 for role in $roles; do
@@ -109,13 +112,26 @@ for role in $roles; do
     fi
     verify_release "$folder" || die "$EXIT_FAIL" "$role: $folder does not match its SHA256SUMS; delete it and deploy again"
 
+    schema_before=$(live_schema "$role")
+    schema_after=$(release_schema "$folder")
+    backup_file=""
     current=$(release_of "$(current_link "$role")")
     if [ "$current" = "$folder" ] && running "$role" && healthy "$role" "$commit"; then
         say "$role: $tag already runs here and is healthy"
+        schema_after=$schema_before
         write_receipt "$role" "$tag" "$commit" "already-running" >/dev/null
         continue
     fi
-    backup "$role"
+    if schema_older "$schema_after" "$schema_before"; then
+        die "$EXIT_CONFIG" "$role: $tag carries schema ${schema_after:-none}, older than the data's $schema_before: to go back, use just rollback $role --restore <backup> (it says what data that loses)"
+    fi
+    cofre_reachable "$role"
+    backup "$role" "$tag"
+    if [ -n "$schema_after" ] && [ "$schema_after" != "$schema_before" ]; then
+        migrate "$role" "$folder"
+    else
+        schema_after=$schema_before
+    fi
     earlier=$(release_of "$(previous_link "$role")")
     switched=""
     if [ -n "$current" ] && [ -n "$(runtime_built "$current")" ] \
@@ -137,6 +153,7 @@ for role in $roles; do
     if healthy "$role" "$commit"; then
         receipt=$(write_receipt "$role" "$tag" "$commit" "deployed" "$current")
         say "$role: $tag is healthy; receipt $receipt"
+        prune "$role"
         continue
     fi
 

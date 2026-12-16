@@ -6,6 +6,10 @@
 # Tools `just test` checks for before it starts (git and gitleaks are always checked).
 GATE_TOOLS="cargo cargo-nextest cargo-deny cargo-shear typos"
 
+# Migration files named before ids became the UTC minute they were written; every newer file is
+# YYYYMMDDHHMM_name.sql (scripts/dev/migrations-check).
+MIGRATIONS_LEGACY="0001_events.sql"
+
 # The roles a machine can run. server: the ledger HTTP service (crates/http-api).
 ROLES_AVAILABLE="server"
 
