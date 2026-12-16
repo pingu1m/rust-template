@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The dev-flow scripts' own tests (run by `just lint-fast`): the host-profile reader, the next
-# release tag and the role choice, each against a scratch file or repository.
+# release tag, the role choice, the compose file, schema ids and the migration-id check, the disk
+# floor, the gate slot and the host-files drift, each against a scratch file or repository.
 CMD="selftest"
 . "$(dirname "$0")/lib.sh"
 
@@ -70,6 +71,71 @@ services:
       - \"/srv/data:/data\""
 check "compose file" "$expected" "$(RELEASE_COMMIT=abc RELEASE_TAG=v1 compose_file server demo:v1)"
 HOST_TOML="$scratch/host.toml"
+
+check "schema: none is older" "yes" "$(schema_older "" 202612161200 && echo yes || echo no)"
+check "schema: legacy is older" "yes" "$(schema_older 0001 202612161200 && echo yes || echo no)"
+check "schema: same is not older" "no" "$(schema_older 202612161200 202612161200 && echo yes || echo no)"
+check "schema: nothing is older than none" "no" "$(schema_older 0001 "" && echo yes || echo no)"
+mkdir -p "$scratch/tree/migrations"
+check "schema of a tree without migrations" "" "$(MIGRATIONS_DIR=none schema_of "$scratch/tree")"
+: >"$scratch/tree/migrations/0001_events.sql"
+: >"$scratch/tree/migrations/202612161200_add_notes.sql"
+check "schema of a tree" "202612161200" "$(schema_of "$scratch/tree")"
+
+# migrations_check FOLDER: the exit status of scripts/dev/migrations-check on FOLDER.
+migrations_check() { MIGRATIONS_DIR=$1 MIGRATIONS_LEGACY=0001_events.sql "$ROOT/scripts/dev/migrations-check" >/dev/null 2>&1 && echo 0 || echo $?; }
+check "migration ids pass" "0" "$(migrations_check "$scratch/tree/migrations")"
+cp -R "$scratch/tree/migrations" "$scratch/next-integer" && : >"$scratch/next-integer/0002_more.sql"
+check "a next-integer id fails" "1" "$(migrations_check "$scratch/next-integer")"
+cp -R "$scratch/tree/migrations" "$scratch/twice" && : >"$scratch/twice/202612161200_again.sql"
+check "an id used twice fails" "1" "$(migrations_check "$scratch/twice")"
+cp -R "$scratch/tree/migrations" "$scratch/future" && : >"$scratch/future/209901010000_later.sql"
+check "a future id fails" "1" "$(migrations_check "$scratch/future")"
+cp -R "$scratch/tree/migrations" "$scratch/not-a-time" && : >"$scratch/not-a-time/202613010000_bad_month.sql"
+check "an id that is no time fails" "1" "$(migrations_check "$scratch/not-a-time")"
+
+printf 'min_free_gb = 999999\n' >"$scratch/full.toml"
+check "the disk floor exits 10" "10" "$( (HOST_TOML="$scratch/full.toml" require_disk "$scratch" >/dev/null 2>&1) && echo 0 || echo $?)"
+check "the default floor passes" "0" "$( (require_disk "$scratch" >/dev/null 2>&1) && echo 0 || echo $?)"
+receipt='"last_receipt":{"project":"p","role":"server","tag":"v1","commit":"ab","outcome":"deployed"}'
+row() { printf '{"role":"%s","runtime":"process","tag":"%s","commit":"ab12","running":%s,"health":"%s",%s}' "$1" "$2" "$3" "$4" "$receipt"; }
+check "on the tag" "yes" "$(on_tag_json "{\"roles\":[$(row server v2 true healthy)]}" v2 && echo yes || echo no)"
+check "on the tag, two roles" "yes" "$(on_tag_json "{\"roles\":[$(row server v2 true healthy),$(row app v2 true healthy)]}" v2 && echo yes || echo no)"
+check "one role behind" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true healthy),$(row app v1 true healthy)]}" v2 && echo yes || echo no)"
+check "on the tag, unhealthy" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true unhealthy)]}" v2 && echo yes || echo no)"
+check "no roles" "no" "$(on_tag_json '{"roles":[]}' v2 && echo yes || echo no)"
+check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
+
+(
+    XDG_STATE_HOME="$scratch/state"
+    gate_slot_take
+    check "a slot is taken" "yes" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
+    gate_slot_drop
+    check "a slot is given back" "no" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    DATA_HOME="$scratch/data"
+    HOST_FILES="$scratch/data/state/host-files"
+    printf 'one\n' >"$scratch/ops-src"
+    install_file "$scratch/ops-src" "$scratch/data/ops/tool" "v1:scripts/dev/tool"
+    check "installed, no drift" "" "$(host_file_drift v1)"
+    check "from another tag" "$scratch/data/ops/tool from v1" "$(host_file_drift v2)"
+    printf 'two\n' >"$scratch/ops-src"
+    install_file "$scratch/ops-src" "$scratch/data/ops/tool" "v2:scripts/dev/tool"
+    check "the old file is kept as .prev" "one" "$(cat "$scratch/data/ops/tool.prev")"
+    check "one manifest line per file" "1" "$(wc -l <"$HOST_FILES" | tr -d ' ')"
+    RELEASES="$scratch/data/releases" BACKUPS="$scratch/data/backups"
+    check "prune with nothing to prune" "0" "$( (prune server) && echo 0 || echo $?)"
+    mkdir -p "$BACKUPS" && for n in 1 2 3; do touch -t "20260${n}010000" "$BACKUPS/server-2026010${n}T000000Z-before-v0.0.$n.tar.gz"; done
+    printf 'keep_backups = 2\n' >"$scratch/keep.toml"
+    HOST_TOML="$scratch/keep.toml" prune server
+    check "prune keeps the newest" "server-20260102T000000Z-before-v0.0.2.tar.gz server-20260103T000000Z-before-v0.0.3.tar.gz" "$(ls "$BACKUPS" | paste -sd' ' -)"
+    printf 'edited\n' >"$scratch/data/ops/tool"
+    check "a hand edit is drift" "$scratch/data/ops/tool changed" "$(host_file_drift v2)"
+    exit "$failures"
+) || failures=$((failures + $?))
 
 (
     cd "$scratch"

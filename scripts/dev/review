@@ -10,6 +10,8 @@
 # gpt-6-luna), run as `codex exec -s read-only --ephemeral` in an empty folder, stopped after
 # REVIEW_TIMEOUT_S (720) seconds.
 #
+# The diff is scanned with gitleaks before it is sent; a secret in it stops the review (exit 1).
+#
 # Exit 0 VERDICT: PASS, 1 VERDICT: FAIL (fix the findings, or say in writing why they are wrong),
 # 3 no verdict or timed out (run it again), 2 bad usage or no codex on PATH.
 CMD="just review"
@@ -39,6 +41,9 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-review.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 git diff "$base...HEAD" >"$work/diff"
+# The diff goes to an outside model: a secret in it never leaves this machine.
+gitleaks stdin --redact --no-banner --exit-code 1 <"$work/diff" >&2 \
+    || die "$EXIT_FAIL" "gitleaks found a secret in the diff: not sent; remove it from the branch first"
 size=$(wc -c <"$work/diff" | tr -d ' ')
 cut_note=""
 if [ "$size" -gt "$max_bytes" ]; then
