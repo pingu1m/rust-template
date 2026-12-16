@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# `just test-slow [--here]`: the slow lane on the Linux build host (docs/dev-flow.md). It sends
+# HEAD there as a git bundle over ssh (no push, no token), checks it out in ~/ci/<project> and runs
+# the project's slow checks (scripts/dev/project.sh: slow). The host is
+# `git config <project>.linuxHost` (default ws2). --here runs the same checks on this machine.
+# It never writes the `just test` stamp.
+CMD="just test-slow"
+. "$(dirname "$0")/lib.sh"
+
+case "${1:-}" in
+    --here)
+        say "slow lane on $(hostname) at $(git rev-parse --short HEAD)"
+        slow || die "$EXIT_FAIL" "the slow lane failed"
+        say "slow lane passed"
+        exit 0
+        ;;
+    "") ;;
+    *) die "$EXIT_USAGE" "usage: just test-slow [--here]" ;;
+esac
+
+host=$(git config --get "$PROJECT.linuxHost" || echo ws2)
+head=$(git rev-parse HEAD)
+bundle=$(mktemp "${TMPDIR:-/tmp}/$PROJECT-slow.XXXXXX")
+trap 'rm -f "$bundle"' EXIT
+git bundle create -q "$bundle" HEAD 2>/dev/null || git bundle create "$bundle" HEAD
+say "send $head to $host"
+scp -q -o BatchMode=yes "$bundle" "$host:/tmp/$PROJECT-slow.bundle" || die "$EXIT_CONFIG" "cannot reach $host over ssh"
+# shellcheck disable=SC2029 # expanded here on purpose
+ssh -o BatchMode=yes "$host" "bash -lc '
+    set -e
+    dir=\$HOME/ci/$PROJECT
+    [ -d \$dir/.git ] || git init -q \$dir
+    cd \$dir
+    git fetch -q /tmp/$PROJECT-slow.bundle HEAD
+    git checkout -q --detach --force FETCH_HEAD
+    git clean -fdq
+    rm -f /tmp/$PROJECT-slow.bundle
+    PROJECT=$PROJECT exec scripts/dev/test-slow --here
+'" || die "$EXIT_FAIL" "the slow lane failed on $host"
+say "slow lane passed on $host at $head"

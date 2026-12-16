@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# `just release`: ships the tested HEAD (docs/dev-flow.md).
+#
+#   1. refuse a dirty tree or a HEAD that `just test` did not stamp (exit 11), and a missing fleet
+#      file (exit 10)
+#   2. fetch every release remote; refuse when its main is not an ancestor of HEAD (exit 12:
+#      rebase, `just test`, release again)
+#   3. prototype delivery: push HEAD to main on every release remote, fast-forward only (the push is
+#      the lock: a rejected push is exit 12). Gated delivery: main moves through pull requests, so
+#      HEAD must already be every remote's main (exit 12 otherwise); nothing is pushed to main
+#   4. tag the next vX.Y.Z (or reuse the tag already on HEAD) and push it to every release remote
+#   5. deploy to every host in the fleet (~/.config/<project>/fleet): `local` runs `just deploy`
+#      here; `HOST PATH` runs `cd PATH && git pull --ff-only --tags && just deploy` over ssh
+#
+# Exit 13 when a host's deploy was unhealthy and rolled back, 1 when a host failed otherwise; main
+# and the tag are pushed by then, so fix forward and release again (the tag step is idempotent).
+CMD="just release"
+. "$(dirname "$0")/lib.sh"
+
+[ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
+require_clean
+head=$(git rev-parse HEAD)
+stamped=$(cat "$STAMP" 2>/dev/null || true)
+[ "$stamped" = "$head" ] || die "$EXIT_UNTESTED" "HEAD $head is not the tested commit (stamp: ${stamped:-none}): run just test first"
+[ -f "$FLEET" ] || die "$EXIT_CONFIG" "no fleet file at $FLEET: run \`just host init\` (one ssh host per line, \`local\` for this machine)"
+
+remotes=$(release_remotes)
+[ -n "$remotes" ] || die "$EXIT_CONFIG" "no git remote to release to"
+mode=$(delivery)
+
+for remote in $remotes; do
+    git fetch -q "$remote" || die "$EXIT_FAIL" "cannot fetch $remote"
+    if git rev-parse -q --verify "refs/remotes/$remote/main" >/dev/null; then
+        git merge-base --is-ancestor "$remote/main" HEAD \
+            || die "$EXIT_MAIN_MOVED" "$remote/main moved past HEAD: rebase on it, run just test, then just release"
+        if [ "$mode" = gated ] && [ "$(git rev-parse "$remote/main")" != "$head" ]; then
+            die "$EXIT_MAIN_MOVED" "gated delivery: main moves through pull requests; release once HEAD is $remote/main"
+        fi
+    elif [ "$mode" = gated ]; then
+        die "$EXIT_MAIN_MOVED" "gated delivery: $remote has no main yet; merge through a pull request first"
+    fi
+done
+
+if [ "$mode" = prototype ]; then
+    for remote in $remotes; do
+        say "push main to $remote"
+        git push -q "$remote" "HEAD:refs/heads/main" \
+            || die "$EXIT_MAIN_MOVED" "$remote rejected the push (main moved): rebase, run just test, then just release"
+    done
+fi
+
+tag=$(head_tag)
+if [ -z "$tag" ]; then
+    tag=$(next_tag)
+    git tag -a "$tag" -m "$PROJECT $tag" HEAD
+fi
+for remote in $remotes; do
+    git push -q "$remote" "refs/tags/$tag" || die "$EXIT_FAIL" "cannot push $tag to $remote: push it by hand, then just release again"
+done
+say "released $tag ($head) to: $remotes"
+
+failed=0 rolled_back=0 hosts=0
+while read -r host path _rest; do
+    case "$host" in "" | \#*) continue ;; esac
+    hosts=$((hosts + 1))
+    code=0
+    if [ "$host" = local ]; then
+        say "deploy $tag here"
+        just deploy </dev/null || code=$?
+    elif [ -z "$path" ]; then
+        say "$host: no checkout path in $FLEET (write \`$host /path/to/checkout\`)"
+        code=$EXIT_CONFIG
+    else
+        say "deploy $tag on $host:$path"
+        # shellcheck disable=SC2029 # the path and tag are expanded here on purpose
+        ssh -o BatchMode=yes "$host" "cd '$path' && git pull -q --ff-only --tags && just deploy" </dev/null || code=$?
+    fi
+    case "$code" in
+        0) say "$host: deployed $tag" ;;
+        "$EXIT_ROLLED_BACK") rolled_back=$((rolled_back + 1)); say "$host: $tag was unhealthy and rolled back" ;;
+        *) failed=$((failed + 1)); say "$host: deploy failed (exit $code)" ;;
+    esac
+done <"$FLEET"
+
+[ "$hosts" -gt 0 ] || say "the fleet lists no host: $tag is tagged and pushed, deployed nowhere"
+[ "$failed" -eq 0 ] || die "$EXIT_FAIL" "$failed host(s) failed to deploy $tag: fix forward, then just release again"
+[ "$rolled_back" -eq 0 ] || die "$EXIT_ROLLED_BACK" "$rolled_back host(s) rolled back from $tag: fix forward, then just release again"
+say "done: $tag on $hosts host(s)"

@@ -58,15 +58,17 @@ formal_model:
     objective, slow-changing spec where a mistake is expensive (money, parsers, crypto). See
     docs/deeper-verification.md#should-this-be-proved
 
-# Gated by default: CI, pull requests and review before merge. Prototype is for software that has
-# not proven its value yet: no external CI, the author reviews their own change, and two real runs
-# (the dev build, then the deployed one) prove it (docs/prototype-flow.md in the template).
+# Prototype by default (the dev-flow standard, docs/dev-flow.md): no external CI, the author
+# reviews their own change, `just test` stamps the commit and `just release` ships it, and two real
+# runs (the dev build, then the deployed one) prove it (docs/prototype-flow.md in the template).
+# Gated keeps CI, pull requests and review before merge.
 delivery:
   type: str
-  default: gated
+  default: prototype
   choices: [gated, prototype]
   help: >-
-    How changes ship. gated: GitHub CI, pull requests and review before merge. prototype: no
-    external CI; the local gate on a clean commit, the author's own review against the definition
-    of done, then the dev build and the deployed build each used once for real. See
+    How changes ship. prototype (the default): no external CI; `just test` on a clean commit, the
+    author's own review against the definition of done, `just release`, then the dev build and the
+    deployed build each used once for real. gated: GitHub CI, pull requests and review before
+    merge. See
     docs/template-sync.md#what-is-templated

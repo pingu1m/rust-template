@@ -1,9 +1,10 @@
 # Prototype flow
 
-**Status:** built: a project generated with Copier's `delivery` answer `prototype` gets this page,
-no `.github/workflows/` and no pull-request form, and its `AGENTS.md`, README and pre-push hook
-follow this flow. A gated project (the default) doesn't get this page; in the template it is the
-reference. The release recipe below is documented only; the deploy step is yours to write.
+**Status:** built: a project generated with Copier's `delivery` answer `prototype` (the default)
+gets this page, no `.github/workflows/` and no pull-request form, and its `AGENTS.md`, README and
+pre-push hook follow this flow. A gated project doesn't get this page; in the template it is the
+reference. The commands (`just test`, `just release`, `just deploy`, `just rollback`) are in
+[dev-flow.md](dev-flow.md).
 
 The prototype flow is for software that has not proven its value yet and has to move fast. It
 drops three things the gated flow has: external CI, reviewers other than the author, and the wait
@@ -12,9 +13,9 @@ version. The local gate stays and checks exactly what it checks in a gated proje
 reviews and where the gate runs change.
 
 ```text
-build -> review it yourself against the definition of done -> commit -> cargo xtask ci (clean HEAD)
-      -> use the dev build once for real -> push main, tag, deploy -> use the deployed version once
-      -> record both runs              (a failure at any step: fix forward, or roll back)
+build -> review it yourself against the definition of done -> commit -> just test (clean HEAD)
+      -> use the dev build once for real -> just release (push main, tag, deploy)
+      -> use the deployed version once -> record both runs  (a failure: fix forward, or roll back)
 ```
 
 ## When to use it, and when to leave it
@@ -53,19 +54,21 @@ first pull request through CI.
 Work on a branch or on `main` in your clone. Whoever made the change, a person or an agent,
 reviews it against the task's definition of done before shipping: read the whole diff once, check
 each acceptance criterion against the code and the tests, and look for behavior the diff removed.
-There is no second reviewer, no LLM review pass and no review round. The `review-bar` skill and
-the `review` subagent belong to the gated flow; don't wait for them.
+There is no second reviewer and no review round. `just review [task]` asks one Codex model for an
+advisory second look; read it, fix what is real, and don't wait for anything else. The
+`review-bar` skill and the `review` subagent belong to the gated flow.
 
 ## The gate on a clean, committed tree
 
 ```bash
-git status --porcelain      # must print nothing: what is gated is the commit you ship
-cargo xtask ci
+just test       # refuses a dirty tree; runs cargo xtask ci and a secret scan; stamps HEAD
 ```
 
 The pre-push hook runs `cargo xtask ci` too (install the hooks once per clone with
 `cargo xtask hooks`). Nothing else runs the checks a gated project's CI runs, so run the ones your
 change touches:
+
+`just test-slow` runs the gate and `cargo xtask kani` on the Linux build host. The rest:
 
 | Your change touches | Run |
 |---|---|
@@ -83,38 +86,23 @@ passing test is not this run; this run catches what the tests never asked.
 
 ## Release
 
-A release is a fast-forward push to `main`, a tag and a deploy, with no pull request to wait for.
-Keep these steps as one script in the repository (under `ops/`), so every release runs the same
-ones and stops at the first failure:
+A release is a fast-forward push to `main`, a tag and a deploy, with no pull request to wait for:
 
 ```bash
-#!/usr/bin/env bash
-# Ships the committed HEAD: run it after the dev-build check.
-set -euo pipefail
-test -z "$(git status --porcelain)" || { echo "commit everything first" >&2; exit 1; }
-git fetch origin
-git merge-base --is-ancestor origin/main HEAD \
-  || { echo "main moved: rebase on origin/main, then run this again" >&2; exit 1; }
-cargo xtask ci                                  # the gate, on exactly what ships
-git push origin HEAD:refs/heads/main            # fast-forward only; never --force
-last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || echo v0.0.0)
-next=$(echo "$last" | awk -F. -v OFS=. '{ $3 += 1; print }')
-git tag -a "$next" -m "$next"
-git push origin "$next"
-# The deploy step plugs in here: one command that deploys the tagged commit "$next".
+just release
 ```
 
-A rejected push means someone shipped first: rebase on `origin/main` and run the script again.
-Never delete or move a tag.
-
-The deploy step is the project's own: one command, kept in the repository, that builds the tagged
-commit (the `Dockerfile` image, or a binary), rolls it out, and can roll back to the previous tag.
+It refuses a dirty tree or a HEAD that `just test` did not stamp, pushes `main` (fast-forward
+only: a rejected push means someone shipped first, so rebase, `just test` and release again), tags
+the next `vX.Y.Z`, and runs `just deploy` on every host in the fleet. `just deploy` builds the tag,
+verifies its checksums, backs up the data, swaps the service to it and health-checks it, rolling
+back by itself when it is unhealthy ([dev-flow.md](dev-flow.md)). Never delete or move a tag.
 
 ## Use the deployed version once for real
 
-Repeat the dev-build check against the deployed version. If it fails, fix forward (a new
-commit, the gate, a release) or roll back (deploy the previous tag), whichever restores service
-sooner.
+Repeat the dev-build check against the deployed version (`just status` says which tag runs). If
+it fails, fix forward (a new commit, `just test`, `just release`) or `just rollback`, whichever
+restores service sooner.
 
 ## Record both runs
 

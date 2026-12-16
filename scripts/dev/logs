@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# `just logs [ROLE]`: follows THIS machine's logs of ROLE (default: every role of the host profile)
+# (docs/dev-flow.md). process and launchd write <data>/logs/<role>.log; systemd uses the journal.
+# LOGS_FOLLOW=0 prints the last lines and exits (what `just status` users and scripts want).
+CMD="just logs"
+. "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/runtime.sh"
+
+[ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just logs [ROLE]"
+require_host
+follow=${LOGS_FOLLOW:-1}
+files=""
+units=""
+for role in $(roles_here "${1:-}"); do
+    case "$(runtime_of "$role")" in
+        systemd) units="$units -u $(unit_of "$role")" ;;
+        *) files="$files $(log_of "$role")" ;;
+    esac
+done
+if [ -n "$units" ]; then
+    # shellcheck disable=SC2086 # one -u per unit
+    if [ "$follow" = 1 ]; then exec journalctl --user $units -n 100 -f; else exec journalctl --user $units -n 100 --no-pager; fi
+fi
+for file in $files; do [ -f "$file" ] || die "$EXIT_CONFIG" "no log at $file yet: deploy first"; done
+# shellcheck disable=SC2086 # one path per role
+if [ "$follow" = 1 ]; then exec tail -n 100 -F $files; else exec tail -n 100 $files; fi

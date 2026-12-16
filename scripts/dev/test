@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# `just test`: the full gate on a clean, committed tree; on success it stamps HEAD as tested
+# (docs/dev-flow.md). Only this command writes the stamp, and `just release` ships only the
+# stamped commit.
+#
+#   1. refuse tracked changes and untracked files (exit 11)
+#   2. tool preflight: every missing tool named at once (exit 10)
+#   3. secret scan (gitleaks) of the commits not yet on the release remote's main
+#   4. the project's gate (scripts/dev/project.sh: gate)
+#   5. refuse if HEAD or the tree changed during the run (exit 1)
+#   6. write HEAD's SHA to <git common dir>/<project>-tested
+CMD="just test"
+. "$(dirname "$0")/lib.sh"
+
+[ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
+require_clean
+rm -f "$STAMP"
+head=$(git rev-parse HEAD)
+
+missing=""
+for tool in git gitleaks $GATE_TOOLS; do
+    command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+done
+[ -z "$missing" ] || die "$EXIT_CONFIG" "missing tools:$missing (install them, then run just test again)"
+
+started=$(date +%s)
+remote=$(release_remotes | awk '{ print $1 }')
+if [ -n "$remote" ] && git rev-parse -q --verify "refs/remotes/$remote/main" >/dev/null; then
+    range="$remote/main..HEAD"
+else
+    range="HEAD"
+fi
+say "secret scan of $range"
+gitleaks git --log-opts="$range" --redact --no-banner --exit-code 1 >&2 \
+    || die "$EXIT_FAIL" "gitleaks found a secret in $range: remove it from history before shipping"
+
+say "gate on $head"
+gate || die "$EXIT_FAIL" "the gate failed on $head"
+
+[ "$(git rev-parse HEAD)" = "$head" ] || die "$EXIT_FAIL" "HEAD moved during the run: run just test again"
+dirty=$(dirty_files)
+[ -z "$dirty" ] || die "$EXIT_FAIL" "the tree changed during the run (a check wrote files?):
+$dirty"
+
+printf '%s\n' "$head" >"$STAMP"
+say "tested $head in $(($(date +%s) - started)) s; stamped $STAMP"

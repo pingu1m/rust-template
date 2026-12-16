@@ -27,7 +27,7 @@ git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgre
   cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
 ```
 
-Run the full gate once per feature or milestone, not after every edit.
+Run the full gate once per feature or milestone. The `just` commands: [docs/dev-flow.md](docs/dev-flow.md).
 Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
 [security](docs/security.md), [agent cost](docs/agent-cost.md).
 

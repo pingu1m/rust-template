@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# `just status [--json]`: what runs on THIS machine (docs/dev-flow.md): the checkout's commit and
+# tag, then per role of the host profile: runtime, release and commit, running or not, health,
+# previous release, last backup and last receipt. Exit 10 without a host profile.
+CMD="just status"
+. "$(dirname "$0")/lib.sh"
+. "$(dirname "$0")/runtime.sh"
+
+json=false
+case "${1:-}" in
+    "") ;;
+    --json) json=true ;;
+    *) die "$EXIT_USAGE" "usage: just status [--json]" ;;
+esac
+require_host
+checkout=$(git rev-parse HEAD)
+checkout_tag=$(head_tag)
+tested=$(cat "$STAMP" 2>/dev/null || true)
+
+rows=""
+$json || printf '%s on %s\ncheckout  %s %s%s\n' "$PROJECT" "$(hostname)" "$checkout" "${checkout_tag:-(no tag)}" \
+    "$([ "$tested" = "$checkout" ] && echo ' (tested)' || true)"
+for role in $(roles_here); do
+    current=$(release_of "$(current_link "$role")")
+    previous=$(release_of "$(previous_link "$role")")
+    tag=""
+    commit=""
+    if [ -n "$current" ]; then
+        tag=$(basename "$(dirname "$current")")
+        commit=$(cat "$current/COMMIT" 2>/dev/null || true)
+    fi
+    up=false
+    running "$role" && up=true
+    health=unhealthy
+    url=$(host_get "$role" health_url)
+    if $up && [ -n "$url" ] && curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then health=healthy; fi
+    backup=$(latest_file "$BACKUPS"/"$role"-*)
+    receipt=$(latest_file "$RECEIPTS"/*-"$role"-*.json)
+    if $json; then
+        rows="$rows${rows:+,}{\"role\":$(json_string "$role"),\"runtime\":$(json_string "$(runtime_of "$role")"),\"tag\":$(json_string "$tag"),\"commit\":$(json_string "$commit"),\"running\":$up,\"health\":$(json_string "$health"),\"health_url\":$(json_string "$url"),\"previous\":$(json_string "$([ -n "$previous" ] && basename "$(dirname "$previous")")"),\"last_backup\":$(json_string "$backup"),\"last_receipt\":$(cat "$receipt" 2>/dev/null || echo null)}"
+    else
+        printf '\n[%s] runtime %s\n  release   %s %s\n  running   %s, %s (%s)\n  previous  %s\n  backup    %s\n  receipt   %s\n' \
+            "$role" "$(runtime_of "$role")" "${tag:-none}" "$commit" "$up" "$health" "$url" \
+            "$([ -n "$previous" ] && basename "$(dirname "$previous")" || echo none)" "${backup:-none}" \
+            "$([ -n "$receipt" ] && cat "$receipt" || echo none)"
+    fi
+done
+if $json; then
+    printf '{"project":%s,"host":%s,"checkout":%s,"checkout_tag":%s,"tested":%s,"roles":[%s]}\n' \
+        "$(json_string "$PROJECT")" "$(json_string "$(hostname)")" "$(json_string "$checkout")" \
+        "$(json_string "$checkout_tag")" "$([ "$tested" = "$checkout" ] && echo true || echo false)" "$rows"
+fi
