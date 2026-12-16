@@ -95,6 +95,7 @@ for role in $roles; do
         continue
     fi
     backup "$role"
+    earlier=$(release_of "$(previous_link "$role")")
     if [ -n "$current" ] && [ "$current" != "$folder" ]; then
         point "$(previous_link "$role")" "$current"
     fi
@@ -115,6 +116,7 @@ for role in $roles; do
         die "$EXIT_FAIL" "$role: no previous release to roll back to; stopped it"
     fi
     point "$(current_link "$role")" "$current"
+    if [ -n "$earlier" ]; then point "$(previous_link "$role")" "$earlier"; else rm -f "$(previous_link "$role")"; fi
     restart_role "$role"
     previous_commit=$(cat "$current/COMMIT" 2>/dev/null || true)
     if healthy "$role" "$previous_commit"; then
