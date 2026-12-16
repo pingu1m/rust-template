@@ -20,7 +20,7 @@ for role in $(roles_here "${1:-}"); do
     say "$role: roll back from $(basename "$(dirname "${current:-none/none}")") to $tag"
     point "$(current_link "$role")" "$previous"
     [ -z "$current" ] || point "$(previous_link "$role")" "$current"
-    restart_role "$role"
+    restart_role "$role" || say "$role: the restart failed"
     if healthy "$role" "$commit"; then
         receipt=$(write_receipt "$role" "$tag" "$commit" "rolled-back" "$current")
         say "$role: $tag is healthy; receipt $receipt"
@@ -30,7 +30,7 @@ for role in $(roles_here "${1:-}"); do
     [ -n "$current" ] || die "$EXIT_FAIL" "$role: nothing to put back"
     point "$(current_link "$role")" "$current"
     point "$(previous_link "$role")" "$previous"
-    restart_role "$role"
+    restart_role "$role" || say "$role: the restart failed"
     write_receipt "$role" "$tag" "$commit" "rollback-unhealthy" "$current" >/dev/null
     die "$EXIT_ROLLED_BACK" "$role: the previous release $tag is unhealthy; kept $(basename "$(dirname "$current")")"
 done

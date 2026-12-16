@@ -101,7 +101,7 @@ for role in $roles; do
     fi
     point "$(current_link "$role")" "$folder"
     say "$role: restart on $tag ($(runtime_of "$role"))"
-    restart_role "$role"
+    restart_role "$role" || say "$role: the restart failed"
     if healthy "$role" "$commit"; then
         receipt=$(write_receipt "$role" "$tag" "$commit" "deployed" "$current")
         say "$role: $tag is healthy; receipt $receipt"
@@ -117,7 +117,7 @@ for role in $roles; do
     fi
     point "$(current_link "$role")" "$current"
     if [ -n "$earlier" ]; then point "$(previous_link "$role")" "$earlier"; else rm -f "$(previous_link "$role")"; fi
-    restart_role "$role"
+    restart_role "$role" || say "$role: the restart failed"
     previous_commit=$(cat "$current/COMMIT" 2>/dev/null || true)
     if healthy "$role" "$previous_commit"; then
         write_receipt "$role" "$tag" "$commit" "unhealthy-rolled-back" "$current" >/dev/null
