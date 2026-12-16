@@ -1,0 +1,145 @@
+[workspace]
+resolver = "3"
+# Every crate lives flat in crates/, folder name = crate name. xtask holds the project's own tooling.
+members = ["crates/*", "xtask"]
+# Fuzz targets need nightly and libFuzzer, so they live in their own workspace.
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+{% if kind == 'library' %}
+# The MSRV policy: stable minus two (docs/library.md#msrv); CI's `msrv` job builds with it.
+rust-version = "1.98"
+license = "MIT OR Apache-2.0"
+# Each crate you release sets `publish = true` in its own manifest (docs/library.md#releasing).
+{% else %}
+rust-version = "1.99"
+license = "MIT"
+{% endif %}
+publish = false
+
+[workspace.dependencies]
+# Every external version lives here, once. Members write `name.workspace = true`.
+# A new dependency is a human decision: propose it, don't add it (see AGENTS.md).
+#
+# Property-based tests; a dev-dependency only. No default features: no file persistence of failures.
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+{% if kind == 'library' %}
+# A library's dependents resolve these too: caret ranges, never `=` pins, so two libraries can
+# share one version (docs/library.md#dependencies). The lockfile still pins what CI builds.
+# JSON for the corpus and stored payloads; stays out of `domain` (`xtask/layers.toml`).
+serde_json = "1"
+{% else %}
+# The service shell: every crate below stays out of `domain` (`xtask/layers.toml`).
+# JSON for stored payloads, the corpus and HTTP bodies.
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+# The Postgres event store: no TLS feature, so no second crypto stack; `migrate` embeds migrations/.
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate", "json"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+# The HTTP shell and its generated OpenAPI contract.
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio", "matched-path"] }
+utoipa = { version = "=6.0.0", features = ["axum_extras"] }
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+http-body-util = "=0.1.5"
+# Telemetry, a matched set: JSON logs always on the `tracing` API, OTLP only when configured.
+tracing = "=0.1.44"
+tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json", "std", "registry"] }
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace", "metrics"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace", "metrics"] }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client"] }
+tracing-opentelemetry = { version = "=0.34.0", default-features = false }
+{% endif %}
+
+# The workspace's own crates, so a path changes in one place.
+domain = { path = "crates/domain" }
+app = { path = "crates/app" }
+store-laws = { path = "crates/store-laws" }
+{% if kind != 'library' %}
+cli = { path = "crates/cli" }
+store-pg = { path = "crates/store-pg" }
+{% endif %}
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_lifetimes = "warn"
+# Kani proof harnesses live behind `#[cfg(kani)]`; a harness too slow for the `kani` job is parked
+# with `#[cfg_attr(kani_slow, kani::proof)]` (docs/deeper-verification.md#slow-kani-harnesses).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(kani_slow)"] }
+{% if kind == 'library' %}
+# Library additions (docs/library.md#lints): a public type no one outside can name, and paths
+# spelled longer than they need to be.
+unnameable_types = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.rustdoc]
+# The docs are the library's manual: no broken links, no crate without a front page.
+broken_intra_doc_links = "warn"
+missing_crate_level_docs = "warn"
+unescaped_backticks = "warn"
+{% endif %}
+
+[workspace.lints.clippy]
+# All major groups (Microsoft M-STATIC-VERIFICATION). CI runs clippy with -D warnings.
+cargo = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+correctness = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+# Microsoft's restriction picks.
+allow_attributes_without_reason = "warn"
+# `#[expect]` instead of `#[allow]`: an expectation that stops firing becomes a warning, so lint
+# exceptions can't go stale (M-LINT-OVERRIDE-EXPECT).
+allow_attributes = "warn"
+clone_on_ref_ptr = "warn"
+if_then_some_else_none = "warn"
+map_err_ignore = "warn"
+redundant_type_annotations = "warn"
+undocumented_unsafe_blocks = "warn"
+unused_result_ok = "warn"
+too_long_first_doc_paragraph = "warn"
+# Agent guardrails: leftovers, panics and catch-all arms agents tend to write.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+wildcard_enum_match_arm = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+excessive_nesting = "warn"
+too_many_lines = "warn"
+# Placeholders where the real code belongs, and casts that silently truncate or change sign: the
+# Rust counterparts of the type escapes agents add in other languages.
+unimplemented = "warn"
+unreachable = "warn"
+as_conversions = "warn"
+# Duplicated statements at the start or end of every branch (nursery; clean and cheap here).
+branches_sharing_code = "warn"
+# Duplicate versions deep in the tree are outside our control; cargo-deny reports them instead.
+multiple_crate_versions = "allow"
+
+[profile.dev]
+# Line tables keep panic backtraces readable while cutting target/ size and link time.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+# Overflow is a bug in release too.
+overflow-checks = true
+lto = "thin"

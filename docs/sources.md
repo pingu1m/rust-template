@@ -55,6 +55,22 @@ industry figures are self-reported or observational, so treat them as directiona
 - **Scott Wlaschin, Domain Modeling Made Functional;** Alexis King, "Parse, don't validate";
   the decider pattern (Jérémie Chassaing).
 
+## Rust libraries (see library.md)
+
+- **Rust API Guidelines checklist:** https://rust-lang.github.io/api-guidelines/checklist.html ·
+  **Cargo SemVer reference:** https://doc.rust-lang.org/cargo/reference/semver.html
+- **cargo-semver-checks** (about 245 lints; not yet in `cargo publish`):
+  https://github.com/obi1kenobi/cargo-semver-checks · 2026 goal
+  https://goals.rust-lang.org/2026/cargo-semver-checks.html · **public-api** snapshots:
+  https://docs.rs/crate/public-api/latest
+- **MSRV:** https://doc.rust-lang.org/cargo/reference/rust-version.html · Cargo CI guide
+  https://doc.rust-lang.org/cargo/guide/continuous-integration.html · cargo-hack
+  https://docs.rs/crate/cargo-hack/latest
+- **crates.io trusted publishing:** https://forge.rust-lang.org/infra/docs/trusted-publishing.html ·
+  **release-plz:** https://release-plz.pages.dev/docs/why
+- **Agent files in Rust projects and whether they help:** https://arxiv.org/abs/2601.20404 ·
+  Rust-SWE-bench (ICSE 2026) https://arxiv.org/html/2602.22764v1
+
 ## Event sourcing (see functional-patterns.md)
 
 - **The decider** (Chassaing, 2021): decide, evolve, initial state, terminal; optimistic append

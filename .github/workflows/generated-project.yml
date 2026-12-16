@@ -1,7 +1,8 @@
 name: generated-project
 
 # A project freshly made from this commit with Copier must pass its own gate, once per pair of
-# `formal_model` and `delivery` answers: the template's gate can't see what Copier leaves out
+# `formal_model` and `delivery` answers for a service and twice for a library (`kind`): the
+# template's gate can't see what Copier leaves out
 # (copier.yml, the .jinja twins, the formal-model paths, a prototype's workflows) or renders. Not a required check; it runs when the files
 # Copier reads or the gate checks change, and on every push to main. Copier leaves this workflow
 # out of projects.
@@ -42,6 +43,16 @@ jobs:
       matrix:
         formal_model: [false, true]
         delivery: [gated, prototype]
+        kind: [service]
+        # A library differs from a service in what it leaves out, not in the other answers, so
+        # two pairs cover it: gated without the formal model, prototype with it.
+        include:
+          - formal_model: false
+            delivery: gated
+            kind: library
+          - formal_model: true
+            delivery: prototype
+            kind: library
     steps:
       # Full history: Copier clones the checkout and renders the commit at HEAD.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,10 +64,12 @@ jobs:
         env:
           FORMAL_MODEL: ${{ matrix.formal_model }}
           DELIVERY: ${{ matrix.delivery }}
+          KIND: ${{ matrix.kind }}
         run: |
           pipx run --spec copier==9.19.1 copier copy --defaults --vcs-ref HEAD \
             --data project_name=generated-project --data owner=example-owner \
-            --data "formal_model=$FORMAL_MODEL" --data "delivery=$DELIVERY" template project
+            --data "formal_model=$FORMAL_MODEL" --data "delivery=$DELIVERY" \
+            --data "kind=$KIND" template project
           cd project
           git init --quiet
           git add .
@@ -68,8 +81,31 @@ jobs:
         env:
           FORMAL_MODEL: ${{ matrix.formal_model }}
           DELIVERY: ${{ matrix.delivery }}
+          KIND: ${{ matrix.kind }}
         run: |
           # One check per line: bash -e ignores a failure inside an && list and after a `!`.
+          # A library has no store, HTTP shell, image or service jobs, and has its licence and
+          # MSRV; a service has no Apache licence file.
+          if [ "$KIND" = "library" ]; then
+            test ! -e crates/http-api
+            test ! -e crates/store-pg
+            test ! -e migrations
+            test ! -e Dockerfile
+            test ! -e Cargo.lock
+            test -f LICENSE-APACHE
+            grep -q '^license = "MIT OR Apache-2.0"$' Cargo.toml
+            if grep -n -E '^  (store-integration|package):' .github/workflows/*.yml 2>/dev/null; then
+              echo "a library project has the service's CI jobs" >&2
+              exit 1
+            fi
+            if [ "$DELIVERY" = "gated" ]; then
+              grep -q '^  msrv:' .github/workflows/ci.yml
+            fi
+          else
+            test -d crates/http-api
+            test -f Cargo.lock
+            test ! -e LICENSE-APACHE
+          fi
           if [ "$DELIVERY" = "prototype" ]; then
             test ! -e .github/workflows
             test ! -e .github/pull_request_template.md
@@ -104,10 +140,19 @@ jobs:
       - name: Install the pinned toolchain from rust-toolchain.toml
         working-directory: project
         run: rustup toolchain install
+      # A library starts without Cargo.lock (the template's pins the service crates); its first
+      # step is to make one and commit it, as its README says.
+      - name: A library makes and commits its lockfile
+        if: matrix.kind == 'library'
+        working-directory: project
+        run: |
+          cargo generate-lockfile
+          git add Cargo.lock
+          git -c user.name=ci -c user.email=ci@example.com commit --quiet -m "Lockfile"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: project
-          key: formal-model-${{ matrix.formal_model }}-${{ matrix.delivery }}
+          key: formal-model-${{ matrix.formal_model }}-${{ matrix.delivery }}-${{ matrix.kind }}
       - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
           tool: cargo-nextest,cargo-deny,cargo-machete,cargo-shear@1.14.1,typos-cli

@@ -27,6 +27,7 @@ Every page says what is **in the template today** and what you **build or config
 | [team.md](team.md) | Roles, ownership, review capacity, on-call and keeping your skills |
 | [dev-flow.md](dev-flow.md) | The `just` commands every project shares: lint-fast, test (the stamp), test-slow, review, release, deploy with health check and automatic rollback, status, logs, rollback, host init; exit codes and the host profile |
 | `docs/prototype-flow.md` (projects made with `delivery` prototype; here, the reference) | The prototype flow: no external CI, the author reviews their own change, the dev build and the deployed build each used once for real; when to leave it |
+| [library.md](library.md) · [adr/0003](adr/0003-library-kind.md) | When the project is a published crate: the public API as a contract, semver, MSRV, Cargo features, docs, library CI and releasing (`kind: library` in Copier; the API snapshot and release flow are next) |
 | [release.md](release.md) | Release and deploy: the SBOM, the container image, the verified watermark (built); flags, canary and rollback (not built) |
 | [persistence.md](persistence.md) | The PostgreSQL event store, event versioning, projections and migrations (built); backups (not built) |
 | [operations.md](operations.md) | Telemetry, error codes, paging, runbooks, ops agents and the error-budget freeze |

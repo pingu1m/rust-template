@@ -10,6 +10,15 @@ Made from [`pingu1m/rust-template`](https://github.com/pingu1m/rust-template) wi
 Until the example domain is replaced, the code is the template's example: bank accounts with
 deposits and withdrawals. Agents start at
 [AGENTS.md](AGENTS.md); people start at [docs/onboarding.md](docs/onboarding.md).
+{% if kind == 'library' %}
+
+This project is a library ([docs/library.md](docs/library.md)): the pure core in
+`crates/domain`, the in-memory store, the store laws and a CLI that replays the event corpus; no
+Postgres store, HTTP API or image. It is licensed `MIT OR Apache-2.0` and promises an MSRV of
+stable minus two (`rust-version` in Cargo.toml). It starts without `Cargo.lock`, because the
+template's lockfile pins the service crates: run `cargo generate-lockfile` once and commit it
+before the first gate.
+{% endif %}
 
 ## Setting it up
 

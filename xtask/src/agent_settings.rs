@@ -98,7 +98,8 @@ mod tests {
         assert!(paths.contains(&".agents/".to_owned()), "{paths:?}");
         for path in paths {
             assert!(
-                owned(&codeowners, &path) || left_in_the_template.contains(&path.as_str()),
+                owned(&codeowners, &path)
+                    || left_in_the_template.contains(&path.trim_end_matches('/')),
                 "CODEOWNERS lacks {path}"
             );
         }
