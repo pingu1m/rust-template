@@ -1,13 +1,14 @@
 # ADR 0003: A `kind` question makes a library project; the public API becomes a contract
 
-- **Status:** proposed
+- **Status:** accepted (steps a and b built, with part of d; see "Built so far")
 - **Date:** 2026-12-16
-- **Deciders:** <!-- the owner, when accepted -->
-- **Enforced by:** (once built) the `kind` question in `copier.yml` and its conditional
-  `_exclude` entries; `cargo xtask tidy` (`xtask/src/template_copies.rs`) for the twins and the
-  excluded paths; a new `cargo xtask api` gate for the public API snapshot; the library CI jobs
-  in [library.md](../library.md#ci-for-a-library); the `generated-project` workflow for every
-  answer pair
+- **Deciders:** the owner (pingu1m)
+- **Enforced by:** the `kind` question in `copier.yml` and its conditional `_exclude` entries;
+  `cargo xtask tidy` (`xtask/src/template_copies.rs`) for the twins, including `Cargo.toml`'s, and
+  the excluded paths; the `msrv` CI job of a library; the `generated-project` workflow, which
+  renders two library pairs with real Copier and runs their gate. Still to come: a
+  `cargo xtask api` gate for the public API snapshot and the other library CI jobs in
+  [library.md](../library.md#ci-for-a-library)
 
 ## Context
 
@@ -58,11 +59,44 @@ small published crate from it before the voice engine uses it.
 
 ## Owner decisions (2026-12-16)
 
-- **MSRV policy:** N-2 of current stable (1.98 today), checked with `cargo hack --rust-version`.
+- **MSRV policy:** N-2 of current stable (1.98 today), checked by the `msrv` job.
 - **Licence:** `MIT OR Apache-2.0`, the ecosystem default.
-- **Example domain:** a smaller state machine with round-trip and law properties, not the ledger.
+- **Example domain:** the owner was fine with either, so the library keeps the ledger decider as
+  its example core. A new example would need its own spec, corpus, Kani harnesses, fuzz target
+  and Lean model before a library project could pass its gate; the ledger already has all of
+  them, and `cargo xtask rename` and replacing the example work the same in both kinds.
 - **Benchmarks:** gungraun only when the crate declares a performance budget.
 - **General leaning:** when two current options are both sound, prefer the newer one.
+
+## Built so far
+
+Steps (a) and (b), plus the cheap part of (d):
+
+- `kind: service|library` in `copier.yml`. A library leaves out `crates/http-api`,
+  `crates/store-pg`, `migrations/`, `.sqlx/`, `contracts/api/`, the Dockerfile and
+  `.dockerignore`, and `Cargo.lock`; a service leaves out `LICENSE-APACHE`. Unlike point 2 above,
+  a library keeps `crates/app`, `crates/store-laws` and `crates/cli`: the replay-check gate runs
+  the CLI, every spec's `replay-matches` row needs it, the fuzz target is the CLI's parser, and
+  the store laws are what another crate's store must pass. `ops/` and the dev-flow scripts stay
+  too; `just deploy` has nothing to deploy in a library.
+- `Cargo.lock` is left out because the template's lockfile pins the service crates and Cargo's
+  `--locked` refuses to prune it. A library runs `cargo generate-lockfile` once and commits the
+  result; its README and `generated-project` do exactly that.
+- A `Cargo.toml` twin: caret ranges, `rust-version = "1.98"`, `MIT OR Apache-2.0`, and the lints
+  `unnameable_types`, `unused_qualifications` and three rustdoc lints. The clippy library lints
+  (`exhaustive_enums` and the rest) wait for step (c), because they change the shared example.
+- `ci.yml` and `verify-main.yml` twins: a library has no `store-integration` or `package` job
+  and no Postgres in its mutants jobs, and has an `msrv` job, which the evidence bundle records.
+- `AGENTS.md`: two library rows replace the store and HTTP rows; the file is at its 200-line cap,
+  so the "Library rules" block stays in [library.md](../library.md#agent-rules-for-a-library).
+- `xtask/src/template_copies.rs` renders `kind` tags, lists `LIBRARY_PATHS` and `SERVICE_PATHS`
+  (tested against `copier.yml`), and checks the CODEOWNERS twin once per kind.
+- `generated-project` adds two library pairs, (false, gated) and (true, prototype), and checks
+  what each kind must and must not have.
+
+Still to build: step (c), the rest of (d) (semver-checks after the first release, features,
+no-std, docs-rs, minimal-versions, latest-deps, release-plz with trusted publishing) and the
+ride (e).
 
 ## Alternatives considered
 

@@ -3,9 +3,10 @@
 //!
 //! GitHub reads this repository's real files, while projects made with Copier get the rendered
 //! `.jinja` copies (Copier skips a file that has a `.jinja` twin). A copy differs from its file only
-//! in the templated owner lines and in the lines that depend on the `formal_model` and `delivery`
-//! answers, so rendering it with this repository's own answers ([`TEMPLATE_ANSWERS`],
-//! `formal_model` true, `delivery` gated) must give the file back byte for byte; otherwise one of
+//! in the templated owner lines and in the lines that depend on the `formal_model`, `delivery` and
+//! `kind` answers, so rendering it with this repository's own answers ([`TEMPLATE_ANSWERS`],
+//! `formal_model` true, `delivery` gated, `kind` service) must give the file back byte for byte;
+//! otherwise one of
 //! the two was edited alone. A `.jinja` file that is neither a listed copy nor one of Copier's own
 //! files fails, so no copy goes unchecked. `.github/CODEOWNERS` ends with a block for
 //! template-only paths that its copy leaves out; the copy must name no path a project doesn't get.
@@ -25,6 +26,7 @@ use crate::tidy::collect_files;
 const COPIES: &[(&str, &str)] = &[
     (".github/CODEOWNERS.jinja", ".github/CODEOWNERS"),
     ("LICENSE.jinja", "LICENSE"),
+    ("Cargo.toml.jinja", "Cargo.toml"),
     ("justfile.jinja", "justfile"),
     ("ops/slo.yaml.jinja", "ops/slo.yaml"),
     ("AGENTS.md.jinja", "AGENTS.md"),
@@ -84,6 +86,38 @@ pub(crate) const GATED_PATHS: &[&str] = &["docs/prototype-flow.md"];
 
 /// The line in a project's Copier answers that says it ships as a prototype.
 const PROTOTYPE: &str = "delivery: prototype";
+
+/// The paths a project generated with `kind` library doesn't get: the Postgres store, the HTTP
+/// shell and its contract, the image, and the template's lockfile, which pins the service crates;
+/// a library makes its own with `cargo generate-lockfile` (`docs/library.md`). `copier.yml`
+/// excludes exactly these (tested).
+pub(crate) const LIBRARY_PATHS: &[&str] = &[
+    "crates/http-api",
+    "crates/store-pg",
+    "migrations",
+    ".sqlx",
+    "contracts/api",
+    "Dockerfile",
+    ".dockerignore",
+    "Cargo.lock",
+];
+
+/// The paths a project generated with `kind` service (or before the question existed) doesn't
+/// get: the Apache licence text of a library's `MIT OR Apache-2.0`. `copier.yml` excludes exactly
+/// these (tested).
+pub(crate) const SERVICE_PATHS: &[&str] = &["LICENSE-APACHE"];
+
+/// The line in a project's Copier answers that says it is a library.
+const LIBRARY: &str = "kind: library";
+
+/// The `kind` answer a copy is rendered with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// The example ledger as a running service; this repository's own answer.
+    Service,
+    /// A crate others depend on: no store, HTTP shell or image.
+    Library,
+}
 
 /// The file a project made with Copier records its answers in.
 const ANSWERS_FILE: &str = ".copier-answers.yml";
@@ -155,7 +189,18 @@ pub(crate) fn paths_left_in_the_template(root: &Path) -> Vec<&'static str> {
     } else {
         GATED_PATHS
     });
+    paths.extend_from_slice(if is_library(root) {
+        LIBRARY_PATHS
+    } else {
+        SERVICE_PATHS
+    });
     paths
+}
+
+/// Whether this is a project Copier made with `kind` library: no store, HTTP shell or image.
+pub(crate) fn is_library(root: &Path) -> bool {
+    fs::read_to_string(root.join(ANSWERS_FILE))
+        .is_ok_and(|answers| answers.lines().any(|line| line.trim() == LIBRARY))
 }
 
 /// Whether this is a project Copier made with `delivery` prototype: no external CI, so nothing
@@ -202,22 +247,50 @@ fn unlisted_copies(root: &Path) -> Vec<String> {
     problems
 }
 
-/// Paths the CODEOWNERS copy names that a project never gets: excluded or `.jinja` paths.
+/// Paths the CODEOWNERS copy names that a project never gets: excluded or `.jinja` paths. The
+/// copy is rendered as a service and as a library, and each rendering may name the paths only its
+/// own `kind` keeps; every other exclusion counts for both.
 fn codeowners_problems(root: &Path) -> Vec<String> {
     let copy = fs::read_to_string(root.join(format!("{CODEOWNERS}.jinja"))).unwrap_or_default();
     let settings = fs::read_to_string(root.join(SETTINGS)).unwrap_or_default();
-    let excluded = excluded_paths(&settings);
-    copy.lines()
-        .filter(|line| !line.starts_with('#'))
-        .filter_map(|line| line.split_whitespace().next())
-        .filter(|pattern| {
+    let mut problems = Vec::new();
+    for kind in [Kind::Service, Kind::Library] {
+        let excluded = excluded_paths_for(&settings, kind);
+        for pattern in render_as(&copy, kind)
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_whitespace().next())
+        {
             let path = pattern.trim_matches('/');
-            Path::new(path).extension().is_some_and(|ext| ext == "jinja")
-                || excluded.iter().any(|gone| gone == path)
-        })
-        .map(|pattern| {
-            format!("{CODEOWNERS}.jinja: names `{pattern}`, which projects don't get; move it to the `{TEMPLATE_ONLY}` block of {CODEOWNERS}")
-        })
+            let gone = Path::new(path)
+                .extension()
+                .is_some_and(|ext| ext == "jinja")
+                || excluded.iter().any(|gone| gone == path);
+            let problem = format!(
+                "{CODEOWNERS}.jinja: names `{pattern}`, which projects don't get; move it to the `{TEMPLATE_ONLY}` block of {CODEOWNERS}"
+            );
+            if gone && !problems.contains(&problem) {
+                problems.push(problem);
+            }
+        }
+    }
+    problems
+}
+
+/// The `_exclude` paths a project of one `kind` loses: every path but those whose condition names
+/// the other kind.
+fn excluded_paths_for(settings: &str, kind: Kind) -> Vec<String> {
+    let other_kind = match kind {
+        Kind::Library => "{% if kind != 'library' %}",
+        Kind::Service => "{% if kind == 'library' %}",
+    };
+    settings
+        .lines()
+        .skip_while(|line| line.trim() != "_exclude:")
+        .skip(1)
+        .take_while(|line| line.trim_start().starts_with("- "))
+        .filter(|line| !line.contains(other_kind))
+        .filter_map(|line| excluded_paths(&format!("_exclude:\n{line}")).pop())
         .collect()
 }
 
@@ -268,11 +341,17 @@ fn relative_links(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Renders a copy the way Copier does with this repository's answers (`formal_model` true,
-/// `delivery` gated): whole-line `{% if formal_model %}`, `{% if not formal_model %}`,
-/// `{% if delivery == 'prototype' %}`, `{% if delivery != 'prototype' %}`, `{% else %}` and
-/// `{% endif %}` tags keep or drop the lines between them, a line-opening `{% raw %}` and a
+/// `delivery` gated, `kind` service): whole-line `{% if formal_model %}`,
+/// `{% if not formal_model %}`, `{% if delivery == 'prototype' %}`,
+/// `{% if delivery != 'prototype' %}`, `{% if kind == 'library' %}`, `{% if kind != 'library' %}`,
+/// `{% else %}` and `{% endif %}` tags keep or drop the lines between them, a line-opening `{% raw %}` and a
 /// `{% endraw %}` line leave nothing behind, and every `{{ name }}` becomes its answer.
 fn render(template: &str) -> String {
+    render_as(template, Kind::Service)
+}
+
+/// Renders a copy like [`render`], with `kind` as the `kind` answer.
+fn render_as(template: &str, kind: Kind) -> String {
     let mut kept = Vec::new();
     let mut conditions: Vec<bool> = Vec::new();
     for line in template.split_inclusive('\n') {
@@ -281,6 +360,8 @@ fn render(template: &str) -> String {
             "{% if not formal_model %}" | "{% if delivery == 'prototype' %}" => {
                 conditions.push(false);
             }
+            "{% if kind == 'library' %}" => conditions.push(kind == Kind::Library),
+            "{% if kind != 'library' %}" => conditions.push(kind == Kind::Service),
             "{% else %}" => {
                 if let Some(last) = conditions.last_mut() {
                     *last = !*last;
@@ -309,8 +390,9 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{
-        COPIES, FORMAL_MODEL_PATHS, GATED_PATHS, PROTOTYPE_PATHS, TEMPLATE_ONLY_PATHS, check,
-        excluded_paths, is_prototype, paths_left_in_the_template, relative_links, render,
+        COPIES, FORMAL_MODEL_PATHS, GATED_PATHS, LIBRARY_PATHS, PROTOTYPE_PATHS, SERVICE_PATHS,
+        TEMPLATE_ONLY_PATHS, check, excluded_paths, is_library, is_prototype,
+        paths_left_in_the_template, relative_links, render,
     };
 
     /// The condition of `copier.yml`'s exclusions for a project without the formal model.
@@ -319,6 +401,10 @@ mod tests {
     const PROTOTYPE: &str = "{% if delivery == 'prototype' %}";
     /// The condition of `copier.yml`'s exclusions for a gated project.
     const GATED: &str = "{% if delivery != 'prototype' %}";
+    /// The condition of `copier.yml`'s exclusions for a library project.
+    const LIBRARY: &str = "{% if kind == 'library' %}";
+    /// The condition of `copier.yml`'s exclusions for a service project.
+    const SERVICE: &str = "{% if kind != 'library' %}";
 
     /// The paths `copier.yml` excludes only when `condition` holds.
     fn exclusions_when(settings: &str, condition: &str) -> Vec<String> {
@@ -380,6 +466,13 @@ mod tests {
                     {% if delivery != 'prototype' %}\nreviewers\n{% if not formal_model %}\nno lean\n\
                     {% endif %}\n{% endif %}\n";
         assert_eq!(render(twin), "ci\nreviewers\n");
+    }
+
+    #[test]
+    fn this_repository_renders_as_a_service() {
+        let twin = "{% if kind == 'library' %}\nlib\n{% else %}\nservice\n{% endif %}\n\
+                    {% if kind != 'library' %}\nstore\n{% endif %}\n";
+        assert_eq!(render(twin), "service\nstore\n");
     }
 
     #[test]
@@ -464,18 +557,42 @@ mod tests {
         .expect("write");
         let prototype = paths_left_in_the_template(&root);
         let prototype_is_prototype = is_prototype(&root);
+        fs::write(
+            root.join(".copier-answers.yml"),
+            "formal_model: true\nkind: library\n",
+        )
+        .expect("write");
+        let library = paths_left_in_the_template(&root);
+        let library_is_library = is_library(&root);
         fs::write(root.join("copier.yml"), "").expect("write");
         let in_the_template = paths_left_in_the_template(&root);
         fs::remove_dir_all(&root).expect("remove scratch repo");
         assert_eq!(without_answers, Vec::<&str>::new());
-        assert_eq!(with_model, [TEMPLATE_ONLY_PATHS, GATED_PATHS].concat());
+        assert_eq!(
+            with_model,
+            [TEMPLATE_ONLY_PATHS, GATED_PATHS, SERVICE_PATHS].concat()
+        );
         assert!(!model_is_prototype);
         assert_eq!(
             without_model,
-            [TEMPLATE_ONLY_PATHS, FORMAL_MODEL_PATHS, GATED_PATHS].concat()
+            [
+                TEMPLATE_ONLY_PATHS,
+                FORMAL_MODEL_PATHS,
+                GATED_PATHS,
+                SERVICE_PATHS
+            ]
+            .concat()
         );
-        assert_eq!(prototype, [TEMPLATE_ONLY_PATHS, PROTOTYPE_PATHS].concat());
+        assert_eq!(
+            prototype,
+            [TEMPLATE_ONLY_PATHS, PROTOTYPE_PATHS, SERVICE_PATHS].concat()
+        );
         assert!(prototype_is_prototype);
+        assert_eq!(
+            library,
+            [TEMPLATE_ONLY_PATHS, GATED_PATHS, LIBRARY_PATHS].concat()
+        );
+        assert!(library_is_library);
         assert_eq!(in_the_template, Vec::<&str>::new());
     }
 
@@ -499,6 +616,8 @@ mod tests {
         assert_eq!(exclusions_when(&settings, NO_MODEL), FORMAL_MODEL_PATHS);
         assert_eq!(exclusions_when(&settings, PROTOTYPE), PROTOTYPE_PATHS);
         assert_eq!(exclusions_when(&settings, GATED), GATED_PATHS);
+        assert_eq!(exclusions_when(&settings, LIBRARY), LIBRARY_PATHS);
+        assert_eq!(exclusions_when(&settings, SERVICE), SERVICE_PATHS);
         let always = excluded_paths(&settings);
         for path in TEMPLATE_ONLY_PATHS {
             assert!(always.contains(&(*path).to_owned()), "{path}");
@@ -508,6 +627,8 @@ mod tests {
             TEMPLATE_ONLY_PATHS,
             PROTOTYPE_PATHS,
             GATED_PATHS,
+            LIBRARY_PATHS,
+            SERVICE_PATHS,
         ]
         .concat()
         {

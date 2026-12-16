@@ -82,7 +82,7 @@ redundant_type_annotations = "warn"
 undocumented_unsafe_blocks = "warn"
 unused_result_ok = "warn"
 too_long_first_doc_paragraph = "warn"
-# Agent guardrails: leftovers, panics and catch-alls agents tend to write.
+# Agent guardrails: leftovers, panics and catch-all arms agents tend to write.
 unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"

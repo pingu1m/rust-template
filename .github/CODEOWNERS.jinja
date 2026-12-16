@@ -30,9 +30,15 @@
 /crates/domain/src/proofs.rs   @{{ owner }}
 /fuzz/                  @{{ owner }}
 # Stored history and the API contract: an edit here rewrites the past or breaks clients.
+{% if kind != 'library' %}
 /migrations/                       @{{ owner }}
+{% endif %}
 /contracts/events/                 @{{ owner }}
+{% if kind != 'library' %}
 /contracts/api/                    @{{ owner }}
+{% endif %}
 /crates/domain/src/upcasting.rs    @{{ owner }}
+{% if kind != 'library' %}
 # Packaging (pinned base images).
 /Dockerfile                        @{{ owner }}
+{% endif %}

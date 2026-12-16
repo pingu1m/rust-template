@@ -17,10 +17,12 @@ _envops:
 # Every twin (a plain file with a .jinja file beside it) is rendered by Copier, which skips the
 # plain file; excluding the plain path would also drop the rendered one. `cargo xtask tidy` checks
 # each twin renders back to its plain file with this repository's answers (formal_model true,
-# delivery gated).
+# delivery gated, kind service).
 # `README.md.jinja` is the new project's own README, not a copy of this one.
 # The formal-model paths must match `FORMAL_MODEL_PATHS` in xtask/src/template_copies.rs, and the
-# delivery paths `PROTOTYPE_PATHS` and `GATED_PATHS` there (tested).
+# delivery paths `PROTOTYPE_PATHS` and `GATED_PATHS` there, and the kind paths `LIBRARY_PATHS`
+# and `SERVICE_PATHS` (tested). A library has no Cargo.lock until its first
+# `cargo generate-lockfile`: the template's lock pins the service crates it leaves out.
 _exclude:
   - copier.yml
   - .git
@@ -35,6 +37,15 @@ _exclude:
   - "{% if delivery == 'prototype' %}.github/workflows{% endif %}"
   - "{% if delivery == 'prototype' %}.github/pull_request_template.md{% endif %}"
   - "{% if delivery != 'prototype' %}docs/prototype-flow.md{% endif %}"
+  - "{% if kind == 'library' %}crates/http-api{% endif %}"
+  - "{% if kind == 'library' %}crates/store-pg{% endif %}"
+  - "{% if kind == 'library' %}migrations{% endif %}"
+  - "{% if kind == 'library' %}.sqlx{% endif %}"
+  - "{% if kind == 'library' %}contracts/api{% endif %}"
+  - "{% if kind == 'library' %}Dockerfile{% endif %}"
+  - "{% if kind == 'library' %}.dockerignore{% endif %}"
+  - "{% if kind == 'library' %}Cargo.lock{% endif %}"
+  - "{% if kind != 'library' %}LICENSE-APACHE{% endif %}"
 
 project_name:
   type: str
@@ -72,3 +83,17 @@ delivery:
     deployed build each used once for real. gated: GitHub CI, pull requests and review before
     merge. See
     docs/template-sync.md#what-is-templated
+
+# A service by default: the example ledger with its Postgres store, HTTP API, image and dev flow.
+# A library keeps the pure core, the in-memory store, the store laws and the CLI that replays the
+# corpus, and adds the library rules: caret version ranges, an MSRV of stable minus two, the
+# `MIT OR Apache-2.0` licence and an MSRV CI job (docs/library.md, docs/adr/0003).
+kind:
+  type: str
+  default: service
+  choices: [service, library]
+  help: >-
+    What the project ships. service: the example ledger as a running service (Postgres store,
+    HTTP API, container image, dev flow). library: a crate others depend on; no store, HTTP or
+    image, and the library rules from docs/library.md. A library starts without Cargo.lock: run
+    `cargo generate-lockfile` once and commit it.

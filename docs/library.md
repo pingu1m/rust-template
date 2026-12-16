@@ -6,9 +6,11 @@ applies: the pure core, human-owned specs and contracts, evidence on every chang
 **who the contract is for**. In a service the contract is the HTTP API and the event corpus; in a
 library it is the **public Rust API**, and every caller compiles against it.
 
-Every rule below says whether it is **in the template today**, or **library mode** (not built yet;
-[ADR 0003](adr/0003-library-kind.md) proposes how Copier would add it). The sources are at the end
-of the page and in [sources.md](sources.md#rust-libraries-see-librarymd).
+Every rule below says whether it is **in the template today** (every project) or **library mode**
+(a library's rules; [ADR 0003](adr/0003-library-kind.md)). Part of library mode is built: a project
+made with `kind: library` gets it ([below](#what-kind-library-gives-a-project)); the rest is the next
+step of the ADR. The sources are at the end of the page and in
+[sources.md](sources.md#rust-libraries-see-librarymd).
 
 ## The idea in one paragraph
 
@@ -17,6 +19,32 @@ like `contracts/`; then an agent's change that keeps the snapshot and passes
 cargo-semver-checks is a patch that can merge on evidence, and any change to the snapshot is a
 contract change that a person approves, exactly as a change to `contracts/api/ledger.openapi.json`
 is today. Semver is the relation table with version numbers attached.
+
+## What `kind: library` gives a project
+
+Answer `kind: library` when making a project with Copier
+([template-sync.md](template-sync.md#creating-a-project)) and the project gets:
+
+- **No service shell:** no `crates/store-pg`, `crates/http-api`, migrations, `.sqlx/`, OpenAPI
+  contract, Dockerfile, `store-integration` or `package` job, and no Postgres in the mutants jobs.
+  It keeps the pure core (`crates/domain`, the ledger example until you replace it), the in-memory
+  store (`crates/app`), the store laws (`crates/store-laws`) for anyone writing a store, and the CLI
+  that replays the event corpus, so specs, contracts, Kani, fuzzing and mutants work as in a service.
+- **Caret ranges:** `[workspace.dependencies]` has no `=` pins.
+- **No `Cargo.lock` at first:** the template's lockfile pins the service crates, so the first step
+  is `cargo generate-lockfile`, then commit it (the README says so).
+- **An MSRV of stable minus two:** `rust-version = "1.98"` while the pinned toolchain stays 1.99.1,
+  and an `msrv` CI job that builds every crate and test with that toolchain.
+- **`MIT OR Apache-2.0`** with both licence files.
+- **Library lints:** `unnameable_types`, `unused_qualifications` and the rustdoc lints
+  `broken_intra_doc_links`, `missing_crate_level_docs` and `unescaped_backticks`.
+- **Two `AGENTS.md` rows** in place of the store and HTTP rows: a `pub` change is an API change
+  with a semver level, and raising `rust-version` is the owner's call. `AGENTS.md` is at its
+  200-line cap, so the longer library rules stay on this page.
+
+Not built yet (the ADR's next step): the public API snapshot and `cargo xtask api`, cargo-semver-checks
+(it needs a first release as its baseline), release-plz with trusted publishing, docs.rs metadata,
+a facade crate, and the features, no-std, docs-rs, minimal-versions and latest-deps jobs.
 
 ## Relation, semver and who approves
 
@@ -80,10 +108,13 @@ your newest compiler. Library mode separates them:
 
 - **The pinned toolchain stays** for development, lints and CI determinism, bumped on purpose as
   [upgrade-cadence.md](upgrade-cadence.md) says.
-- **`rust-version` follows a written policy**, lower than the pin. The proposal is N-2 of current
-  stable (stable is 1.100 in December 2026, so 1.98), never below 1.85 (edition 2024). Raising it is
-  a minor release, never a patch.
-- **CI proves it**: `cargo hack check --rust-version --workspace --all-targets --ignore-private`.
+- **`rust-version` follows a written policy**, lower than the pin: N-2 of current stable (stable is
+  1.100 in December 2026, so 1.98), never below 1.85 (edition 2024). Raising it is a minor release,
+  never a patch.
+- **CI proves it**: the `msrv` job installs the toolchain `rust-version` names and runs
+  `cargo +<msrv> check --workspace --all-targets --locked` (built). Once crates carry features,
+  `cargo hack check --rust-version --workspace --all-targets --ignore-private` does the same per
+  crate.
   Edition 2024 already gives the MSRV-aware resolver (resolver 3, Rust 1.84), and Clippy reads
   `rust-version` so `incompatible_msrv` flags std APIs newer than the policy.
 
@@ -284,8 +315,8 @@ Replaces the container image and deploy steps of [release.md](release.md) for a 
 - Package metadata a published crate needs: `description`, `repository`, `readme`, up to five
   `keywords`, `categories`, an `include` allow-list (check with `cargo package --list`), and
   `publish` set to true only on the crates meant for crates.io.
-- Licence: the ecosystem default is `MIT OR Apache-2.0` with both licence files; the template
-  ships MIT. The owner picks (ADR 0003, open question).
+- Licence: `MIT OR Apache-2.0` with both licence files, the ecosystem default (built: a library
+  project gets `LICENSE` and `LICENSE-APACHE`; a service keeps MIT).
 
 ## Layout
 
