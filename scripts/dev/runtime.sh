@@ -54,9 +54,11 @@ point() {
     fi
 }
 
+# stop_role ROLE [RUNTIME]: stop the role's service; RUNTIME (default the host profile's) names
+# the one a release from before a runtime switch runs on.
 stop_role() {
     local role=$1 runtime pid
-    runtime=$(runtime_of "$role")
+    runtime=${2:-$(runtime_of "$role")}
     mkdir -p "$STATE" "$LOGS"
     case "$runtime" in
         process)
@@ -210,5 +212,8 @@ compose_file() {
     for key in $(host_get "$role" cofre_keys); do printf '      - "%s"\n' "$key"; done
     if [ -n "$data_dir" ]; then printf '    volumes:\n      - "%s:/data"\n' "$data_dir"; fi
 }
+
+# runtime_built ROLE_FOLDER: the runtime a release was built for ("" for a release older than that).
+runtime_built() { cat "$1/RUNTIME" 2>/dev/null || true; }
 
 latest_file() { ls -1t "$@" 2>/dev/null | head -n 1 || true; }

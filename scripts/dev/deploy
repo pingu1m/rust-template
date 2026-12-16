@@ -117,6 +117,17 @@ for role in $roles; do
     fi
     backup "$role"
     earlier=$(release_of "$(previous_link "$role")")
+    switched=""
+    if [ -n "$current" ] && [ -n "$(runtime_built "$current")" ] \
+        && [ "$(runtime_built "$current")" != "$(runtime_of "$role")" ]; then
+        # A runtime switch: stop what the old runtime runs; it is no rollback target for this one.
+        switched=$(runtime_built "$current")
+        say "$role: switching from $switched to $(runtime_of "$role"): stop the $switched service"
+        stop_role "$role" "$switched"
+        current=""
+        earlier=""
+        rm -f "$(previous_link "$role")"
+    fi
     if [ -n "$current" ] && [ "$current" != "$folder" ]; then
         point "$(previous_link "$role")" "$current"
     fi

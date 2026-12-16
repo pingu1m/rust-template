@@ -14,6 +14,9 @@ for role in $(roles_here "${1:-}"); do
     current=$(release_of "$(current_link "$role")")
     previous=$(release_of "$(previous_link "$role")")
     [ -n "$previous" ] && [ -d "$previous" ] || die "$EXIT_CONFIG" "$role: no previous release on this machine"
+    built=$(runtime_built "$previous")
+    [ -z "$built" ] || [ "$built" = "$(runtime_of "$role")" ] \
+        || die "$EXIT_CONFIG" "$role: the previous release was built for $built, this host now runs $(runtime_of "$role"): deploy it with just deploy instead"
     verify_release "$previous" || die "$EXIT_FAIL" "$role: $previous does not match its SHA256SUMS"
     tag=$(basename "$(dirname "$previous")")
     commit=$(cat "$previous/COMMIT")
