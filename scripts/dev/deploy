@@ -86,6 +86,7 @@ if [ "$mode" = build ]; then
 fi
 
 [ "$#" -le 1 ] || die "$EXIT_USAGE" "$usage"
+project_lock deploy
 require_host
 require_deploy_tools
 mkdir -p "$DATA_HOME"

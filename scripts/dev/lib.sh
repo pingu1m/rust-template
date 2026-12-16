@@ -388,6 +388,33 @@ gate_slot_take() {
 }
 gate_slot_drop() { [ -z "$GATE_SLOT" ] || rm -rf "$GATE_SLOT"; }
 
+# project_lock KIND: one release, deploy or rollback of this project at a time on this machine,
+# from any checkout: a lock folder under the state dir, keyed by project. Held: exit 10 naming the
+# holder. A holder that is gone is taken over; a command the holder runs (release runs deploy)
+# goes on; the lock goes away when this process exits.
+project_lock() {
+    local dir holder pid
+    [ -z "${DEV_FLOW_PROJECT_LOCK:-}" ] || return 0
+    dir="${XDG_STATE_HOME:-$HOME/.local/state}/dev-flow/locks/$PROJECT"
+    mkdir -p "$(dirname "$dir")"
+    if ! mkdir "$dir" 2>/dev/null; then
+        local tries=0
+        # A holder writes its line just after its mkdir: give it two seconds before calling it gone.
+        until [ -s "$dir/holder" ] || [ "$tries" -ge 20 ]; do sleep 0.1; tries=$((tries + 1)); done
+        holder=$(cat "$dir/holder" 2>/dev/null || true)
+        pid=${holder%% *}
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            die "$EXIT_CONFIG" "another $(printf '%s' "$holder" | awk '{ print $2 " of " $3 " since " $4 }') (pid $pid) holds $PROJECT on this machine: wait for it, then try again"
+        fi
+        rm -rf "$dir"
+        mkdir "$dir" || die "$EXIT_CONFIG" "cannot take the $PROJECT lock at $dir"
+    fi
+    printf '%s %s %s %s\n' "$$" "$1" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/holder"
+    export DEV_FLOW_PROJECT_LOCK=$$
+    # shellcheck disable=SC2064 # the folder is fixed now, on purpose
+    trap "rm -rf '$dir'" EXIT
+}
+
 # gitleaks_config_args: `--config <repo>/.gitleaks.toml` when the repo has one (its allowlist), else
 # nothing. A scan of a file outside the repo (a log) does not find that config by itself.
 gitleaks_config_args() { [ ! -f "$ROOT/.gitleaks.toml" ] || printf -- '--config %s\n' "$ROOT/.gitleaks.toml"; }

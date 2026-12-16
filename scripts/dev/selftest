@@ -157,6 +157,26 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # One release, deploy or rollback of a project at a time on a machine, whatever the checkout.
+    export XDG_STATE_HOME="$scratch/locks" PROJECT
+    unset DEV_FLOW_PROJECT_LOCK
+    bash -c '. "$1/scripts/dev/lib.sh"; project_lock release; touch "$2.held"; until [ -f "$2.go" ]; do sleep 0.1; done' _ "$ROOT" "$scratch/lock" 2>/dev/null &
+    holder=$!
+    n=0; until [ -f "$scratch/lock.held" ] || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+    second=$( (ROOT="$scratch/other-checkout" project_lock deploy) 2>&1; echo "exit $?")
+    check "a second one exits 10" "exit 10" "$(printf '%s\n' "$second" | tail -n 1)"
+    check "it names the holder" "yes" "$(printf '%s\n' "$second" | grep "release" | grep "pid $holder" >/dev/null && echo yes || echo no)"
+    check "a command the holder runs (release runs deploy) goes on" "0" "$( (DEV_FLOW_PROJECT_LOCK=$holder project_lock deploy) >/dev/null 2>&1; echo $?)"
+    touch "$scratch/lock.go"
+    wait "$holder"
+    check "the holder's exit frees it" "0" "$( (project_lock rollback) >/dev/null 2>&1; echo $?)"
+    mkdir -p "$XDG_STATE_HOME/dev-flow/locks/$PROJECT"
+    printf '999999 release /gone 2026-01-01T00:00:00Z\n' >"$XDG_STATE_HOME/dev-flow/locks/$PROJECT/holder"
+    check "a dead holder's lock is taken over" "0" "$( (project_lock release) >/dev/null 2>&1; echo $?)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # Priority: a high ticket goes ahead of normal ones, and highs stay first come, first served.
     unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT DEV_FLOW_GATE_PRIORITY
     export XDG_STATE_HOME="$scratch/prio" XDG_CONFIG_HOME="$scratch/prio-config" GATE_POLL_S=0.2 PROJECT

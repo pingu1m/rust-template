@@ -66,6 +66,9 @@ cofre key).
   schema of the release it goes back to, after the role is stopped and pointed at that release. A
   rollback never prunes, so a refused one loses no backup. Deploy and rollback first check the
   tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10).
+- **One release at a time per project.** `just release`, `deploy` and `rollback` take a lock per
+  project under `~/.local/state/dev-flow/locks/`, shared by every checkout on the machine; while
+  another holds it they exit 10 naming the holder (a deploy that release runs goes on).
 - **Host scripts from the tag.** Deploy installs the tag's ops scripts and the service units with a
   checksum each; `just status` shows drift.
 - **Secrets never on a command line or in a kept log.** Values reach a process through

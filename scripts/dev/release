@@ -25,6 +25,7 @@
 CMD="just release"
 . "$(dirname "$0")/lib.sh"
 logged release "$@"
+project_lock release
 
 [ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
 require_clean

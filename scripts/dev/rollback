@@ -27,6 +27,7 @@ while [ "$#" -gt 0 ]; do
         *) [ -z "$role_arg" ] || die "$EXIT_USAGE" "usage: just rollback [ROLE] [--restore BACKUP]"; role_arg=$1; shift ;;
     esac
 done
+project_lock rollback
 require_host
 require_deploy_tools
 [ -z "$restore" ] || [ -n "$role_arg" ] || die "$EXIT_USAGE" "--restore needs the ROLE: just rollback ROLE --restore BACKUP"
