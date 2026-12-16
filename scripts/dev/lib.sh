@@ -280,8 +280,46 @@ gate_holders() {
     done
 }
 
-# gate_slot_take: wait for one of this machine's gate slots of this run's weight (gate_slots, or
-# light_gate_slots, in the host profile; default 1 and 2), shared by every project on the machine.
+# machine_toml: the settings every project on this machine shares, read before a project's own
+# host profile: the gate slots, since every project shares one slot folder.
+machine_toml() { printf '%s/dev-flow/host.toml\n' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
+
+# GATE_MEMORY_GB: the memory one heavy gate (a full build and test run) takes, roughly.
+GATE_MEMORY_GB=8
+
+# machine_gate_slots: heavy gates this machine runs at once by default: a quarter of its cores,
+# no more than its memory holds at GATE_MEMORY_GB each, at least 1.
+machine_gate_slots() {
+    local cores mem_gb by_cores by_memory
+    cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+    if [ -r /proc/meminfo ]; then
+        mem_gb=$(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo)
+    else
+        mem_gb=$(($(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824))
+    fi
+    by_cores=$((cores / 4))
+    by_memory=$((mem_gb / GATE_MEMORY_GB))
+    [ "$by_memory" -ge "$by_cores" ] || by_cores=$by_memory
+    [ "$by_cores" -ge 1 ] || by_cores=1
+    echo "$by_cores"
+}
+
+# gate_slot_count WEIGHT: the gates of WEIGHT this machine runs at once: gate_slots (light:
+# light_gate_slots) in machine_toml, else in the project's host profile, else machine_gate_slots
+# (light: 2). Read on every look at the queue, so raising it frees runs already waiting.
+gate_slot_count() {
+    local key=gate_slots value
+    [ "$1" != light ] || key=light_gate_slots
+    value=$(toml_get "$(machine_toml)" "" "$key")
+    [ -n "$value" ] || value=$(toml_get "$HOST_TOML" "" "$key")
+    if [ -z "$value" ]; then
+        if [ "$1" = light ]; then value=2; else value=$(machine_gate_slots); fi
+    fi
+    echo "$value"
+}
+
+# gate_slot_take: wait for one of this machine's gate slots of this run's weight (gate_slot_count),
+# shared by every project on the machine.
 # Waiters are served first come, first served: each takes a numbered ticket and may take a free
 # slot only when fewer tickets are ahead of it than slots are free. A slot or ticket whose process
 # is gone is dropped. gate_slot_drop gives the slot back.
@@ -290,7 +328,6 @@ gate_slot_take() {
     local weight dir slots number ticket ahead free n polls=0
     weight=$(gate_weight)
     dir=$(gate_dir "$weight")
-    if [ "$weight" = light ]; then slots=$(host_setting light_gate_slots 2); else slots=$(host_setting gate_slots 1); fi
     mkdir -p "$dir/queue"
     gate_lock "$dir"
     number=$(($(cat "$dir/counter" 2>/dev/null || echo 0) + 1))
@@ -299,6 +336,7 @@ gate_slot_take() {
     printf '%s %s %s %s\n' "$$" "$PROJECT" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$ticket"
     gate_unlock "$dir"
     while :; do
+        slots=$(gate_slot_count "$weight")
         gate_prune "$dir"
         ahead=$(find "$dir/queue" -type f ! -name "$(basename "$ticket")" | awk -F/ -v me="$(basename "$ticket")" '$NF < me' | wc -l | tr -d ' ')
         free=0

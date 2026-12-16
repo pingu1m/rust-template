@@ -58,8 +58,8 @@ mkdir -p "$CONFIG_DIR"
     printf 'roles = [%s]\n' "$(for role in $roles; do printf '"%s", ' "$role"; done | sed 's/, $//')"
     printf 'min_free_gb = 2          # test, release and deploy refuse (exit 10) under this much free disk\n'
     printf 'keep_backups = 5         # deploy keeps the newest N backups and release folders per role\n'
-    printf 'gate_slots = 1           # gates (just test, test-slow) that run at once on this machine\n'
-    printf 'light_gate_slots = 2     # light gates (GATE_WEIGHT=light: toys, proofs) at once, apart from those\n'
+    printf '# gate_slots and light_gate_slots: set them once per machine in ~/.config/dev-flow/host.toml\n'
+    printf '# (default: a quarter of the cores, at most one per 8 GB of memory; light: 2)\n'
     for role in $roles; do
         role_port=${port:-$(ask "$role: port" "$(default_port "$role")")}
         role_data=${data_dir:-$(ask "$role: data directory to back up before a deploy (empty: none)" "$(default_data_dir "$role")")}

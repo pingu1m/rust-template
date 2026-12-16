@@ -9,12 +9,12 @@
 #     the standard's (scripts/dev/STANDARD); bodies and verbs of the project's own are free
 #   - the `## ` headings of docs/dev-flow.md, or the rows of its exit-code table, are not the
 #     standard's
-#   - a GitHub workflow runs on push, pull_request or merge_group: no external CI gates a change
-#     (just test is the gate); a scheduled or by-hand workflow is fine
 #   - the script the deploy recipe runs has no `--artifact` install: a fleet host installs what
 #     the release machine built and never builds
 #
-# Files that differ from the reference (scripts/dev/MANIFEST) are listed as a note, not a breach.
+# Notes, not breaches: files that differ from the reference (scripts/dev/MANIFEST), and GitHub
+# workflows that run on push or pull requests (just test is the gate; such a workflow gates nothing
+# the dev flow waits for).
 #
 # --update VERSION vendors that version: the tag dev-flow-vVERSION of $DEV_FLOW_SOURCE (default
 # https://github.com/pingu1m/rust-template.git), every file but project.sh, then checks.
@@ -85,7 +85,7 @@ check() {
             on && /^[^[:space:]#]/ { on = 0 }
             on && /^[[:space:]]+(push|pull_request|pull_request_target|merge_group)[[:space:]]*:/ { found = 1 }
             END { exit !found }' "$workflow"; then
-            problems="$problems\n  ${workflow#"$ROOT"/} runs on push or pull requests: no external CI gates a change (just test is the gate)"
+            notes="$notes\n  ${workflow#"$ROOT"/} runs on push or pull requests: just test is the gate, so the dev flow never waits on it"
         fi
     done
     deploy_script=$(recipe deploy "$ROOT/justfile" | grep -oE 'scripts/[^ "]+' | head -n 1)
@@ -99,7 +99,7 @@ check() {
         printf '%s: %s breaks the dev flow %s contract:%b\n' "$CMD" "$PROJECT" "$(cat "$KIT/VERSION")" "$problems" >&2
         exit "$EXIT_USAGE"
     fi
-    [ -z "$notes" ] || printf '%s: note: scripts that differ from the reference %s (fine while the contract holds):%b\n' "$CMD" "$(cat "$KIT/VERSION")" "$notes" >&2
+    [ -z "$notes" ] || printf '%s: notes against the reference %s (fine while the contract holds):%b\n' "$CMD" "$(cat "$KIT/VERSION")" "$notes" >&2
     say "$PROJECT keeps the dev flow $(cat "$KIT/VERSION") contract"
 }
 

@@ -44,10 +44,12 @@ cofre key).
   space than the host profile's `min_free_gb`; deploy keeps the newest `keep_backups` backups and
   release folders per role.
 - **One gate per machine, first come first served.** `just test` and `just test-slow --here`
-  take one of the machine's `gate_slots` (default 1, shared by every project on it) in the order
-  they asked: a run that arrives later never jumps a waiting one. A light run (`GATE_WEIGHT=light`
-  in `project.sh`, or `DEV_FLOW_GATE_WEIGHT=light` for a toy or proof run) queues for
-  `light_gate_slots` (default 2) instead. `just status` shows who holds each slot and since when.
+  take one of the machine's `gate_slots` in the order they asked: a run that arrives later never
+  jumps a waiting one. Every project on the machine shares the slots, so the setting is
+  machine-wide, in `~/.config/dev-flow/host.toml` (else the project's host profile; default a
+  quarter of the cores, at most one per 8 GB of memory), and a raised value frees waiting runs at
+  once. A light run (`GATE_WEIGHT=light` in `project.sh`, or `DEV_FLOW_GATE_WEIGHT=light` for a
+  toy or proof run) queues for `light_gate_slots` (default 2) instead. `just status` shows who holds each slot and since when.
   Each phase's time is printed, with a warning over `GATE_BUDGET_S`.
 - **Migrations.** New files in `migrations/` are `YYYYMMDDHHMM_what.sql`, the UTC minute they were
   written, never "the next integer"; `scripts/dev/migrations-check` (in `lint-fast` and `test`)
@@ -77,8 +79,9 @@ cofre key).
   rules; rust-template's `scripts/dev/` is the reference implementation, which a project copies or
   matches with scripts of its own. `just conform` fails `just test` on a breach
   ([Conformance](#conformance)).
-- **No external CI**: `just test` on the machine is the gate, and no workflow runs on push or pull
-  requests. **No feature flags** unless the owner asks.
+- **No external CI in the flow**: `just test` on the machine is the gate; a GitHub workflow, if a
+  project keeps one, gates nothing the dev flow waits for. **No feature flags** unless the owner
+  asks.
 - **Builds only on the release machine.** A fleet host installs, restarts and health-checks the
   build it is sent; it runs no compiler or package manager.
 
@@ -106,8 +109,6 @@ project = "rust-template"
 roles = ["server"]
 min_free_gb = 2            # test, release and deploy refuse under this much free disk
 keep_backups = 5           # backups and release folders kept per role
-gate_slots = 1             # gates that run at once on this machine
-light_gate_slots = 2       # light gates (toys, proofs) at once, apart from those
 
 [server]
 runtime = "launchd"        # process | launchd | systemd | compose | project
@@ -176,10 +177,10 @@ contract.
 `just conform` (and so `just test`) fails with exit 2, naming every breach, when a standard recipe
 (`lint-fast`, `test`, `test-slow`, `review`, `release`, `deploy`, `status`, `logs`, `rollback`,
 `host`, `nightly`, `conform`) is missing or its line (name and arguments) differs from
-`scripts/dev/STANDARD`, when this file's sections or exit-code rows differ from it, when a GitHub
-workflow runs on push or pull requests, or when the deploy script cannot install the release
-machine's build (`--artifact`). Scripts that differ from the reference (`scripts/dev/MANIFEST`) are
-listed as a note. A project may add recipes and write its own text under these sections.
+`scripts/dev/STANDARD`, when this file's sections or exit-code rows differ from it, or when the
+deploy script cannot install the release machine's build (`--artifact`). Scripts that differ from
+the reference (`scripts/dev/MANIFEST`) and GitHub workflows on push or pull requests are listed as
+notes. A project may add recipes and write its own text under these sections.
 
 An improvement goes to rust-template first: change `scripts/dev/`, raise `VERSION`, run
 `just conform --write`, release (the release tags `dev-flow-vX.Y.Z`). A project that copies the

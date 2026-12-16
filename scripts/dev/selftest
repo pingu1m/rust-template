@@ -129,7 +129,8 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 (
     # Starvation: a waiter that queued before a back-to-back runner gets the slot before it.
     unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
-    export XDG_STATE_HOME="$scratch/fifo" GATE_POLL_S=0.2 PROJECT
+    export XDG_STATE_HOME="$scratch/fifo" XDG_CONFIG_HOME="$scratch/fifo-config" GATE_POLL_S=0.2 PROJECT
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow" && printf 'gate_slots = 1\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
     order="$scratch/fifo-order"
     runner() { # runner NAME: take the slot, note it, hold it until NAME.go exists
         bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.$2.go" ]; do sleep 0.1; done; gate_slot_drop' \
@@ -152,6 +153,39 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     wait
     check "first come, first served" "first waiter later" "$(paste -sd' ' - <"$order")"
     check "the queue is empty after" "0" "$(tickets)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # How many gates at once: the machine-wide setting, else the project's, else sized by the machine.
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
+    export XDG_CONFIG_HOME="$scratch/slots-config"
+    HOST_TOML="$scratch/slots-project.toml"
+    sized=$(gate_slot_count heavy)
+    check "the default is sized by the machine (at least 1)" "yes" "$([ "$sized" -ge 1 ] && echo yes || echo no)"
+    check "cores/4, capped at 8 GB per gate" "$(machine_gate_slots)" "$sized"
+    printf 'gate_slots = 5\n' >"$HOST_TOML"
+    check "the project's setting without a machine-wide one" "5" "$(gate_slot_count heavy)"
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow" && printf 'gate_slots = 3\nlight_gate_slots = 4\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    check "the machine-wide setting wins" "3" "$(gate_slot_count heavy)"
+    check "the machine-wide light setting" "4" "$(gate_slot_count light)"
+
+    # Raising the setting frees a run that is already waiting.
+    export XDG_STATE_HOME="$scratch/raise" GATE_POLL_S=0.2 PROJECT
+    printf 'gate_slots = 1\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    order="$scratch/raise-order"
+    hold() { bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.go" ]; do sleep 0.1; done; gate_slot_drop' _ "$ROOT" "$1" "$order" 2>/dev/null & }
+    wait_for() { local n=0; until eval "$1"; do sleep 0.1; n=$((n + 1)); [ "$n" -lt 100 ] || return 1; done; }
+    hold first
+    wait_for '[ -s "$order" ]'
+    hold second
+    sleep 1
+    check "with one slot the second waits" "1" "$(wc -l <"$order" | tr -d ' ')"
+    printf 'gate_slots = 2\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    wait_for '[ "$(wc -l <"$order" | tr -d " ")" = 2 ]'
+    check "raising gate_slots frees the waiting run" "2" "$(wc -l <"$order" | tr -d ' ')"
+    touch "$order.go"
+    wait
     exit "$failures"
 ) || failures=$((failures + $?))
 
@@ -214,11 +248,12 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     cp -p "$ROOT/scripts/dev/status" scripts/dev/status
     mkdir -p .github/workflows
     printf 'name: ci\non:\n  pull_request:\njobs: {}\n' >.github/workflows/ci.yml
-    check "a workflow on pull requests is a breach" "2" "$(conform)"
+    check "a workflow on pull requests is a note, not a breach" "0" "$(conform)"
+    check "the note names it" "yes" "$("$copy/scripts/dev/conform" 2>&1 | grep 'ci.yml runs on push or pull requests' >/dev/null && echo yes || echo no)"
     printf 'name: ci\non: [push]\njobs: {}\n' >.github/workflows/ci.yml
-    check "a workflow on push is a breach" "2" "$(conform)"
+    check "a workflow on push is a note too" "yes" "$("$copy/scripts/dev/conform" 2>&1 | grep 'ci.yml runs on push' >/dev/null && echo yes || echo no)"
     printf 'name: nightly\non:\n  schedule:\n    - cron: "0 3 * * *"\n  workflow_dispatch:\njobs: {}\n' >.github/workflows/ci.yml
-    check "a scheduled workflow is fine" "0" "$(conform)"
+    check "a scheduled workflow is not even a note" "no" "$("$copy/scripts/dev/conform" 2>&1 | grep 'runs on push' >/dev/null && echo yes || echo no)"
     rm -r .github
     sed 's/--artifact/--from-build/g' scripts/dev/deploy >deploy.new && cat deploy.new >scripts/dev/deploy && rm deploy.new
     check "a deploy that cannot install the release machine's build is a breach" "2" "$(conform)"
