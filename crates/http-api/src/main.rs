@@ -1,7 +1,7 @@
 //! `ledger-http`: the ledger as an HTTP service.
 //!
 //! - `ledger-http serve` (the default) listens on `LEDGER_LISTEN` (default `127.0.0.1:8080`)
-//!   and writes the bound address to stderr. It
+//!   and writes the bound address to stderr; `/version` reports `LEDGER_COMMIT` and `LEDGER_TAG`. It
 //!   keeps events in Postgres when `LEDGER_DATABASE_URL` is set (apply `migrations/` first) and in
 //!   memory otherwise, and exports telemetry only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 //! - `ledger-http openapi` prints the API document (`contracts/api/ledger.openapi.json`).
@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 use cli::replay_check::render;
-use http_api::api::{Stores, openapi_json, router};
+use http_api::api::{Stores, VersionView, openapi_json, versioned_router};
 use http_api::database_check::database_reports;
 use http_api::telemetry::{self, ENDPOINT_VARIABLE};
 use sqlx::postgres::PgPoolOptions;
@@ -24,6 +24,10 @@ const DEFAULT_LISTEN: &str = "127.0.0.1:8080";
 const LISTEN_VARIABLE: &str = "LEDGER_LISTEN";
 /// The PostgreSQL connection string; without it the service keeps events in memory.
 const DATABASE_URL_VARIABLE: &str = "LEDGER_DATABASE_URL";
+/// The commit the running build came from, which `/version` reports; `just deploy` sets it.
+const COMMIT_VARIABLE: &str = "LEDGER_COMMIT";
+/// The release tag of the running build, which `/version` reports; `just deploy` sets it.
+const TAG_VARIABLE: &str = "LEDGER_TAG";
 /// Printed for a command line this program does not understand.
 const USAGE: &str = "usage: ledger-http [serve | openapi | replay-check --database-url URL]";
 /// The exit code for a command line the program does not understand, as `sysexits.h` has it.
@@ -71,7 +75,11 @@ fn serve() -> Result<ExitCode, String> {
         // The bound address, so a port of 0 is usable; a failed write doesn't stop the service.
         let _ignored = writeln!(io::stderr(), "ledger-http: listening on {address}");
         tracing::info!(%address, "serving");
-        axum::serve(listener, router(stores))
+        let build = VersionView::new(
+            std::env::var(COMMIT_VARIABLE).ok(),
+            std::env::var(TAG_VARIABLE).ok(),
+        );
+        axum::serve(listener, versioned_router(stores, build))
             .with_graceful_shutdown(shutdown_signal())
             .await
             .map_err(|error| error.to_string())

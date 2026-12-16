@@ -64,24 +64,28 @@ project = "rust-template"
 roles = ["server"]
 
 [server]
-runtime = "launchd"        # process | launchd | systemd
+runtime = "launchd"        # process | launchd | systemd | compose
 port = 18080
 health_url = "http://127.0.0.1:18080/accounts/health-probe"
-version_url = ""           # when set, its body must name the deployed commit
+version_url = "http://127.0.0.1:18080/version"   # must name the deployed commit
 health_timeout = 30
 data_dir = ""              # backed up before every deploy
 cofre_keys = []            # e.g. ["LEDGER_DATABASE_URL"]
 ```
 
-The health check needs `health_url` to answer 2xx; with `version_url` set, its body must also name
-the deployed commit. The ledger API has no route that reports the commit (adding one changes the
-contract the Python and TypeScript templates share, so it is owner-approved); a project that adds
-one defines `version_url_of` in `scripts/dev/project.sh` and `just host init` writes it.
+The health check needs `health_url` to answer 2xx and `version_url`, the service's `GET /version`,
+to name the commit `just deploy` built: deploy passes it as `LEDGER_COMMIT` and `LEDGER_TAG`
+(`RELEASE_COMMIT` and `RELEASE_TAG` in `scripts/dev/project.sh`), so an old process still answering
+counts as unhealthy and is rolled back.
 
-`runtime` is how the role runs: `launchd` (a macOS user agent, `dev.<project>.<role>`), `systemd`
-(a Linux user unit, `<project>-<role>.service`) or `process` (a background process with a pid
-file, for a quick test; it does not survive a reboot). Releases, backups, receipts, logs and the
-`current-<role>` and `previous-<role>` links live in `~/.local/share/<project>/`.
+`runtime` is how the role runs: `launchd` (a macOS user agent, `dev.<project>.<role>`), `systemd` (a
+Linux user unit, `<project>-<role>.service`), `compose` (a docker compose project `<project>-<role>`
+running the image `just deploy` builds from the `Dockerfile` as `<project>-<role>:<tag>`, published
+on `127.0.0.1:<port>`, `data_dir` mounted at `/data`, cofre keys passed through; the image id is
+kept with the release's checksums and checked before a swap or a rollback) or `process` (a
+background process with a pid file, for a quick test; it does not survive a reboot). Releases,
+backups, receipts, logs and the `current-<role>` and `previous-<role>` links live in
+`~/.local/share/<project>/`.
 
 The fleet, `~/.config/<project>/fleet`, lists the hosts `just release` deploys to, one per line:
 `local` for this machine, or `SSH_HOST /path/to/checkout` (that checkout is on `main`; release runs

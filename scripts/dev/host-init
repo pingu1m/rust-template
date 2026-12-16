@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `just host init [--role ROLE[,ROLE]] [--runtime process|launchd|systemd] [--port N]
-#   [--data-dir DIR] [--cofre-keys K1,K2] [--force]`: writes THIS machine's host profile,
+#   [--data-dir DIR] [--cofre-keys K1,K2] [--force]` (runtime compose needs a project image): writes THIS machine's host profile,
 # ~/.config/<project>/host.toml, and a fleet file with `local` if there is none (docs/dev-flow.md).
 # On a terminal it asks for what the flags leave out; elsewhere it takes the defaults. It refuses
 # to overwrite a profile without --force. Secrets are named (cofre keys), never written.
@@ -31,8 +31,12 @@ ask() { # ask QUESTION DEFAULT: the answer on a terminal, else DEFAULT
 
 case "$(uname -s)" in Darwin) default_runtime=launchd ;; Linux) default_runtime=systemd ;; *) default_runtime=process ;; esac
 [ -n "$roles" ] || roles=$(ask "roles this machine runs ($ROLES_AVAILABLE)" "$(echo "$ROLES_AVAILABLE" | tr ' ' ',')")
-[ -n "$runtime" ] || runtime=$(ask "runtime (process, launchd, systemd)" "$default_runtime")
-case "$runtime" in process | launchd | systemd) ;; *) die "$EXIT_USAGE" "runtime '$runtime' is not process, launchd or systemd" ;; esac
+[ -n "$runtime" ] || runtime=$(ask "runtime (process, launchd, systemd, compose)" "$default_runtime")
+case "$runtime" in
+    process | launchd | systemd) ;;
+    compose) command -v image_build >/dev/null 2>&1 || die "$EXIT_USAGE" "$PROJECT builds no container image: pick process, launchd or systemd" ;;
+    *) die "$EXIT_USAGE" "runtime '$runtime' is not process, launchd, systemd or compose" ;;
+esac
 
 roles=$(printf '%s' "$roles" | tr ',' ' ')
 for role in $roles; do
@@ -50,7 +54,7 @@ mkdir -p "$CONFIG_DIR"
         role_data=${data_dir:-$(ask "$role: data directory to back up before a deploy (empty: none)" "$(default_data_dir "$role")")}
         role_keys=${keys:-$(ask "$role: cofre keys it needs, comma-separated (empty: none)" "")}
         printf '\n[%s]\n' "$role"
-        printf 'runtime = "%s"          # process | launchd | systemd\n' "$runtime"
+        printf 'runtime = "%s"          # process | launchd | systemd | compose\n' "$runtime"
         printf 'port = %s\n' "$role_port"
         printf 'health_url = "%s"\n' "$(health_url "$role" "$role_port")"
         # project.sh may name a URL whose body names the running commit (version_url_of ROLE PORT).

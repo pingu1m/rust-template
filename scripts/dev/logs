@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # `just logs [ROLE]`: follows THIS machine's logs of ROLE (default: every role of the host profile)
-# (docs/dev-flow.md). process and launchd write <data>/logs/<role>.log; systemd uses the journal.
+# (docs/dev-flow.md). process and launchd write <data>/logs/<role>.log; systemd uses the journal;
+# compose follows the containers (one compose role at a time).
 # LOGS_FOLLOW=0 prints the last lines and exits (what `just status` users and scripts want).
 CMD="just logs"
 . "$(dirname "$0")/lib.sh"
@@ -11,14 +12,22 @@ require_host
 follow=${LOGS_FOLLOW:-1}
 files=""
 units=""
+composed=""
 for role in $(roles_here "${1:-}"); do
     case "$(runtime_of "$role")" in
         systemd) units="$units -u $(unit_of "$role")" ;;
+        compose) composed="$composed $(compose_project_of "$role")" ;;
         *) files="$files $(log_of "$role")" ;;
     esac
 done
-if [ -n "$units" ] && [ -n "$files" ]; then
-    die "$EXIT_USAGE" "these roles log to the journal and to files: run just logs ROLE for each"
+sources=0
+for kind in "$units" "$files" "$composed"; do [ -z "$kind" ] || sources=$((sources + 1)); done
+if [ "$sources" -gt 1 ] || [ "$(printf '%s' "$composed" | wc -w)" -gt 1 ]; then
+    die "$EXIT_USAGE" "these roles log to different places: run just logs ROLE for each"
+fi
+if [ -n "$composed" ]; then
+    # shellcheck disable=SC2086 # one project
+    if [ "$follow" = 1 ]; then exec docker compose -p $composed logs -f --tail 100; else exec docker compose -p $composed logs --tail 100; fi
 fi
 if [ -n "$units" ]; then
     # shellcheck disable=SC2086 # one -u per unit
