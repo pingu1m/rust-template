@@ -5,7 +5,7 @@
 # (~/.config/<project>/) may differ between projects. It fails (exit 2), naming every drift, when:
 #
 #   - a vendored file differs from scripts/dev/MANIFEST (sha256 per file), is missing, or a file
-#     in scripts/dev/ is neither vendored nor project.sh
+#     in scripts/dev/ is neither vendored nor project.sh (or its Copier twin, project.sh.jinja)
 #   - a standard verb's recipe in the justfile (its line and its body) is not the standard's
 #     (scripts/dev/STANDARD); a project may add verbs of its own
 #   - the `## ` headings of docs/dev-flow.md, or the rows of its exit-code table, are not the
@@ -26,7 +26,7 @@ VERBS="lint-fast test test-slow review release deploy status logs rollback host 
 
 kit_files() { # every vendored file, by name
     (cd "$KIT" && for file in *; do
-        case "$file" in project.sh | MANIFEST) ;; *) printf '%s\n' "$file" ;; esac
+        case "$file" in project.sh | project.sh.jinja | MANIFEST) ;; *) printf '%s\n' "$file" ;; esac
     done)
 }
 
@@ -109,10 +109,10 @@ case "${1:-}" in
         trap 'rm -rf "$work"' EXIT
         fetch "$version" "$work/src"
         for file in "$KIT"/*; do
-            [ "$(basename "$file")" = project.sh ] || rm -f "$file"
+            case "$(basename "$file")" in project.sh | project.sh.jinja) ;; *) rm -f "$file" ;; esac
         done
         for file in "$work/src/scripts/dev"/*; do
-            [ "$(basename "$file")" = project.sh ] || cp -p "$file" "$KIT/"
+            case "$(basename "$file")" in project.sh | project.sh.jinja) ;; *) cp -p "$file" "$KIT/" ;; esac
         done
         say "vendored dev flow $version from $SOURCE; project.sh is unchanged"
         check
