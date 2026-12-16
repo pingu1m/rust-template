@@ -56,15 +56,13 @@ exclusions, `TEMPLATE_ANSWERS` and the twin renders in `xtask/src/template_copie
 `cargo xtask api`; (d) the library CI jobs and release-plz; (e) a test drive (a "ride") building a
 small published crate from it before the voice engine uses it.
 
-## Open questions for the owner
+## Owner decisions (2026-12-16)
 
-- **MSRV policy:** N-2 of current stable (1.98 today) or "stable minus six months"?
-- **Licence:** keep MIT, or the ecosystem's `MIT OR Apache-2.0`?
-- **Example domain:** keep the ledger decider as the library's example core, or ship a smaller
-  stateful example (a state machine with round-trip and law properties) closer to the libraries
-  you will build?
-- **Benchmarks:** gungraun in tier 1 for every library, or only when the crate declares a
-  performance budget?
+- **MSRV policy:** N-2 of current stable (1.98 today), checked with `cargo hack --rust-version`.
+- **Licence:** `MIT OR Apache-2.0`, the ecosystem default.
+- **Example domain:** a smaller state machine with round-trip and law properties, not the ledger.
+- **Benchmarks:** gungraun only when the crate declares a performance budget.
+- **General leaning:** when two current options are both sound, prefer the newer one.
 
 ## Alternatives considered
 
