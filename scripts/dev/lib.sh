@@ -23,7 +23,7 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$PROJECT"
 HOST_TOML="$CONFIG_DIR/host.toml"
 FLEET="$CONFIG_DIR/fleet"
 # Releases, backups, receipts, logs and the service state of this machine: never in the checkout.
-DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT"
+DATA_HOME="${DEV_FLOW_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT}"
 # The stamp is per worktree (its own git dir): one line, `SHA TREE GATE-VERSION OS`.
 # stamp_file: <git dir>/<project>-tested of the worktree we are in, never the shared common dir.
 stamp_file() { printf '%s/%s-tested\n' "$(git rev-parse --path-format=absolute --git-dir)" "$PROJECT"; }
@@ -481,10 +481,12 @@ cofre_reachable() {
     die "$EXIT_CONFIG" "$1: the secret store did not answer: nothing changed; try again when cofre is up"
 }
 
+# project.sh may name it instead: release_schema_of DIR (a numeric id).
 # schema_of DIR: the schema a source tree carries: the id of the newest file in its MIGRATIONS_DIR
 # ("" when it has none). Ids compare as numbers (schema_older A B).
 schema_of() {
     local dir="$1/${MIGRATIONS_DIR:-migrations}" newest
+    if command -v release_schema_of >/dev/null 2>&1; then release_schema_of "$1"; return; fi
     [ -d "$dir" ] || return 0
     newest=$(find "$dir" -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort | tail -n 1)
     [ -z "$newest" ] || basename "$newest" | sed 's/_.*//'

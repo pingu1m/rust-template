@@ -65,7 +65,12 @@ cofre key).
   rollback` to an older schema needs `--restore BACKUP`; a backup restores only at exactly the
   schema of the release it goes back to, after the role is stopped and pointed at that release. A
   rollback never prunes, so a refused one loses no backup. Deploy and rollback first check the
-  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10).
+  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10). A failed start that
+  migrated the data itself (the schema `live_schema_of ROLE` in `project.sh` reads from the data
+  moved) has the backup restored before the previous release starts again. Optional `project.sh`
+  hooks: `release_schema_of DIR` (a release's schema, when migrations are not named
+  `YYYYMMDDHHMM_*.sql`), `health_check ROLE COMMIT` (health without a `health_url`), and
+  `DEV_FLOW_DATA_HOME` moves the data home.
 - **One release at a time per project.** `just release`, `deploy` and `rollback` take a lock per
   project under `~/.local/state/dev-flow/locks/`, shared by every checkout on the machine; while
   another holds it they exit 10 naming the holder (a deploy that release runs goes on).

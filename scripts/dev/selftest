@@ -157,6 +157,38 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # Lembra's hooks: the schema read from the data, the release's schema from its own source, a
+    # health check without HTTP, the data home; and restoring after a start that migrated itself.
+    . "$ROOT/scripts/dev/runtime.sh"
+    STATE="$scratch/hooks-state" && mkdir -p "$STATE"
+    set_live_schema server 202601010000
+    check "the recorded live schema" "202601010000" "$(live_schema server)"
+    check "no hook: the data did not move past what deploy migrated" "no" "$(data_moved server 202601010000 && echo yes || echo no)"
+    live_schema_of() { echo 202602020000; }
+    check "live_schema_of reads it from the data" "202602020000" "$(live_schema server)"
+    check "a start that migrated itself moved the data" "yes" "$(data_moved server 202601010000 && echo yes || echo no)"
+    unset -f live_schema_of
+    release_schema_of() { echo 7; }
+    check "release_schema_of names a release's schema" "7" "$(schema_of "$scratch")"
+    unset -f release_schema_of
+    mkdir -p "$scratch/restore/data" && echo old >"$scratch/restore/data/events"
+    tar -czf "$scratch/restore/backup.tar.gz" -C "$scratch/restore" data
+    echo new >"$scratch/restore/data/events"
+    printf '[server]\ndata_dir = "%s"\nruntime = "process"\n' "$scratch/restore/data" >"$scratch/restore.toml"
+    HOST_TOML="$scratch/restore.toml" unpack_backup server "$scratch/restore/backup.tar.gz" 2>/dev/null
+    check "unpack_backup puts the backup's data back" "old" "$(cat "$scratch/restore/data/events")"
+    check "and keeps what it replaced beside it" "new" "$(cat "$scratch/restore"/data.replaced-*/events)"
+    printf '[server]\nruntime = "process"\nhealth_timeout = 2\n' >"$scratch/nohttp.toml"
+    health_check() { return 0; }
+    check "health_check: healthy with no health_url" "yes" "$(HOST_TOML="$scratch/nohttp.toml" healthy server abc && echo yes || echo no)"
+    health_check() { return 1; }
+    check "health_check: unhealthy" "no" "$(HOST_TOML="$scratch/nohttp.toml" healthy server abc && echo yes || echo no)"
+    unset -f health_check
+    check "DEV_FLOW_DATA_HOME moves the data home" "$scratch/apphome" "$(DEV_FLOW_DATA_HOME="$scratch/apphome" bash -c '. "$1/scripts/dev/lib.sh"; echo "$DATA_HOME"' _ "$ROOT")"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # One release, deploy or rollback of a project at a time on a machine, whatever the checkout.
     export XDG_STATE_HOME="$scratch/locks" PROJECT
     unset DEV_FLOW_PROJECT_LOCK

@@ -187,7 +187,17 @@ healthy() {
     version_url=$(host_get "$role" version_url)
     timeout=$(host_get "$role" health_timeout)
     timeout=${timeout:-30}
-    [ -n "$url" ] || die "$EXIT_CONFIG" "$HOST_TOML: [$role] has no health_url"
+    if command -v health_check >/dev/null 2>&1 && [ -z "$url" ]; then
+        # project.sh's health_check ROLE COMMIT: health without HTTP (a CLI, a socket, a file); it
+        # alone decides, so a role with no long-running service can still be checked.
+        while [ "$waited" -lt "$timeout" ]; do
+            if health_check "$role" "$commit"; then return 0; fi
+            sleep 1
+            waited=$((waited + 1))
+        done
+        return 1
+    fi
+    [ -n "$url" ] || die "$EXIT_CONFIG" "$HOST_TOML: [$role] has no health_url (nor project.sh a health_check)"
     while [ "$waited" -lt "$timeout" ]; do
         if running "$role" && curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then
             if [ -z "$version_url" ] || curl -fsS --max-time 5 "$version_url" 2>/dev/null | grep -q "$commit"; then
@@ -296,7 +306,32 @@ migrate() {
 
 # live_schema ROLE: the schema this machine's data for ROLE is at ("" before the first deploy
 # that knew about schemas). set_live_schema ROLE SCHEMA records a migration or a restore.
-live_schema() { cat "$STATE/$1.schema" 2>/dev/null || true; }
+# live_schema ROLE: the data's schema: project.sh's live_schema_of ROLE (read from the data itself,
+# which a service that migrates on start moves), else the one deploy recorded.
+live_schema() {
+    if command -v live_schema_of >/dev/null 2>&1; then live_schema_of "$1"; return; fi
+    cat "$STATE/$1.schema" 2>/dev/null || true
+}
+# data_moved ROLE SCHEMA: whether the data is no longer at SCHEMA (a failed start migrated it).
+data_moved() { [ "$(live_schema "$1")" != "$2" ]; }
+
+# unpack_backup ROLE FILE: put a backup's data back (the role is stopped): project.sh's
+# project_restore for the project runtime, else unpack into data_dir, the data it replaces kept
+# beside it as data_dir.replaced-<time>.
+unpack_backup() {
+    local role=$1 file=$2 data_dir aside
+    if [ "$(runtime_of "$role")" = project ]; then
+        project_restore "$role" "$file" || die "$EXIT_FAIL" "$role: the project's restore of $file failed"
+        say "$role: restored $(basename "$file")"
+        return
+    fi
+    data_dir=$(host_get "$role" data_dir)
+    [ -n "$data_dir" ] || die "$EXIT_CONFIG" "$role: the host profile names no data_dir to restore into"
+    aside="$data_dir.replaced-$(now_utc)"
+    if [ -e "$data_dir" ]; then mv "$data_dir" "$aside"; fi
+    tar -xzf "$file" -C "$(dirname "$data_dir")"
+    say "$role: restored $(basename "$file") into $data_dir; the data it replaced is in $aside"
+}
 set_live_schema() {
     mkdir -p "$STATE"
     printf '%s\n' "$2" >"$STATE/$1.schema"
