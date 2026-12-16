@@ -57,7 +57,8 @@ gate_json=""
 gate_text=""
 for weight in heavy light; do
     holders=$(gate_holders "$weight")
-    waiting=$(find "$(gate_dir "$weight")/queue" -type f 2>/dev/null | wc -l | tr -d ' ')
+    waiting=0
+    [ ! -d "$(gate_dir "$weight")/queue" ] || waiting=$(find "$(gate_dir "$weight")/queue" -type f | wc -l | tr -d ' ')
     gate_json="$gate_json${gate_json:+,}$(json_string "$weight"):{\"held_by\":[$(printf '%s\n' "$holders" | sed '/^$/d' | while read -r line; do json_string "$line"; printf ','; done | sed 's/,$//')],\"waiting\":$waiting}"
     gate_text="$gate_text$(printf '\ngate %-5s %s, %s waiting' "$weight" "$(printf '%s\n' "${holders:-free}" | paste -sd, -)" "$waiting")"
 done
