@@ -4,8 +4,9 @@
 # every fleet host. ROLE defaults to every role the host profile lists. Per role:
 #
 #   1. build the tag from `git archive` (not the working tree) into
-#      <data>/releases/<tag>/<role>, write SHA256SUMS and COMMIT; a built release is reused
-#   2. verify its checksums
+#      <data>/releases/<tag>/<role>, write SHA256SUMS and COMMIT; a built release is reused. The
+#      compose runtime builds the project's image instead and writes its compose.yaml
+#   2. verify its checksums (and, for compose, that the image is still the one built)
 #   3. back up the role's data_dir (server roles that have one) to <data>/backups/
 #   4. swap <data>/current-<role> to the new release, restart the service by its runtime
 #   5. health check: health_url answers 2xx (and version_url names the commit) within
@@ -25,6 +26,8 @@ roles=$(roles_here "${1:-}")
 tag=$(head_tag)
 [ -n "$tag" ] || die "$EXIT_UNTESTED" "HEAD carries no vX.Y.Z tag: deploy a release (git pull, or git checkout vX.Y.Z), or run just release"
 commit=$(git rev-parse "$tag^{commit}")
+# What the service reports at its version route; project.sh's start_command and container_env read them.
+export RELEASE_COMMIT=$commit RELEASE_TAG=$tag
 
 # build ROLE FOLDER: the tag's tree, built by the project's build_role into FOLDER.
 build() {
@@ -34,11 +37,14 @@ build() {
     rm -rf "$folder.partial"
     mkdir -p "$folder.partial"
     say "$role: build $tag"
-    if ! build_role "$role" "$source" "$folder.partial"; then
+    if [ "$(runtime_of "$role")" = compose ]; then
+        build_image "$role" "$source" "$folder.partial" || { rm -rf "$source" "$folder.partial"; die "$EXIT_FAIL" "$role: the image build of $tag failed; nothing changed on this machine"; }
+    elif ! build_role "$role" "$source" "$folder.partial"; then
         rm -rf "$source" "$folder.partial"
         die "$EXIT_FAIL" "$role: the build of $tag failed; nothing changed on this machine"
     fi
     rm -rf "$source"
+    runtime_of "$role" >"$folder.partial/RUNTIME"
     run_script "$role" >"$folder.partial/run"
     chmod +x "$folder.partial/run"
     printf '%s\n' "$commit" >"$folder.partial/COMMIT"
@@ -48,6 +54,15 @@ build() {
     mv "$folder.partial" "$folder"
 }
 
+# build_image ROLE SOURCE FOLDER: the project's image as <project>-<role>:<tag>, its id in
+# FOLDER/IMAGE and the compose.yaml that runs it.
+build_image() {
+    local image="$PROJECT-$1:$tag"
+    image_build "$1" "$2" "$image" || return 1
+    printf '%s %s\n' "$image" "$(docker image inspect --format '{{.Id}}' "$image")" >"$3/IMAGE"
+    compose_file "$1" "$image" >"$3/compose.yaml"
+}
+
 # run_script ROLE: the start script of a release: the project's start command, with the role's
 # cofre keys (names only) injected by `cofre run`.
 run_script() {
@@ -55,8 +70,13 @@ run_script() {
     keys=$(host_get "$role" cofre_keys | tr ' ' ',')
     port=$(host_get "$role" port)
     data_dir=$(host_get "$role" data_dir)
-    command=$(start_command "$role" "${port:-$(default_port "$role")}" "$data_dir")
+    if [ "$(runtime_of "$role")" = compose ]; then
+        command="docker compose -f compose.yaml up -d --remove-orphans"
+    else
+        command=$(start_command "$role" "${port:-$(default_port "$role")}" "$data_dir")
+    fi
     printf '#!/bin/sh\n# %s %s %s, written by just deploy\ncd "$(dirname "$0")" || exit 1\n' "$PROJECT" "$role" "$tag"
+    printf 'export RELEASE_COMMIT=%s RELEASE_TAG=%s\n' "$commit" "$tag"
     if [ -n "$keys" ]; then
         printf 'exec cofre run --scope personal --only %s -- %s\n' "$keys" "$command"
     else
@@ -81,7 +101,8 @@ backup() {
 status=0
 for role in $roles; do
     folder="$RELEASES/$tag/$role"
-    if verify_release "$folder" && [ "$(cat "$folder/COMMIT")" = "$commit" ]; then
+    if verify_release "$folder" && [ "$(cat "$folder/COMMIT")" = "$commit" ] \
+        && [ "$(cat "$folder/RUNTIME" 2>/dev/null)" = "$(runtime_of "$role")" ]; then
         say "$role: $tag is built already"
     else
         build "$role" "$folder"

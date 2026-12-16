@@ -43,6 +43,34 @@ check "every role" "server app" "$(roles_here)"
 check "one role" "app" "$(roles_here app)"
 check "unknown role exits 2" "2" "$( (roles_here nope >/dev/null 2>&1) && echo 0 || echo $?)"
 
+. "$(dirname "$0")/runtime.sh"
+cat >"$scratch/compose.toml" <<'TOML'
+roles = ["server"]
+[server]
+port = 9000
+data_dir = "/srv/data"
+cofre_keys = ["DB_URL"]
+TOML
+HOST_TOML="$scratch/compose.toml"
+container_port() { printf '8080\n'; }
+container_env() { printf 'LEDGER_COMMIT=%s\nLEDGER_TAG=%s\n' "$RELEASE_COMMIT" "$RELEASE_TAG"; }
+expected="# $PROJECT server demo:v1, written by just deploy
+name: $PROJECT-server
+services:
+  server:
+    image: \"demo:v1\"
+    restart: unless-stopped
+    ports:
+      - \"127.0.0.1:9000:8080\"
+    environment:
+      - \"LEDGER_COMMIT=abc\"
+      - \"LEDGER_TAG=v1\"
+      - \"DB_URL\"
+    volumes:
+      - \"/srv/data:/data\""
+check "compose file" "$expected" "$(RELEASE_COMMIT=abc RELEASE_TAG=v1 compose_file server demo:v1)"
+HOST_TOML="$scratch/host.toml"
+
 (
     cd "$scratch"
     git init -q repo && cd repo

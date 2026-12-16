@@ -27,9 +27,10 @@ default_data_dir() { printf '\n'; }
 # health_url ROLE PORT: what answers 2xx when the role is up.
 health_url() { printf 'http://127.0.0.1:%s/accounts/health-probe\n' "$2"; }
 
-# version_url_of ROLE PORT (optional, not defined here): a URL whose body names the running commit;
-# `just host init` writes it as version_url, and deploy then checks the commit, not only health.
-# The ledger API has no such route: adding one is a change to the shared contract.
+# version_url_of ROLE PORT: `GET /version` names the commit the service runs (LEDGER_COMMIT, from
+# deploy's RELEASE_COMMIT); `just host init` writes it as version_url, so a deploy is healthy only
+# when the commit it built is the one answering.
+version_url_of() { printf 'http://127.0.0.1:%s/version\n' "$2"; }
 
 # build_role ROLE SOURCE OUT: build ROLE from the exported tag in SOURCE into the release folder
 # OUT. The cargo target folder is kept between deploys, so a release rebuilds only what changed.
@@ -42,4 +43,11 @@ build_role() {
 
 # start_command ROLE PORT DATA_DIR: the command line that runs ROLE from its release folder.
 # Without LEDGER_DATABASE_URL (a cofre key) the service keeps events in memory.
-start_command() { printf 'env LEDGER_LISTEN=127.0.0.1:%s ./bin/ledger-http serve\n' "$2"; }
+start_command() {
+    printf 'env LEDGER_LISTEN=127.0.0.1:%s LEDGER_COMMIT="$RELEASE_COMMIT" LEDGER_TAG="$RELEASE_TAG" ./bin/ledger-http serve\n' "$2"
+}
+
+# The compose runtime: the Dockerfile's image (ledger-http on 0.0.0.0:8080), told its commit and tag.
+image_build() { docker build --quiet --tag "$3" "$2" >/dev/null; }
+container_port() { printf '8080\n'; }
+container_env() { printf 'LEDGER_COMMIT=%s\nLEDGER_TAG=%s\n' "$RELEASE_COMMIT" "$RELEASE_TAG"; }
