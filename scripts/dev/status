@@ -34,17 +34,16 @@ for role in $(roles_here); do
     fi
     up=false
     running "$role" && up=true
-    health=unhealthy
     url=$(host_get "$role" health_url)
-    if $up && [ -n "$url" ] && curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then health=healthy; fi
+    IFS=$'\t' read -r health detail <<<"$(status_health "$role" "$commit")"
     backup=$(latest_file "$BACKUPS"/"$role"-*.tar.gz)
     schema=$(live_schema "$role")
     receipt=$(latest_file "$RECEIPTS"/*-"$role"-*.json)
     if $json; then
-        rows="$rows${rows:+,}{\"role\":$(json_string "$role"),\"runtime\":$(json_string "$(runtime_of "$role")"),\"tag\":$(json_string "$tag"),\"commit\":$(json_string "$commit"),\"running\":$up,\"health\":$(json_string "$health"),\"health_url\":$(json_string "$url"),\"schema\":$(json_string "$schema"),\"previous\":$(json_string "$([ -n "$previous" ] && basename "$(dirname "$previous")")"),\"last_backup\":$(json_string "$backup"),\"last_receipt\":$(cat "$receipt" 2>/dev/null || echo null)}"
+        rows="$rows${rows:+,}{\"role\":$(json_string "$role"),\"runtime\":$(json_string "$(runtime_of "$role")"),\"tag\":$(json_string "$tag"),\"commit\":$(json_string "$commit"),\"running\":$up,\"health\":$(json_string "$health"),\"health_url\":$(json_string "$url"),\"health_detail\":$(json_string "$detail"),\"schema\":$(json_string "$schema"),\"previous\":$(json_string "$([ -n "$previous" ] && basename "$(dirname "$previous")")"),\"last_backup\":$(json_string "$backup"),\"last_receipt\":$(cat "$receipt" 2>/dev/null || echo null)}"
     else
         printf '\n[%s] runtime %s\n  release   %s %s\n  running   %s, %s (%s)\n  schema    %s\n  previous  %s\n  backup    %s\n  receipt   %s\n' \
-            "$role" "$(runtime_of "$role")" "${tag:-none}" "$commit" "$up" "$health" "$url" "${schema:-none}" \
+            "$role" "$(runtime_of "$role")" "${tag:-none}" "$commit" "$up" "$health" "$detail" "${schema:-none}" \
             "$([ -n "$previous" ] && basename "$(dirname "$previous")" || echo none)" "${backup:-none}" \
             "$([ -n "$receipt" ] && cat "$receipt" || echo none)"
     fi
