@@ -398,6 +398,30 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # In the reference (pingu1m/rust-template), MANIFEST and STANDARD must be what conform --write
+    # makes of its files: a kit file changed after --write is a breach, so a stale MANIFEST is never
+    # tagged. The same check runs on this repository's own kit when it is the reference.
+    ref="$scratch/reference"
+    mkdir -p "$ref/docs"
+    cp -Rp "$ROOT/scripts" "$ref/"
+    cp -p "$ROOT/justfile" "$ref/justfile"
+    cp -p "$ROOT/docs/dev-flow.md" "$ref/docs/dev-flow.md"
+    cd "$ref" && git init -q && git remote add origin https://github.com/pingu1m/rust-template.git
+    conform() { "$ref/scripts/dev/conform" "$@" >/dev/null 2>&1 && echo 0 || echo $?; }
+    check "the reference after --write conforms" "0" "$(conform --write)"
+    printf '# edited after --write\n' >>scripts/dev/status
+    check "a kit file changed after --write: exit 2" "2" "$(conform)"
+    check "it says to run conform --write" "yes" "$(said=$("$ref/scripts/dev/conform" 2>&1 || true); case $said in *"stale"*"conform --write"*) echo yes ;; *) echo no ;; esac)"
+    check "--write makes it current again" "0" "$(conform --write)"
+    printf '# edited\n## A heading of its own\n' >>docs/dev-flow.md
+    check "a STANDARD that no longer matches the doc: exit 2" "2" "$(conform)"
+    if kit_canonical; then
+        check "this reference's MANIFEST and STANDARD are current" "0" "$( (cd "$ROOT" && env -u DEV_FLOW_KIT_ONLY scripts/dev/conform) >/dev/null 2>&1; echo $?)"
+    fi
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # A faithful copy conforms; each kind of drift is exit 2; a verb of the project's own is fine.
     copy="$scratch/conform"
     mkdir -p "$copy/docs"
