@@ -144,8 +144,11 @@ A role may also have to **settle**: with `settle = N` (seconds, per role; defaul
 new release only if its health holds every second for N seconds after it first answers, and its
 cgroup (its systemd unit's, else the container's) spends less than `max_memory_stall_pct` (default
 25) of that time fully stalled on memory (Linux PSI); otherwise it rolls back, exit 13. It says the
-memory peak and warns over 80% of the limit. Where there is no PSI (macOS) it settles on health alone,
-and says so. A release that opens its data with more memory than the box has passes the first
+memory peak and warns over 80% of the limit. It measures where the role runs: `project_memory_stall_us ROLE`
+(microseconds fully stalled so far) and `project_memory_peak ROLE` (`PEAK MAX` in bytes) in
+`project.sh` win when defined, for example over the ssh a `project` role is deployed with; a
+`project` role without them is never measured on this machine. Where nothing can be measured
+(macOS, no hook) it settles on health alone, and says so. A release that opens its data with more memory than the box has passes the first
 health check, then stalls the box: settling catches it.
 
 `runtime` is how the role runs: `launchd` (a macOS user agent, `dev.<project>.<role>`), `systemd` (a

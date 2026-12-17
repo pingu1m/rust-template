@@ -9,7 +9,8 @@ CMD="selftest"
 # environment overrides (a fixture project below proves none leaks in).
 unset DELIVERY GATE_WEIGHT MIGRATIONS_DIR DEPLOY_TOOLS DEV_FLOW_GATE_WEIGHT DEV_FLOW_GATE_PRIORITY \
     DEV_FLOW_DATA_HOME DEV_FLOW_PROJECT_LOCK
-unset -f project_version release_schema_of live_schema_of health_check open_memory_mb
+unset -f project_version release_schema_of live_schema_of health_check open_memory_mb \
+    project_memory_stall_us project_memory_peak
 delivery() { kit_delivery; }
 kit_paths
 export DEV_FLOW_KIT_ONLY=1
@@ -434,6 +435,34 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     health_check() { return 0; }
     rm -f "$cg/memory.pressure"
     check "no pressure to read: kept on health alone, and said" "yes" "$(said=$( (HOST_TOML="$scratch/settle.toml" settled server abc) 2>&1); [ $? -eq 0 ] && case $said in *"no memory pressure"*) echo yes ;; *) echo no ;; esac)"
+    # A role another box runs (runtime project): this machine's cgroup says nothing about it.
+    printf '[server]\nruntime = "project"\nsettle = 2\n' >"$scratch/remote.toml"
+    remote_rc() { (HOST_TOML="$scratch/remote.toml" settled server abc) >/dev/null 2>&1; echo $?; }
+    psi 0; ( sleep 1; psi 1000000 ) &
+    check "a remote role is not rolled back for this machine's stall" "0" "$(remote_rc)"
+    wait
+    psi 0; printf '100\n' >"$cg/memory.max"; printf '95\n' >"$cg/memory.peak"
+    said=$( (HOST_TOML="$scratch/remote.toml" settled server abc) 2>&1)
+    check "nor warned for this machine's peak" "no" "$(case $said in *warning*) echo yes ;; *) echo no ;; esac)"
+    check "and it says it settled on health alone" "yes" "$(case $said in *"health alone"*) echo yes ;; *) echo no ;; esac)"
+    rm -f "$cg/memory.peak" "$cg/memory.max"
+    # project.sh's hooks measure where the role runs, and win over this machine's cgroup.
+    remote_stall="$scratch/remote-stall"; echo 0 >"$remote_stall"
+    project_memory_stall_us() { cat "$remote_stall"; }
+    project_memory_peak() { echo "90 100"; }
+    ( sleep 1; echo 1000000 >"$remote_stall" ) &
+    said=$( (HOST_TOML="$scratch/remote.toml" settled server abc) 2>&1); rc=$?
+    wait
+    check "project_memory_stall_us: the remote box stalled half the time: not kept" "1" "$rc"
+    check "project_memory_peak: its peak is the one warned about" "yes" "$(case $said in *warning*80%*) echo yes ;; *) echo no ;; esac)"
+    echo 0 >"$remote_stall"; psi 0; ( sleep 1; psi 1000000 ) &
+    check "with the hooks, this machine's stall does not count" "0" "$(remote_rc)"
+    wait
+    printf '[server]\nruntime = "process"\nsettle = 2\n' >"$scratch/local-hook.toml"
+    echo 0 >"$remote_stall"; ( sleep 1; echo 1000000 >"$remote_stall" ) &
+    check "the hooks win for a local runtime too" "1" "$( (HOST_TOML="$scratch/local-hook.toml" settled server abc) >/dev/null 2>&1; echo $?)"
+    wait
+    unset -f project_memory_stall_us project_memory_peak
     unset -f health_check
     exit "$failures"
 ) || failures=$((failures + $?))

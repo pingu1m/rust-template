@@ -224,10 +224,14 @@ memory_cgroup() {
     fi
 }
 
-# memory_stall_us ROLE: the microseconds ROLE's cgroup (else the machine, /proc/pressure/memory)
-# spent fully stalled on memory so far; empty where Linux PSI is not there.
+# memory_stall_us ROLE: the microseconds ROLE spent fully stalled on memory so far, measured where
+# it runs: project.sh's project_memory_stall_us ROLE when defined; nothing for a role another box
+# runs (runtime project), never this machine's; else its cgroup on this machine (else the machine,
+# /proc/pressure/memory). Empty where it cannot be measured.
 memory_stall_us() {
     local dir file
+    if command -v project_memory_stall_us >/dev/null 2>&1; then project_memory_stall_us "$1"; return; fi
+    [ "$(host_get "$1" runtime)" != project ] || return 0
     dir=$(memory_cgroup "$1")
     file=${dir:+$dir/memory.pressure}
     [ -n "$file" ] || file=${DEV_FLOW_PROC_PRESSURE:-/proc/pressure/memory}
@@ -235,40 +239,55 @@ memory_stall_us() {
     awk '/^full/ { for (i = 1; i <= NF; i++) if ($i ~ /^total=/) { sub(/^total=/, "", $i); print $i } }' "$file"
 }
 
+# memory_peak ROLE: "PEAK MAX" in bytes, where ROLE runs: project.sh's project_memory_peak ROLE when
+# defined; nothing for runtime project; else its cgroup's memory.peak and memory.max (else the
+# machine's memory). Empty where it cannot be measured.
+memory_peak() {
+    local dir peak max
+    if command -v project_memory_peak >/dev/null 2>&1; then project_memory_peak "$1"; return; fi
+    [ "$(host_get "$1" runtime)" != project ] || return 0
+    dir=$(memory_cgroup "$1")
+    [ -n "$dir" ] || return 0
+    peak=$(cat "$dir/memory.peak" 2>/dev/null || true)
+    max=$(cat "$dir/memory.max" 2>/dev/null || true)
+    case "$max" in '' | max) max=$(awk '/^MemTotal:/ { print $2 * 1024 }' /proc/meminfo 2>/dev/null || true) ;; esac
+    [ -z "$peak" ] || [ -z "$max" ] || printf '%s %s\n' "$peak" "$max"
+}
+
 # settled ROLE COMMIT: a new release stays only if it holds health_once every second for `settle`
 # seconds after it first answered (host profile, per role; 0 or unset: at once), and its cgroup
 # spends less than max_memory_stall_pct (default 25) of that time fully stalled on memory. Says the
 # cgroup's memory peak, with a warning at 80% of its limit (memory.max, else the machine's memory).
 settled() {
-    local role=$1 commit=$2 settle limit waited=0 before after stalled dir peak max
+    local role=$1 commit=$2 settle limit waited=0 before after stalled peak max started elapsed
     settle=$(host_get "$role" settle)
     settle=${settle:-0}
     [ "$settle" -gt 0 ] 2>/dev/null || return 0
     limit=$(host_get "$role" max_memory_stall_pct)
     limit=${limit:-25}
     before=$(memory_stall_us "$role")
+    started=$SECONDS
     while [ "$waited" -lt "$settle" ]; do
         sleep 1
         waited=$((waited + 1))
         health_once "$role" "$commit" || { say "$role: lost its health $waited s after it first answered (settle $settle s)"; return 1; }
     done
     after=$(memory_stall_us "$role")
-    dir=$(memory_cgroup "$role")
-    peak=$(cat "${dir:-/nonexistent}/memory.peak" 2>/dev/null || true)
-    max=$(cat "${dir:-/nonexistent}/memory.max" 2>/dev/null || true)
-    case "$max" in '' | max) max=$(awk '/^MemTotal:/ { print $2 * 1024 }' /proc/meminfo 2>/dev/null || true) ;; esac
+    read -r peak max <<<"$(memory_peak "$role")" || true
     if [ -n "$peak" ] && [ -n "$max" ] && [ "$max" -gt 0 ]; then
         say "$role: memory peaked at $((peak / 1048576)) MiB of $((max / 1048576)) MiB"
         [ $((peak * 100)) -lt $((max * 80)) ] \
             || say "$role: warning: that is over 80% of its memory; give it more before the data grows"
     fi
     if [ -z "$before" ] || [ -z "$after" ]; then
-        say "$role: healthy for $settle s; no memory pressure to read here (Linux PSI), so kept on health alone"
+        say "$role: healthy for $settle s; no memory pressure to read where it runs (Linux PSI; for runtime project, project.sh's project_memory_stall_us), so kept on health alone"
         return 0
     fi
-    stalled=$(((after - before) / (settle * 10000)))
+    elapsed=$((SECONDS - started))
+    [ "$elapsed" -ge "$settle" ] || elapsed=$settle
+    stalled=$(((after - before) / (elapsed * 10000)))
     if [ "$stalled" -ge "$limit" ]; then
-        say "$role: spent $stalled% of the $settle s after it answered stalled on memory (limit $limit%)"
+        say "$role: spent $stalled% of the $elapsed s after it answered stalled on memory (limit $limit%)"
         return 1
     fi
     say "$role: healthy for $settle s, $stalled% of it stalled on memory"
