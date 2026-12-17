@@ -140,6 +140,14 @@ to name the commit `just deploy` built: deploy passes it as `LEDGER_COMMIT` and 
 (`RELEASE_COMMIT` and `RELEASE_TAG` in `scripts/dev/project.sh`), so an old process still answering
 counts as unhealthy and is rolled back.
 
+A role may also have to **settle**: with `settle = N` (seconds, per role; default 0) deploy keeps a
+new release only if its health holds every second for N seconds after it first answers, and its
+cgroup (its systemd unit's, else the container's) spends less than `max_memory_stall_pct` (default
+25) of that time fully stalled on memory (Linux PSI); otherwise it rolls back, exit 13. It says the
+memory peak and warns over 80% of the limit. Where there is no PSI (macOS) it settles on health alone,
+and says so. A release that opens its data with more memory than the box has passes the first
+health check, then stalls the box: settling catches it.
+
 `runtime` is how the role runs: `launchd` (a macOS user agent, `dev.<project>.<role>`), `systemd` (a
 Linux user unit, `<project>-<role>.service`), `compose` (a docker compose project `<project>-<role>`
 running the image `just deploy` builds from the `Dockerfile` as `<project>-<role>:<tag>`, published

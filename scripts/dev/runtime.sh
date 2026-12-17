@@ -181,33 +181,97 @@ running() {
 
 # healthy ROLE COMMIT: polls the role's health_url until it answers 2xx (and, when version_url is
 # set, until that body names COMMIT), for health_timeout seconds (default 30).
-healthy() {
-    local role=$1 commit=$2 url version_url timeout waited=0
+# health_once ROLE COMMIT: one probe: project.sh's health_check ROLE COMMIT where the role has no
+# health_url (health without HTTP: a CLI, a socket, a file; it alone decides), else the role runs,
+# health_url answers 2xx and version_url (when set) names COMMIT.
+health_once() {
+    local role=$1 commit=$2 url version_url
     url=$(host_get "$role" health_url)
-    version_url=$(host_get "$role" version_url)
-    timeout=$(host_get "$role" health_timeout)
-    timeout=${timeout:-30}
     if command -v health_check >/dev/null 2>&1 && [ -z "$url" ]; then
-        # project.sh's health_check ROLE COMMIT: health without HTTP (a CLI, a socket, a file); it
-        # alone decides, so a role with no long-running service can still be checked.
-        while [ "$waited" -lt "$timeout" ]; do
-            if health_check "$role" "$commit"; then return 0; fi
-            sleep 1
-            waited=$((waited + 1))
-        done
-        return 1
+        health_check "$role" "$commit"
+        return
     fi
     [ -n "$url" ] || die "$EXIT_CONFIG" "$HOST_TOML: [$role] has no health_url (nor project.sh a health_check)"
+    version_url=$(host_get "$role" version_url)
+    running "$role" && curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null || return 1
+    [ -z "$version_url" ] || curl -fsS --max-time 5 "$version_url" 2>/dev/null | grep -q "$commit"
+}
+
+# healthy ROLE COMMIT: health_once passes within health_timeout seconds (default 30).
+healthy() {
+    local role=$1 commit=$2 timeout waited=0
+    timeout=$(host_get "$role" health_timeout)
+    timeout=${timeout:-30}
     while [ "$waited" -lt "$timeout" ]; do
-        if running "$role" && curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null; then
-            if [ -z "$version_url" ] || curl -fsS --max-time 5 "$version_url" 2>/dev/null | grep -q "$commit"; then
-                return 0
-            fi
-        fi
+        if health_once "$role" "$commit"; then return 0; fi
         sleep 1
         waited=$((waited + 1))
     done
     return 1
+}
+
+# memory_cgroup ROLE: the cgroup folder whose memory.pressure counts ROLE: its systemd unit's, else
+# the machine's (a container's own). Empty where there is none (not Linux, cgroup v1).
+memory_cgroup() {
+    local root=${DEV_FLOW_CGROUP_ROOT:-/sys/fs/cgroup} group=""
+    if [ "$(host_get "$1" runtime)" = systemd ]; then
+        group=$(systemctl --user show -p ControlGroup --value "$(unit_of "$1")" 2>/dev/null || true)
+    fi
+    if [ -n "$group" ] && [ -r "$root$group/memory.pressure" ]; then
+        printf '%s\n' "$root$group"
+    elif [ -r "$root/memory.pressure" ]; then
+        printf '%s\n' "$root"
+    fi
+}
+
+# memory_stall_us ROLE: the microseconds ROLE's cgroup (else the machine, /proc/pressure/memory)
+# spent fully stalled on memory so far; empty where Linux PSI is not there.
+memory_stall_us() {
+    local dir file
+    dir=$(memory_cgroup "$1")
+    file=${dir:+$dir/memory.pressure}
+    [ -n "$file" ] || file=${DEV_FLOW_PROC_PRESSURE:-/proc/pressure/memory}
+    [ -r "$file" ] || return 0
+    awk '/^full/ { for (i = 1; i <= NF; i++) if ($i ~ /^total=/) { sub(/^total=/, "", $i); print $i } }' "$file"
+}
+
+# settled ROLE COMMIT: a new release stays only if it holds health_once every second for `settle`
+# seconds after it first answered (host profile, per role; 0 or unset: at once), and its cgroup
+# spends less than max_memory_stall_pct (default 25) of that time fully stalled on memory. Says the
+# cgroup's memory peak, with a warning at 80% of its limit (memory.max, else the machine's memory).
+settled() {
+    local role=$1 commit=$2 settle limit waited=0 before after stalled dir peak max
+    settle=$(host_get "$role" settle)
+    settle=${settle:-0}
+    [ "$settle" -gt 0 ] 2>/dev/null || return 0
+    limit=$(host_get "$role" max_memory_stall_pct)
+    limit=${limit:-25}
+    before=$(memory_stall_us "$role")
+    while [ "$waited" -lt "$settle" ]; do
+        sleep 1
+        waited=$((waited + 1))
+        health_once "$role" "$commit" || { say "$role: lost its health $waited s after it first answered (settle $settle s)"; return 1; }
+    done
+    after=$(memory_stall_us "$role")
+    dir=$(memory_cgroup "$role")
+    peak=$(cat "${dir:-/nonexistent}/memory.peak" 2>/dev/null || true)
+    max=$(cat "${dir:-/nonexistent}/memory.max" 2>/dev/null || true)
+    case "$max" in '' | max) max=$(awk '/^MemTotal:/ { print $2 * 1024 }' /proc/meminfo 2>/dev/null || true) ;; esac
+    if [ -n "$peak" ] && [ -n "$max" ] && [ "$max" -gt 0 ]; then
+        say "$role: memory peaked at $((peak / 1048576)) MiB of $((max / 1048576)) MiB"
+        [ $((peak * 100)) -lt $((max * 80)) ] \
+            || say "$role: warning: that is over 80% of its memory; give it more before the data grows"
+    fi
+    if [ -z "$before" ] || [ -z "$after" ]; then
+        say "$role: healthy for $settle s; no memory pressure to read here (Linux PSI), so kept on health alone"
+        return 0
+    fi
+    stalled=$(((after - before) / (settle * 10000)))
+    if [ "$stalled" -ge "$limit" ]; then
+        say "$role: spent $stalled% of the $settle s after it answered stalled on memory (limit $limit%)"
+        return 1
+    fi
+    say "$role: healthy for $settle s, $stalled% of it stalled on memory"
 }
 
 # write_receipt ROLE TAG COMMIT OUTCOME [FROM]: one JSON line per deploy or rollback. The globals

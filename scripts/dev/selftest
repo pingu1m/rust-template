@@ -398,6 +398,47 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # settle: a new release stays only if it holds health for `settle` seconds after the swap and
+    # spends less than max_memory_stall_pct of that time stalled on memory (PSI); peak over 80% warns.
+    . "$ROOT/scripts/dev/runtime.sh"
+    cg="$scratch/cgroup" && mkdir -p "$cg"
+    export DEV_FLOW_CGROUP_ROOT="$cg" DEV_FLOW_PROC_PRESSURE="$scratch/no-proc-pressure"
+    printf '[server]\nruntime = "process"\nsettle = 2\n' >"$scratch/settle.toml"
+    psi() { printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=%s\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=%s\n' "$1" "$1" >"$cg/memory.pressure"; }
+    settle_rc() { (HOST_TOML="$scratch/settle.toml" settled server abc) >/dev/null 2>&1; echo $?; }
+    health_check() { return 0; }
+    printf '[server]\nruntime = "process"\n' >"$scratch/nosettle.toml"
+    check "no settle: settled at once" "0" "$( (HOST_TOML="$scratch/nosettle.toml" settled server abc) >/dev/null 2>&1; echo $?)"
+    psi 0
+    check "healthy for the settle time, no stall: kept" "0" "$(settle_rc)"
+    psi 0; ( sleep 1; psi 1000000 ) &
+    check "stalled half of 2 s on memory: not kept" "1" "$(settle_rc)"
+    wait
+    psi 0; ( sleep 1; psi 400000 ) &
+    check "stalled a fifth of it: kept" "0" "$(settle_rc)"
+    wait
+    psi 0
+    printf '[server]\nruntime = "process"\nsettle = 2\nmax_memory_stall_pct = 10\n' >"$scratch/strict.toml"
+    ( sleep 1; psi 400000 ) &
+    check "max_memory_stall_pct sets the limit" "1" "$( (HOST_TOML="$scratch/strict.toml" settled server abc) >/dev/null 2>&1; echo $?)"
+    wait
+    psi 0
+    printf '100\n' >"$cg/memory.max"; printf '90\n' >"$cg/memory.peak"
+    check "a peak over 80% of the limit warns" "yes" "$(said=$( (HOST_TOML="$scratch/settle.toml" settled server abc) 2>&1); case $said in *warning*80%*) echo yes ;; *) echo no ;; esac)"
+    rm -f "$cg/memory.peak" "$cg/memory.max"
+    psi 0; n=0
+    health_check() { n=$((n + 1)); [ -f "$scratch/settle-drop" ] && return 1; return 0; }
+    ( sleep 1; touch "$scratch/settle-drop" ) &
+    check "health lost during the settle time: not kept" "1" "$(settle_rc)"
+    wait; rm -f "$scratch/settle-drop"
+    health_check() { return 0; }
+    rm -f "$cg/memory.pressure"
+    check "no pressure to read: kept on health alone, and said" "yes" "$(said=$( (HOST_TOML="$scratch/settle.toml" settled server abc) 2>&1); [ $? -eq 0 ] && case $said in *"no memory pressure"*) echo yes ;; *) echo no ;; esac)"
+    unset -f health_check
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # In the reference (pingu1m/rust-template), MANIFEST and STANDARD must be what conform --write
     # makes of its files: a kit file changed after --write is a breach, so a stale MANIFEST is never
     # tagged. The same check runs on this repository's own kit when it is the reference.
