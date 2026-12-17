@@ -272,7 +272,25 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     check "health_check: healthy with no health_url" "yes" "$(HOST_TOML="$scratch/nohttp.toml" healthy server abc && echo yes || echo no)"
     health_check() { return 1; }
     check "health_check: unhealthy" "no" "$(HOST_TOML="$scratch/nohttp.toml" healthy server abc && echo yes || echo no)"
+    # just status reports the probe deploy uses, against the running release's commit, and why it failed.
+    running() { return 0; }
+    health_check() { [ "$1 $2" = "server abc" ] || { echo "asked for $1 at $2" >&2; return 1; }; }
+    check "status: no health_url, healthy by health_check at the release's commit" $'healthy\thealth_check' "$(HOST_TOML="$scratch/nohttp.toml" status_health server abc)"
+    health_check() { echo "checking"; echo "engine: the worker is down" >&2; return 1; }
+    check "status: health_check's last line is the reason" $'unhealthy\tengine: the worker is down' "$(HOST_TOML="$scratch/nohttp.toml" status_health server abc)"
+    health_check() { return 3; }
+    check "status: a silent health_check, its exit code" $'unhealthy\thealth_check exited 3' "$(HOST_TOML="$scratch/nohttp.toml" status_health server abc)"
+    check "status: no release, nothing to probe" $'unhealthy\tno release here' "$(HOST_TOML="$scratch/nohttp.toml" status_health server "")"
+    running() { return 1; }
+    check "status: not running" $'unhealthy\tnot running' "$(HOST_TOML="$scratch/nohttp.toml" status_health server abc)"
     unset -f health_check
+    running() { return 0; }
+    printf '[server]\nruntime = "process"\nhealth_url = "http://h/health"\nversion_url = "http://h/version"\n' >"$scratch/http.toml"
+    curl() { case "$*" in *version*) echo '{"commit":"abc"}' ;; esac; }
+    check "status: health_url and version_url name the release's commit" $'healthy\thttp://h/health' "$(HOST_TOML="$scratch/http.toml" status_health server abc)"
+    check "status: version_url names another commit" $'unhealthy\thttp://h/health did not answer 2xx, or http://h/version does not name def' "$(HOST_TOML="$scratch/http.toml" status_health server def)"
+    check "status: no health_url nor health_check" $'unhealthy\tselftest: '"$scratch/nohttp.toml"': [server] has no health_url (nor project.sh a health_check)' "$(HOST_TOML="$scratch/nohttp.toml" status_health server abc)"
+    unset -f running curl
     check "DEV_FLOW_DATA_HOME moves the data home" "$scratch/apphome" "$(DEV_FLOW_DATA_HOME="$scratch/apphome" bash -c '. "$1/scripts/dev/lib.sh"; echo "$DATA_HOME"' _ "$ROOT")"
     exit "$failures"
 ) || failures=$((failures + $?))
