@@ -131,6 +131,31 @@ require_host() {
 
 host_get() { toml_get "$HOST_TOML" "$1" "$2"; }
 
+# HOST_PROFILE_SCHEMA: the host profile layout `just host init` writes; deploy and rollback refuse
+# an older one, so a host never deploys on a profile an app's own scripts wrote before the kit.
+HOST_PROFILE_SCHEMA=1
+
+# host_profile_schema: the profile's profile_schema; a profile 1.0.0's host init wrote (it names
+# the machine-wide gate setting) is 1; any other profile without the line is 0.
+host_profile_schema() {
+    local schema
+    schema=$(host_get "" profile_schema)
+    if [ -z "$schema" ] && grep -q 'written by just host init' "$HOST_TOML" 2>/dev/null \
+        && grep -q 'gate_slots and light_gate_slots: set them once per machine' "$HOST_TOML" 2>/dev/null; then
+        schema=1
+    fi
+    printf '%s\n' "${schema:-0}"
+}
+
+# require_current_profile: exit 10 when this host's profile is older than HOST_PROFILE_SCHEMA.
+require_current_profile() {
+    require_host
+    local schema
+    schema=$(host_profile_schema)
+    [ "$schema" -ge "$HOST_PROFILE_SCHEMA" ] 2>/dev/null \
+        || die "$EXIT_CONFIG" "$HOST_TOML is a host profile of schema $schema, older than this dev flow's $HOST_PROFILE_SCHEMA (another tool wrote it): rewrite it with just host init --force and its --role, --runtime and --port, then deploy again"
+}
+
 # roles_here [ROLE]: the roles to act on: ROLE if this host runs it, else every role it runs.
 roles_here() {
     local roles

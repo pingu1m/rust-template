@@ -55,6 +55,7 @@ mkdir -p "$CONFIG_DIR"
     printf '# %s host profile for %s, written by just host init (docs/dev-flow.md#host-profile).\n' "$PROJECT" "$(hostname)"
     printf '# Outside git on purpose: it describes this machine. Secrets are cofre key names only.\n'
     printf 'project = "%s"\n' "$PROJECT"
+    printf 'profile_schema = %s       # the layout of this file; deploy refuses an older one\n' "$HOST_PROFILE_SCHEMA"
     printf 'roles = [%s]\n' "$(for role in $roles; do printf '"%s", ' "$role"; done | sed 's/, $//')"
     printf 'min_free_gb = 2          # test, release and deploy refuse (exit 10) under this much free disk\n'
     printf 'keep_backups = 5         # deploy keeps the newest N backups and release folders per role\n'

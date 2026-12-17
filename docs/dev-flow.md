@@ -118,6 +118,7 @@ cofre key).
 
 ```toml
 project = "rust-template"
+profile_schema = 1         # the layout of this file; deploy and rollback refuse an older one
 roles = ["server"]
 min_free_gb = 2            # test, release and deploy refuse under this much free disk
 keep_backups = 5           # backups and release folders kept per role
@@ -185,6 +186,11 @@ reference implementation is `scripts/dev/` in
 `scripts/dev/VERSION` (semver); the tag `dev-flow-vX.Y.Z` there is that version. A project copies
 it and adds its hooks in `scripts/dev/project.sh`, or keeps scripts of its own that meet the
 contract.
+
+**Adopting the kit:** rewrite every fleet host's profile with `just host init --force` before the
+first release. A profile another tool wrote (or one older than the kit's `profile_schema`) is
+refused by deploy and rollback (exit 10; `just release` then exits 14 naming the host), so no host
+deploys with a runtime its old profile names; `just conform` notes this machine's.
 
 `just conform` (and so `just test`) fails with exit 2, naming every breach, when a standard recipe
 (`lint-fast`, `test`, `test-slow`, `review`, `release`, `deploy`, `status`, `logs`, `rollback`,

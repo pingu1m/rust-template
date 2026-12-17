@@ -90,7 +90,7 @@ fi
 
 [ "$#" -le 1 ] || die "$EXIT_USAGE" "$usage"
 project_lock deploy
-require_host
+require_current_profile
 require_deploy_tools
 mkdir -p "$DATA_HOME"
 require_disk "$DATA_HOME"

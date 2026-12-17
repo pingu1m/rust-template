@@ -157,6 +157,19 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 ) || failures=$((failures + $?))
 
 (
+    # A host profile older than the kit's (an app's own scripts wrote it) is refused until rewritten.
+    prof="$scratch/profiles" && mkdir -p "$prof"
+    printf 'project = "x"\nprofile_schema = %s\n' "$HOST_PROFILE_SCHEMA" >"$prof/current.toml"
+    check "a current profile is accepted" "0" "$( (HOST_TOML="$prof/current.toml" require_current_profile) >/dev/null 2>&1; echo $?)"
+    printf '# x host profile for h, written by just host init (docs/dev-flow.md#host-profile).\n# gate_slots and light_gate_slots: set them once per machine in ~/.config/dev-flow/host.toml\nproject = "x"\n' >"$prof/v100.toml"
+    check "a profile 1.0.0 wrote (no profile_schema line) is schema 1" "1" "$(HOST_TOML="$prof/v100.toml" host_profile_schema)"
+    printf 'project = "x"\n[server]\nruntime = "process"\n' >"$prof/old.toml"
+    check "an older profile: exit 10" "10" "$( (HOST_TOML="$prof/old.toml" require_current_profile) >/dev/null 2>&1; echo $?)"
+    check "it says how to rewrite it" "yes" "$(said=$( (HOST_TOML="$prof/old.toml" require_current_profile) 2>&1); case $said in *"just host init --force"*) echo yes ;; *) echo no ;; esac)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
     # The delivery mode: project.sh's DELIVERY or delivery hook, then .copier-answers.yml, then gated.
     cd "$scratch" && mkdir -p delivery && cd delivery
     check "no answer: gated" "gated" "$(delivery)"
