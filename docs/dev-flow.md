@@ -208,6 +208,7 @@ notes. A project may add recipes and write its own text under these sections. Ne
 `version_url` shape, migration ids in another format) stay there; the contract still holds.
 
 An improvement goes to rust-template first: change `scripts/dev/`, raise `VERSION`, run
-`just conform --write`, release (the release tags `dev-flow-vX.Y.Z`). A project that copies the
+`just conform --write` last (in rust-template a MANIFEST or STANDARD that no longer matches the kit
+fails `just conform`, so a stale one is never tagged), release (the release tags `dev-flow-vX.Y.Z`). A project that copies the
 reference runs `just conform --update X.Y.Z`, adjusts `project.sh` if the new version asks, and
 releases. `just conform --remote` checks the copied `MANIFEST` and `STANDARD` against the tag.

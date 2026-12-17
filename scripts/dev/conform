@@ -61,6 +61,8 @@ write_standard() {
     exit_rows "$ROOT/docs/dev-flow.md"
 }
 
+write_manifest() { for file in $(kit_files); do (cd "$KIT" && sha256_of "$file"); done | awk '{ print $1, $2 }'; }
+
 check() {
     local problems="" file want got verb
     [ -s "$KIT/VERSION" ] || die "$EXIT_USAGE" "scripts/dev/VERSION is missing: vendor a version with just conform --update VERSION"
@@ -74,6 +76,14 @@ check() {
             [ "$got" = "$want" ] || notes="$notes\n  scripts/dev/$file: the project's own"
         fi
     done <"$KIT/MANIFEST"
+    if kit_canonical; then
+        # The reference: MANIFEST and STANDARD are what --write makes of its files, or a tag would
+        # carry a stale one and every copy would see its own files as the project's own.
+        [ "$(cat "$KIT/MANIFEST")" = "$(write_manifest)" ] \
+            || problems="$problems\n  scripts/dev/MANIFEST is stale (a kit file changed after it was written): run just conform --write"
+        [ "$(cat "$KIT/STANDARD")" = "$(write_standard)" ] \
+            || problems="$problems\n  scripts/dev/STANDARD is stale (the justfile or docs/dev-flow.md changed after it was written): run just conform --write"
+    fi
     for verb in $VERBS; do
         want=$(section verbs | recipe "$verb" /dev/stdin | head -n 1)
         got=$(recipe "$verb" "$ROOT/justfile" | head -n 1)
@@ -119,7 +129,7 @@ case "${1:-}" in
     --write)
         kit_canonical || die "$EXIT_USAGE" "--write makes a new version of the standard: only in pingu1m/rust-template (elsewhere: just conform --update VERSION)"
         write_standard >"$KIT/STANDARD"
-        for file in $(kit_files); do (cd "$KIT" && sha256_of "$file"); done | awk '{ print $1, $2 }' >"$KIT/MANIFEST"
+        write_manifest >"$KIT/MANIFEST"
         say "wrote MANIFEST and STANDARD for dev flow $(cat "$KIT/VERSION")"
         check
         ;;
