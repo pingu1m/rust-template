@@ -212,7 +212,7 @@ first release. A profile another tool wrote (or one older than the kit's `profil
 refused by deploy and rollback (exit 10; `just release` then exits 14 naming the host), so no host
 deploys with a runtime its old profile names; `just conform` notes this machine's. A profile
 written by hand in host init's layout (project, roles, a `[role]` table with its runtime) needs
-only the line `profile_schema = 1` under `project`: `just host init --check` says so, and
+only the line `profile_schema = 1` at its top level, before the first table: `just host init --check` says so, and
 `just host init --check --fix` adds it once its roles and runtimes are checked. Paths `project.sh`
 sets (`DEV_FLOW_DATA_HOME`, `DATA_HOME`, `XDG_*`) count: the kit derives its folders after loading it.
 

@@ -13,26 +13,35 @@ CMD="just host init"
 # role's table with a runtime (so adding profile_schema is all a hand-written one needs).
 host_init_layout() {
     local role
-    [ -n "$(host_get "" project)" ] && [ -n "$(host_get "" roles)" ] || return 1
+    [ -n "$(host_get "" roles)" ] || return 1
     for role in $(host_get "" roles); do [ -n "$(host_get "$role" runtime)" ] || return 1; done
 }
 
 # `just host init --check [--fix]`: is this machine's profile current? Exit 0, or 10 naming the line
-# to add; --fix adds it under `project` when the profile has host init's layout.
+# to add; --fix adds it at the top level, before the first table, when the profile has host init's
+# layout. Only the written line counts here, however the file is formatted (deploy also accepts a
+# profile 1.0.0's host init wrote without it; --check asks for the line there too).
 if [ "${1:-}" = --check ]; then
     require_host
-    if [ "$(host_profile_schema)" -ge "$HOST_PROFILE_SCHEMA" ] 2>/dev/null; then
-        say "$HOST_TOML: profile schema $(host_profile_schema), current"
+    schema=$(host_get "" profile_schema)
+    if [ "$schema" -ge "$HOST_PROFILE_SCHEMA" ] 2>/dev/null; then
+        say "$HOST_TOML: profile schema $schema, current"
         exit 0
     fi
-    host_init_layout || die "$EXIT_CONFIG" "$HOST_TOML has not host init's layout (project, roles, a [role] table with its runtime): rewrite it with just host init --force and its --role, --runtime and --port"
+    host_init_layout || die "$EXIT_CONFIG" "$HOST_TOML has not host init's layout (roles, a [role] table with its runtime): rewrite it with just host init --force and its --role, --runtime and --port"
     if [ "${2:-}" = --fix ]; then
-        awk -v line="profile_schema = $HOST_PROFILE_SCHEMA" '{ print } !done && $1 == "project" && $2 == "=" { print line; done = 1 }' \
-            "$HOST_TOML" >"$HOST_TOML.new" && mv "$HOST_TOML.new" "$HOST_TOML"
+        [ -z "$schema" ] || die "$EXIT_CONFIG" "$HOST_TOML says profile_schema = $schema, older than $HOST_PROFILE_SCHEMA: rewrite it with just host init --force"
+        awk -v line="profile_schema = $HOST_PROFILE_SCHEMA" '
+            !done && /^[[:space:]]*\[/ { print line; print ""; done = 1 }
+            { print }
+            END { if (!done) print line }
+        ' "$HOST_TOML" >"$HOST_TOML.new" && mv "$HOST_TOML.new" "$HOST_TOML"
+        [ "$(host_get "" profile_schema)" = "$HOST_PROFILE_SCHEMA" ] \
+            || die "$EXIT_CONFIG" "$HOST_TOML: could not add \`profile_schema = $HOST_PROFILE_SCHEMA\` at its top level: add it by hand, before the first table"
         say "$HOST_TOML: added \`profile_schema = $HOST_PROFILE_SCHEMA\`; check its roles and runtimes are this machine's"
         exit 0
     fi
-    die "$EXIT_CONFIG" "$HOST_TOML: add the line \`profile_schema = $HOST_PROFILE_SCHEMA\` under project (just host init --check --fix), after checking its roles and runtimes are this machine's"
+    die "$EXIT_CONFIG" "$HOST_TOML: add the line \`profile_schema = $HOST_PROFILE_SCHEMA\` at its top level, before the first table (just host init --check --fix), after checking its roles and runtimes are this machine's"
 fi
 
 roles="" runtime="" port="" data_dir="" keys="" force=false
