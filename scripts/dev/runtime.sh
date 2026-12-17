@@ -259,13 +259,14 @@ memory_peak() {
 # spends less than max_memory_stall_pct (default 25) of that time fully stalled on memory. Says the
 # cgroup's memory peak, with a warning at 80% of its limit (memory.max, else the machine's memory).
 settled() {
-    local role=$1 commit=$2 settle limit waited=0 before after stalled peak max
+    local role=$1 commit=$2 settle limit waited=0 before after stalled peak max started elapsed
     settle=$(host_get "$role" settle)
     settle=${settle:-0}
     [ "$settle" -gt 0 ] 2>/dev/null || return 0
     limit=$(host_get "$role" max_memory_stall_pct)
     limit=${limit:-25}
     before=$(memory_stall_us "$role")
+    started=$SECONDS
     while [ "$waited" -lt "$settle" ]; do
         sleep 1
         waited=$((waited + 1))
@@ -282,9 +283,11 @@ settled() {
         say "$role: healthy for $settle s; no memory pressure to read where it runs (Linux PSI; for runtime project, project.sh's project_memory_stall_us), so kept on health alone"
         return 0
     fi
-    stalled=$(((after - before) / (settle * 10000)))
+    elapsed=$((SECONDS - started))
+    [ "$elapsed" -ge "$settle" ] || elapsed=$settle
+    stalled=$(((after - before) / (elapsed * 10000)))
     if [ "$stalled" -ge "$limit" ]; then
-        say "$role: spent $stalled% of the $settle s after it answered stalled on memory (limit $limit%)"
+        say "$role: spent $stalled% of the $elapsed s after it answered stalled on memory (limit $limit%)"
         return 1
     fi
     say "$role: healthy for $settle s, $stalled% of it stalled on memory"
