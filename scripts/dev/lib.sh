@@ -287,6 +287,53 @@ require_disk() {
         || die "$EXIT_CONFIG" "$((free_kb / 1024 / 1024)) GB free on the disk of $path, under the floor of $floor GB (min_free_gb in $HOST_TOML): free space first"
 }
 
+# machine_setting KEY DEFAULT: a machine-wide setting (~/.config/dev-flow/host.toml), else DEFAULT.
+machine_setting() {
+    local value
+    value=$(toml_get "$(machine_toml)" "" "$1")
+    printf '%s\n' "${value:-$2}"
+}
+
+# The build caches inside an attest tree: what the sweep may delete. Sources are never in them.
+ATTEST_BUILD_DIRS="target node_modules/.cache .pytest_cache .mypy_cache .ruff_cache .turbo .next/cache"
+
+# attest_disk_floor CI_ROOT: on the build host, exit 10 when its disk has less than
+# attest_min_free_gb (machine-wide, default 20) free, naming the biggest trees under CI_ROOT.
+attest_disk_floor() {
+    local root=$1 floor free_kb
+    floor=$(machine_setting attest_min_free_gb 20)
+    mkdir -p "$root"
+    free_kb=$(df -Pk "$root" | awk 'NR == 2 { print $4 }')
+    [ "$free_kb" -lt $((floor * 1024 * 1024)) ] || return 0
+    die "$EXIT_CONFIG" "$((free_kb / 1024 / 1024)) GB free on $(hostname)'s disk of $root, under the attest floor of $floor GB (attest_min_free_gb in $(machine_toml)): clean the biggest trees first:
+$(du -sk "$root"/* 2>/dev/null | sort -rn | head -n 5 | awk '{ printf "  %6.1f GB  %s\n", $1 / 1048576, $2 }')"
+}
+
+# attest_sweep DIR: after a green attest, keep DIR's build caches bounded: project.sh's
+# cache_sweep DIR DAYS when defined, else delete files in ATTEST_BUILD_DIRS not modified in
+# cache_days (machine-wide, default 7); then, when DIR is still over attest_max_gb (default 20),
+# remove those build dirs (the next run builds from scratch).
+attest_sweep() {
+    local dir=$1 days max size_kb build
+    days=$(machine_setting cache_days 7)
+    max=$(machine_setting attest_max_gb 20)
+    if command -v cache_sweep >/dev/null 2>&1; then
+        cache_sweep "$dir" "$days"
+    else
+        for build in $ATTEST_BUILD_DIRS; do
+            [ -d "$dir/$build" ] || continue
+            find "$dir/$build" -type f -mtime +"$days" -delete 2>/dev/null || true
+            find "$dir/$build" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+        done
+    fi
+    size_kb=$(du -sk "$dir" | awk '{ print $1 }')
+    if [ "$size_kb" -gt $((max * 1024 * 1024)) ]; then
+        for build in $ATTEST_BUILD_DIRS; do rm -rf "${dir:?}/$build"; done
+        say "$dir was $((size_kb / 1024 / 1024)) GB, over attest_max_gb $max: removed its build caches"
+    fi
+    say "$dir: $(du -sh "$dir" | awk '{ print $1 }') after the sweep (cache_days $days)"
+}
+
 # The gate slots every project on this machine shares, per weight: heavy (the default) or light
 # (GATE_WEIGHT=light in project.sh, or DEV_FLOW_GATE_WEIGHT=light for a toy or proof run).
 gate_dir() { printf '%s/dev-flow/gate-slots%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}" "$([ "$1" = light ] && echo /light || true)"; }
