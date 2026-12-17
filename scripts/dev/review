@@ -42,6 +42,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-review.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 git diff "$base...HEAD" >"$work/diff"
 # The diff goes to an outside model: a secret in it never leaves this machine.
+command -v gitleaks >/dev/null 2>&1 || die "$EXIT_CONFIG" "gitleaks is not on PATH: it scans the diff before anything is sent"
 gitleaks stdin --redact --no-banner --exit-code 1 <"$work/diff" >&2 \
     || die "$EXIT_FAIL" "gitleaks found a secret in the diff: not sent; remove it from the branch first"
 size=$(wc -c <"$work/diff" | tr -d ' ')

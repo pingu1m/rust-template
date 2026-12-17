@@ -59,3 +59,7 @@ host *args:
 # How the last nightly slow run ended (no timer in this project)
 nightly:
     @scripts/dev/nightly
+
+# Check this project keeps the dev-flow contract (scripts/dev/VERSION); --update VERSION copies another reference
+conform *args:
+    @scripts/dev/conform "$@"

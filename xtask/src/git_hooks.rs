@@ -49,8 +49,7 @@ pub(crate) fn install(root: &Path, program: &str) -> Result<(), String> {
 /// One problem per hook entry that isn't an allowed command and per `rev:` that isn't a full SHA.
 pub(crate) fn check(root: &Path) -> Vec<String> {
     fs::read_to_string(root.join(CONFIG))
-        .map(|text| problems(&text, &allowed_commands()))
-        .unwrap_or_default()
+        .map_or_default(|text| problems(&text, &allowed_commands()))
 }
 
 fn allowed_commands() -> Vec<String> {

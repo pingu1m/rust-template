@@ -1,0 +1,60 @@
+# The dev-flow standard at 1.0.0, written by just conform --write: the recipe of each
+# standard verb, the headings of docs/dev-flow.md and the rows of its exit-code table.
+[verbs]
+lint-fast:
+    @scripts/dev/lint-fast
+
+test:
+    @scripts/dev/test
+
+test-slow *args:
+    @scripts/dev/test-slow "$@"
+
+review *task:
+    @scripts/dev/review "$@"
+
+release:
+    @scripts/dev/release
+
+deploy *role:
+    @scripts/dev/deploy "$@"
+
+status *args:
+    @scripts/dev/status "$@"
+
+logs *role:
+    @scripts/dev/logs "$@"
+
+rollback *role:
+    @scripts/dev/rollback "$@"
+
+host *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [ "${1:-}" = init ] || { echo "just host: usage: just host init [flags]" >&2; exit 2; }
+    shift
+    exec scripts/dev/host-init "$@"
+
+nightly:
+    @scripts/dev/nightly
+
+conform *args:
+    @scripts/dev/conform "$@"
+
+[headings]
+## Rules
+## Exit codes
+## Host profile
+## One change, start to end
+## Conformance
+[exit-codes]
+| Code | Meaning | Next step |
+|---|---|---|
+| 0 | ok | |
+| 1 | a check failed | fix it |
+| 2 | bad usage, or the project breaks the dev flow's contract | read the recipe's usage line; for a breach, `just conform` names it |
+| 10 | host profile, fleet file or a tool missing, a disk under `min_free_gb` or without twice a backup's size, a secret store that does not answer, or a rollback this machine cannot check | `just host init`, or install the tool |
+| 11 | untested or dirty tree, or HEAD is not a release tag (deploy) | commit, `just test` |
+| 12 | main moved | rebase on it, `just test`, `just release` |
+| 13 | deployed but unhealthy, rolled back | fix forward, release again |
+| 14 | released, but some fleet hosts are not on the tag (named) | fix those hosts, `just release` again: it deploys only to them |

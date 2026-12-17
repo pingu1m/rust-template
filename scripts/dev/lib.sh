@@ -5,6 +5,10 @@
 # differs per project (the gate, the build, how a role starts) is in scripts/dev/project.sh.
 set -euo pipefail
 
+# A non-interactive ssh shell (`just release` on a fleet host) may lack the usual tool folders
+# (gitleaks in /opt/homebrew/bin on a Mac): append them, last, so nothing already found is shadowed.
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$HOME/.local/bin"
+
 : "${PROJECT:?run this through just: the justfile sets PROJECT}"
 : "${CMD:=scripts/dev}"
 
@@ -19,7 +23,7 @@ CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$PROJECT"
 HOST_TOML="$CONFIG_DIR/host.toml"
 FLEET="$CONFIG_DIR/fleet"
 # Releases, backups, receipts, logs and the service state of this machine: never in the checkout.
-DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT"
+DATA_HOME="${DEV_FLOW_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT}"
 # The stamp is per worktree (its own git dir): one line, `SHA TREE GATE-VERSION OS`.
 # stamp_file: <git dir>/<project>-tested of the worktree we are in, never the shared common dir.
 stamp_file() { printf '%s/%s-tested\n' "$(git rev-parse --path-format=absolute --git-dir)" "$PROJECT"; }
@@ -40,9 +44,10 @@ die() {
 # The project's delivery answer: prototype (main moves only through `just release`) or gated (main
 # moves through pull requests and CI; `just release` tags and deploys the merged main). The
 # template itself, and a project made before the question existed, is gated.
-delivery() {
-    local answer=""
-    if [ -f .copier-answers.yml ]; then
+# project.sh may set DELIVERY or define its own delivery (a project Copier did not generate).
+command -v delivery >/dev/null 2>&1 || delivery() {
+    local answer=${DELIVERY:-}
+    if [ -z "$answer" ] && [ -f .copier-answers.yml ]; then
         answer=$(awk '$1 == "delivery:" { print $2; exit }' .copier-answers.yml)
     fi
     printf '%s\n' "${answer:-gated}"
@@ -109,6 +114,17 @@ toml_get() {
     ' "$1"
 }
 
+# require_deploy_tools: exit 10, before anything changes, naming every tool a deploy or rollback
+# on this machine lacks: the kit's own and project.sh's DEPLOY_TOOLS (say sqlite3 for its
+# backup_check), so a missing tool is not mistaken for a backup that does not open.
+require_deploy_tools() {
+    local tool missing=""
+    for tool in git tar curl ${DEPLOY_TOOLS:-}; do
+        command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+    done
+    [ -z "$missing" ] || die "$EXIT_CONFIG" "missing tools:$missing (install them, then try again; nothing changed)"
+}
+
 require_host() {
     [ -f "$HOST_TOML" ] || die "$EXIT_CONFIG" "no host profile at $HOST_TOML: run \`just host init\` first"
 }
@@ -131,16 +147,41 @@ roles_here() {
     esac
 }
 
-# next_tag: the next patch version after the highest vX.Y.Z tag (v0.0.1 when there is none).
+# declared_version: the X.Y.Z the project declares, if any: project.sh's project_version, else
+# Cargo.toml ([workspace.package], then [package]), pyproject.toml ([project]) or package.json.
+declared_version() {
+    local version=""
+    if command -v project_version >/dev/null 2>&1; then
+        version=$(project_version)
+    elif [ -f Cargo.toml ]; then
+        version=$(toml_get Cargo.toml workspace.package version)
+        [ -n "$version" ] || version=$(toml_get Cargo.toml package version)
+    elif [ -f pyproject.toml ]; then
+        version=$(toml_get pyproject.toml project version)
+    elif [ -f package.json ]; then
+        version=$(sed -n 's/^  "version": *"\([^"]*\)".*/\1/p' package.json | head -n 1)
+    fi
+    printf '%s\n' "$version" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' || true
+}
+
+# next_tag: the next patch version after the highest vX.Y.Z tag (v0.0.1 when there is none), or
+# the declared version (declared_version) when it is ahead of that tag: a bumped version leads.
 next_tag() {
-    git tag -l 'v[0-9]*' | awk -F. '
+    local declared
+    declared=$(declared_version)
+    git tag -l 'v[0-9]*' | awk -F. -v declared="$declared" '
+        function newer(a, b, c) { return !seen || a > M || (a == M && (b > m || (b == m && c > p))) }
         /^v[0-9]+\.[0-9]+\.[0-9]+$/ {
             major = substr($1, 2) + 0; minor = $2 + 0; patch = $3 + 0
-            if (!seen || major > M || (major == M && (minor > m || (minor == m && patch > p)))) {
-                M = major; m = minor; p = patch; seen = 1
-            }
+            if (newer(major, minor, patch)) { M = major; m = minor; p = patch; seen = 1 }
         }
-        END { if (seen) printf "v%d.%d.%d\n", M, m, p + 1; else print "v0.0.1" }'
+        END {
+            if (declared != "") {
+                split(declared, d, ".")
+                if (newer(d[1] + 0, d[2] + 0, d[3] + 0)) { printf "v%d.%d.%d\n", d[1], d[2], d[3]; exit }
+            }
+            if (seen) printf "v%d.%d.%d\n", M, m, p + 1; else print "v0.0.1"
+        }'
 }
 
 # head_tag: the vX.Y.Z tag on HEAD, if any.
@@ -212,35 +253,180 @@ require_disk() {
         || die "$EXIT_CONFIG" "$((free_kb / 1024 / 1024)) GB free on the disk of $path, under the floor of $floor GB (min_free_gb in $HOST_TOML): free space first"
 }
 
-# gate_slot_take: wait for one of this machine's gate slots (gate_slots in the host profile,
-# default 1), shared by every project on the machine; gate_slot_drop gives it back. A slot whose
-# holder is gone is taken over.
+# The gate slots every project on this machine shares, per weight: heavy (the default) or light
+# (GATE_WEIGHT=light in project.sh, or DEV_FLOW_GATE_WEIGHT=light for a toy or proof run).
+gate_dir() { printf '%s/dev-flow/gate-slots%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}" "$([ "$1" = light ] && echo /light || true)"; }
+
+# gate_weight: heavy or light, what this run's gate costs the machine.
+gate_weight() {
+    case "${DEV_FLOW_GATE_WEIGHT:-${GATE_WEIGHT:-heavy}}" in
+        light) echo light ;;
+        *) echo heavy ;;
+    esac
+}
+
+# GATE_POLL_S: seconds between two looks at the queue; short, so a freed slot does not sit idle.
+GATE_POLL_S=${GATE_POLL_S:-2}
+
+# gate_lock DIR / gate_unlock DIR: a mkdir lock around the queue's counter (macOS has no flock).
+# A lock still there after 30 s of trying belongs to a writer that died holding it: it is broken.
+gate_lock() {
+    local tries=0
+    until mkdir "$1/lock" 2>/dev/null; do
+        tries=$((tries + 1))
+        if [ "$tries" -ge 300 ]; then
+            rm -rf "$1/lock"
+            tries=0
+        fi
+        sleep 0.1
+    done
+}
+gate_unlock() { rm -rf "$1/lock"; }
+
+# gate_prune DIR: drop the tickets and slots whose process is gone.
+gate_prune() {
+    local entry pid
+    for entry in "$1"/queue/* "$1"/[0-9]*/holder; do
+        [ -f "$entry" ] || continue
+        pid=$(awk '{ print $1; exit }' "$entry" 2>/dev/null || true)
+        [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null && continue
+        case "$entry" in
+            */holder) rm -rf "$(dirname "$entry")" ;;
+            *) rm -f "$entry" ;;
+        esac
+    done
+}
+
+# gate_holders WEIGHT: one line per slot held: `PROJECT since TIME (pid N)`.
+gate_holders() {
+    local holder
+    for holder in "$(gate_dir "$1")"/[0-9]*/holder; do
+        [ -f "$holder" ] || continue
+        awk '{ printf "%s since %s (pid %s)\n", $2, $4, $1 }' "$holder"
+    done
+}
+
+# machine_toml: the settings every project on this machine shares, read before a project's own
+# host profile: the gate slots, since every project shares one slot folder.
+machine_toml() { printf '%s/dev-flow/host.toml\n' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
+
+# GATE_MEMORY_GB: the memory one heavy gate (a full build and test run) takes, roughly.
+GATE_MEMORY_GB=8
+
+# machine_gate_slots: heavy gates this machine runs at once by default: a quarter of its cores,
+# no more than its memory holds at GATE_MEMORY_GB each, at least 1.
+machine_gate_slots() {
+    local cores mem_gb by_cores by_memory
+    cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+    if [ -r /proc/meminfo ]; then
+        mem_gb=$(awk '/^MemTotal:/ { print int($2 / 1048576) }' /proc/meminfo)
+    else
+        mem_gb=$(($(sysctl -n hw.memsize 2>/dev/null || echo 8589934592) / 1073741824))
+    fi
+    by_cores=$((cores / 4))
+    by_memory=$((mem_gb / GATE_MEMORY_GB))
+    [ "$by_memory" -ge "$by_cores" ] || by_cores=$by_memory
+    [ "$by_cores" -ge 1 ] || by_cores=1
+    echo "$by_cores"
+}
+
+# gate_slot_count WEIGHT: the gates of WEIGHT this machine runs at once: gate_slots (light:
+# light_gate_slots) in machine_toml, else in the project's host profile, else machine_gate_slots
+# (light: 2). Read on every look at the queue, so raising it frees runs already waiting.
+gate_slot_count() {
+    local key=gate_slots value
+    [ "$1" != light ] || key=light_gate_slots
+    value=$(toml_get "$(machine_toml)" "" "$key")
+    [ -n "$value" ] || value=$(toml_get "$HOST_TOML" "" "$key")
+    if [ -z "$value" ]; then
+        if [ "$1" = light ]; then value=2; else value=$(machine_gate_slots); fi
+    fi
+    echo "$value"
+}
+
+# gate_slot_take: wait for one of this machine's gate slots of this run's weight (gate_slot_count),
+# shared by every project on the machine.
+# Waiters are served first come, first served: each takes a numbered ticket and may take a free
+# slot only when fewer tickets are ahead of it than slots are free. DEV_FLOW_GATE_PRIORITY=high puts
+# a ticket ahead of the normal ones (first come, first served among highs). A slot or ticket whose process
+# is gone is dropped. gate_slot_drop gives the slot back.
 GATE_SLOT=""
 gate_slot_take() {
-    local slots dir n holder waited=0
-    slots=$(host_setting gate_slots 1)
-    dir="${XDG_STATE_HOME:-$HOME/.local/state}/dev-flow/gate-slots"
-    mkdir -p "$dir"
+    local weight dir slots number ticket ahead free n polls=0
+    weight=$(gate_weight)
+    dir=$(gate_dir "$weight")
+    mkdir -p "$dir/queue"
+    gate_lock "$dir"
+    number=$(($(cat "$dir/counter" 2>/dev/null || echo 0) + 1))
+    printf '%s\n' "$number" >"$dir/counter"
+    # A high-priority ticket (DEV_FLOW_GATE_PRIORITY=high: a P0 release) sorts before every normal
+    # one and after earlier highs; it never takes a slot from a running gate.
+    ticket="$dir/queue/$([ "${DEV_FLOW_GATE_PRIORITY:-normal}" = high ] && echo 0 || echo 1)-$(printf '%012d' "$number")"
+    printf '%s %s %s %s\n' "$$" "$PROJECT" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$ticket"
+    gate_unlock "$dir"
     while :; do
-        for n in $(seq 1 "$slots"); do
-            if mkdir "$dir/$n" 2>/dev/null; then
-                printf '%s %s %s\n' "$$" "$PROJECT" "$ROOT" >"$dir/$n/holder"
-                GATE_SLOT="$dir/$n"
-                return 0
-            fi
-            holder=$(awk '{ print $1 }' "$dir/$n/holder" 2>/dev/null || true)
-            if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
-                rm -rf "$dir/$n"
-            fi
-        done
-        if [ $((waited % 60)) -eq 0 ]; then
-            say "waiting for a gate slot ($slots on this machine): $(cat "$dir"/*/holder 2>/dev/null | awk '{ print $2 " (pid " $1 ")" }' | paste -sd, -)"
+        slots=$(gate_slot_count "$weight")
+        gate_prune "$dir"
+        ahead=$(find "$dir/queue" -type f ! -name "$(basename "$ticket")" | awk -F/ -v me="$(basename "$ticket")" '$NF < me' | wc -l | tr -d ' ')
+        free=0
+        for n in $(seq 1 "$slots"); do [ -d "$dir/$n" ] || free=$((free + 1)); done
+        if [ "$ahead" -lt "$free" ]; then
+            for n in $(seq 1 "$slots"); do
+                if mkdir "$dir/$n" 2>/dev/null; then
+                    printf '%s %s %s %s\n' "$$" "$PROJECT" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/$n/holder"
+                    rm -f "$ticket"
+                    GATE_SLOT="$dir/$n"
+                    return 0
+                fi
+            done
         fi
-        sleep 5
-        waited=$((waited + 5))
+        if [ $((polls % 30)) -eq 0 ]; then
+            say "waiting for a $weight gate slot ($slots on this machine, $ahead ahead of us): held by $(gate_holders "$weight" | paste -sd, -)"
+        fi
+        sleep "$GATE_POLL_S"
+        polls=$((polls + 1))
     done
 }
 gate_slot_drop() { [ -z "$GATE_SLOT" ] || rm -rf "$GATE_SLOT"; }
+
+# project_lock KIND: one release, deploy or rollback of this project at a time on this machine,
+# from any checkout: a lock folder under the state dir, keyed by project. Held: exit 10 naming the
+# holder. A holder that is gone is taken over; a command the holder runs (release runs deploy)
+# goes on; the lock goes away when this process exits.
+project_lock() {
+    local dir holder pid
+    [ -z "${DEV_FLOW_PROJECT_LOCK:-}" ] || return 0
+    dir="${XDG_STATE_HOME:-$HOME/.local/state}/dev-flow/locks/$PROJECT"
+    mkdir -p "$(dirname "$dir")"
+    if ! mkdir "$dir" 2>/dev/null; then
+        local tries=0
+        # A holder writes its line just after its mkdir: give it two seconds before calling it gone.
+        until [ -s "$dir/holder" ] || [ "$tries" -ge 20 ]; do sleep 0.1; tries=$((tries + 1)); done
+        holder=$(cat "$dir/holder" 2>/dev/null || true)
+        pid=${holder%% *}
+        if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+            die "$EXIT_CONFIG" "another $(printf '%s' "$holder" | awk '{ print $2 " of " $3 " since " $4 }') (pid $pid) holds $PROJECT on this machine: wait for it, then try again"
+        fi
+        rm -rf "$dir"
+        mkdir "$dir" || die "$EXIT_CONFIG" "cannot take the $PROJECT lock at $dir"
+    fi
+    printf '%s %s %s %s\n' "$$" "$1" "$ROOT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$dir/holder"
+    export DEV_FLOW_PROJECT_LOCK=$$
+    # shellcheck disable=SC2064 # the folder is fixed now, on purpose
+    trap "rm -rf '$dir'" EXIT
+}
+
+# gitleaks_config_args: `--config <repo>/.gitleaks.toml` when the repo has one (its allowlist), else
+# nothing. A scan of a file outside the repo (a log) does not find that config by itself.
+gitleaks_config_args() { [ ! -f "$ROOT/.gitleaks.toml" ] || printf -- '--config %s\n' "$ROOT/.gitleaks.toml"; }
+
+# remote_sh HOST SCRIPT: SCRIPT on HOST over ssh in a login shell (`bash -lc`), so the tools a
+# login sets on PATH (just, cargo, Homebrew) are found; SCRIPT is quoted once, here.
+remote_sh() {
+    local host=$1
+    shift
+    ssh -o BatchMode=yes "$host" "bash -lc $(printf '%q' "$*")"
+}
 
 # logged KIND "$@": re-runs the calling command with its stderr also kept in
 # <data>/logs/KIND-<time>.log (mode 0600), then scans that log with gitleaks. A secret in the log
@@ -259,7 +445,8 @@ logged() {
     { DEV_FLOW_LOGGED=1 "$0" "$@" 2>&1 1>&3 3>&- | tee -a "$log" >&2; } 3>&1
     code=${PIPESTATUS[0]}
     set -e
-    if ! gitleaks dir "$log" --redact --no-banner --exit-code 1 >/dev/null 2>&1; then
+    # shellcheck disable=SC2046 # gitleaks_config_args is no words or two
+    if ! gitleaks dir "$log" $(gitleaks_config_args) --redact --no-banner --exit-code 1 >/dev/null 2>&1; then
         say "gitleaks found a secret in $log: the step fails; the log is kept, readable by you only"
         exit "$EXIT_FAIL"
     fi
@@ -295,10 +482,12 @@ cofre_reachable() {
     die "$EXIT_CONFIG" "$1: the secret store did not answer: nothing changed; try again when cofre is up"
 }
 
+# project.sh may name it instead: release_schema_of DIR (a numeric id).
 # schema_of DIR: the schema a source tree carries: the id of the newest file in its MIGRATIONS_DIR
 # ("" when it has none). Ids compare as numbers (schema_older A B).
 schema_of() {
     local dir="$1/${MIGRATIONS_DIR:-migrations}" newest
+    if command -v release_schema_of >/dev/null 2>&1; then release_schema_of "$1"; return; fi
     [ -d "$dir" ] || return 0
     newest=$(find "$dir" -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort | tail -n 1)
     [ -z "$newest" ] || basename "$newest" | sed 's/_.*//'
@@ -317,4 +506,22 @@ on_tag_json() {
     roles=$(printf '%s' "$1" | grep -oE '"role":"[^"]*","runtime":' | wc -l | tr -d ' ')
     good=$(printf '%s' "$1" | grep -oE "\"role\":\"[^\"]*\",\"runtime\":\"[a-z]+\",\"tag\":\"$2\",\"commit\":\"[0-9a-f]+\",\"running\":true,\"health\":\"healthy\"" | wc -l | tr -d ' ')
     [ "$roles" -gt 0 ] && [ "$roles" -eq "$good" ]
+}
+
+# build_on_of REST: the builder a fleet line names after its path (`build_on=HOST`), else local.
+build_on_of() {
+    local word
+    for word in $1; do
+        case "$word" in build_on=?*) printf '%s\n' "${word#build_on=}"; return ;; esac
+    done
+    printf 'local\n'
+}
+
+# kit_canonical: whether this checkout is pingu1m/rust-template, where the dev flow's versions are
+# made (just conform --write) and tagged dev-flow-vX.Y.Z by just release.
+kit_canonical() {
+    case "$(git config --get remote.origin.url 2>/dev/null || true)" in
+        *pingu1m/rust-template | *pingu1m/rust-template.git) return 0 ;;
+        *) return 1 ;;
+    esac
 }

@@ -5,10 +5,12 @@
 #
 #   1. refuse tracked changes and untracked files (exit 11), and a disk under the host profile's
 #      min_free_gb (exit 10)
-#   2. take one of this machine's gate slots (gate_slots, default 1): one gate at a time
+#   2. take one of this machine's gate slots, first come first served (gate_slots, default 1; a
+#      light run, GATE_WEIGHT=light, queues for light_gate_slots, default 2, instead)
 #   3. tool preflight: every missing tool named at once (exit 10)
 #   4. secret scan (gitleaks) of the commits not yet on the release remote's main
-#   5. migration ids (scripts/dev/migrations-check), then the project's gate (project.sh: gate)
+#   5. conformance to the pinned dev flow (scripts/dev/conform: exit 2 on drift), the migration
+#      ids (scripts/dev/migrations-check), then the project's gate (project.sh: gate)
 #   6. refuse if HEAD or the tree changed during the run (exit 1)
 #   7. write `SHA TREE GATE-VERSION OS` to <git dir>/<project>-tested
 #
@@ -54,6 +56,8 @@ gitleaks git --log-opts="$range" --redact --no-banner --exit-code 1 >&2 \
     || die "$EXIT_FAIL" "gitleaks found a secret in $range: remove it from history before shipping"
 phase "secret scan"
 
+"$ROOT/scripts/dev/conform"
+phase conformance
 "$ROOT/scripts/dev/migrations-check" || die "$EXIT_FAIL" "fix the migration ids above"
 phase "migration ids"
 

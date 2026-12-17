@@ -13,13 +13,14 @@ gate, the slow lane, how the server is built and started), the rest is the same 
 | `just test` | The full gate on a clean, committed tree (tracked and untracked): tool preflight, gitleaks on the commits not yet on the release remote's main, `cargo xtask ci`, then a check that HEAD and the tree did not change during the run. On success it writes the stamp, one line `SHA TREE GATE-VERSION OS`, to `<git dir>/<project>-tested` (each worktree its own). It refuses a disk under the host profile's `min_free_gb` (exit 10), waits for one of this machine's gate slots (`gate_slots`), checks the migration ids, prints each phase's time and warns over `GATE_BUDGET_S` (default 600 s). |
 | `just test-slow` | The slow lane on the Linux build host: sends HEAD to `git config <project>.linuxHost` (default `ws2`) as a git bundle over ssh and runs `cargo xtask ci` and `cargo xtask kani` in `~/ci/<project>` there. `--here` runs it on this machine. Never stamps. `--attest` (on a clean tree) also records the pass in `<git dir>/<project>-attest-<OS>`, which `just release` needs for every OS the fleet runs besides this one. On the build host, `~/.local/toolchains/bin` (pinned go, node, pnpm, uv, golangci-lint and osv-scanner, installed user-level) comes first on PATH for the slow lane only. |
 | `just review [task]` | Advisory self-review by one Codex model (`CODEX_MODEL`, default `gpt-6-luna`, read-only) of `git diff origin/main...HEAD` against the task's definition of done: a file, `task-N` (a Vela task) or text. The author reads it and fixes what is real; nobody waits for it. The diff is scanned with gitleaks first: a secret stops the review before anything is sent. |
-| `just release` | Ships the tested HEAD: refuses a dirty tree, a HEAD that is not the stamped SHA, a disk under `min_free_gb`, or a fleet OS without a pass for HEAD (`just test-slow --attest`); tags the next `vX.Y.Z` and pushes `main` (fast-forward only) and the tag in one atomic push to every release remote; then deploys in fleet-file order. The first host is the canary: if it rolls back or fails, no other host is touched. A host already running the tag, healthy, is skipped, so a rerun deploys only the rest; exit 14 names the hosts not on the tag. Its output is kept in `logs/release-*.log` and scanned with gitleaks; a receipt records the stamp and each host's result |
+| `just release` | Ships the tested HEAD: refuses a dirty tree, a HEAD that is not the stamped SHA, a disk under `min_free_gb`, or a fleet OS without a pass for HEAD (`just test-slow --attest`); tags the next `vX.Y.Z` (or the version `Cargo.toml`, `pyproject.toml`, `package.json` or `project.sh`'s `project_version` declares, when it is ahead of the last tag) and pushes `main` (fast-forward only) and the tag in one atomic push to every release remote; then deploys in fleet-file order, building on this machine for every fleet host (a host only installs the build). The first host is the canary: if it rolls back or fails, no other host is touched. A host already running the tag, healthy, is skipped, so a rerun deploys only the rest; exit 14 names the hosts not on the tag. Its output is kept in `logs/release-*.log` and scanned with gitleaks; a receipt records the stamp and each host's result |
 | `just deploy [server]` | Puts the release tag on HEAD on this machine: builds it from `git archive` (never the working tree), writes and verifies `SHA256SUMS`, backs up the role's `data_dir`, swaps the `current` link, restarts the service, health-checks it and rolls back by itself if it is unhealthy; writes a receipt. Run it after `ssh host && cd repo && git pull`. It refuses a disk under `min_free_gb`, checks that cofre answers for the role's keys (exit 10 if not), proves the backup opens, and when the release carries a newer schema (its newest migration id) migrates the data before the swap; a release with an older schema is refused. It installs the tag's `scripts/dev` into `~/.local/share/<project>/ops` (checksum, atomic swap, `.prev` kept), records the schema before and after in the receipt, and keeps the newest `keep_backups` backups and releases. Its output is kept in `logs/deploy-*.log` and scanned with gitleaks. |
 | `just status` | What runs here: the checkout's commit and tag (and whether it is tested), then per role the runtime, release, commit, running, health, previous release, last backup and last receipt. `--json` for machines. It also shows the schema each role's data is at and any drift of the files deploy installed (ops scripts, units): changed, missing, or from another tag than the one running. |
-| `just logs [server]` | Follows this machine's logs (`LOGS_FOLLOW=0` prints the last lines) |
+| `just logs [server]` | Follows this machine's logs on a terminal; piped or over ssh it prints the last lines (`LOGS_FOLLOW=1` or `0` overrides) |
 | `just rollback [server]` | Puts the previous release back on this machine and health-checks it; a second rollback goes forward again. To a release with an older schema than the data it refuses (exit 10) and lists the backups from that schema; `just rollback ROLE --restore BACKUP` restores one into `data_dir` first (the data it replaces is kept beside it) and says that every change after the backup is lost. |
 | `just host init` | Writes this machine's host profile and, if there is none, a fleet file with `local` A project with no roles (a library) gets a profile with none and a fleet with no host, so `just release` tags and pushes and deploys nothing. |
 | `just nightly` | There is no nightly timer in this project: it says so and exits 0 |
+| `just conform` | Checks this project keeps the dev flow's contract at `scripts/dev/VERSION`; exit 2 on a breach. `just test` runs it. `--update VERSION` copies another version of the reference ([Conformance](#conformance)) |
 
 `[server]` defaults to every role the host profile lists. This project has one role, `server`:
 the ledger HTTP service (`ledger-http serve`, in memory unless `LEDGER_DATABASE_URL` comes from a
@@ -34,6 +35,8 @@ cofre key).
   moved, rebase and test again. A gated project (`delivery: gated`) merges through pull requests
   and CI instead; there `just release` refuses a HEAD that is not every remote's main, and only tags
   and deploys.
+- **The delivery mode** comes from `DELIVERY` (or a `delivery` function) in `project.sh`, then
+  `delivery:` in `.copier-answers.yml`, then `gated`: a project Copier did not make sets it there.
 - **Every release is a tag**, `vX.Y.Z`, the next patch. Tags are the rollback points; never move
   or delete one.
 - **Secrets only through cofre.** A role's `cofre_keys` are injected by
@@ -42,16 +45,37 @@ cofre key).
 - **Disk floor.** `test`, `release` and `deploy` refuse (exit 10) when the disk has less free
   space than the host profile's `min_free_gb`; deploy keeps the newest `keep_backups` backups and
   release folders per role.
-- **One gate per machine.** `just test` and `just test-slow --here` take one of the machine's
-  `gate_slots` (default 1, shared by every project on it), print each phase's time and warn over
-  `GATE_BUDGET_S`.
+- **One gate per machine, first come first served.** `just test` and `just test-slow --here`
+  take one of the machine's `gate_slots` in the order they asked: a run that arrives later never
+  jumps a waiting one. Every project on the machine shares the slots, so the setting is
+  machine-wide, in `~/.config/dev-flow/host.toml` (else the project's host profile; default a
+  quarter of the cores, at most one per 8 GB of memory), and a raised value frees waiting runs at
+  once. A light run (`GATE_WEIGHT=light` in `project.sh`, or `DEV_FLOW_GATE_WEIGHT=light` for a
+  toy or proof run) queues for `light_gate_slots` (default 2) instead. `DEV_FLOW_GATE_PRIORITY=high`
+  (a P0 release) queues ahead of normal runs, first come first served among highs; it never stops
+  a running gate. `just status` shows who holds each slot and since when.
+  Each phase's time is printed, with a warning over `GATE_BUDGET_S`.
 - **Migrations.** New files in `migrations/` are `YYYYMMDDHHMM_what.sql`, the UTC minute they were
   written, never "the next integer"; `scripts/dev/migrations-check` (in `lint-fast` and `test`)
-  checks the ids are unique, real times and in order. A release only expands the schema; drops and
+  checks the ids are unique, real UTC times (no Feb 30, no Apr 31) and in order. A release only expands the schema; drops and
   renames ship at least one release later.
-- **Backup, then migrate, then check.** A deploy backs up `data_dir` and proves the backup opens
-  before it migrates; the receipt records the schema before and after. `just rollback` to an older
-  schema needs `--restore BACKUP`.
+- **Backup, then migrate, then check.** A deploy backs up `data_dir`, only with twice its size
+  free (exit 10), and proves the backup opens before it migrates; the receipt records the schema
+  before and after and the proof. Where opening the data once more would not fit in the machine's
+  free memory (`open_memory_mb` in `project.sh`, default three times the data plus 64 MiB), the
+  proof is skipped and the receipt says so, and a `--restore` there refuses (exit 10). `just
+  rollback` to an older schema needs `--restore BACKUP`; a backup restores only at exactly the
+  schema of the release it goes back to, after the role is stopped and pointed at that release. A
+  rollback never prunes, so a refused one loses no backup. Deploy and rollback first check the
+  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10). A failed start that
+  migrated the data itself (the schema `live_schema_of ROLE` in `project.sh` reads from the data
+  moved) has the backup restored before the previous release starts again. Optional `project.sh`
+  hooks: `release_schema_of DIR` (a release's schema, when migrations are not named
+  `YYYYMMDDHHMM_*.sql`), `health_check ROLE COMMIT` (health without a `health_url`), and
+  `DEV_FLOW_DATA_HOME` moves the data home.
+- **One release at a time per project.** `just release`, `deploy` and `rollback` take a lock per
+  project under `~/.local/state/dev-flow/locks/`, shared by every checkout on the machine; while
+  another holds it they exit 10 naming the holder (a deploy that release runs goes on).
 - **Host scripts from the tag.** Deploy installs the tag's ops scripts and the service units with a
   checksum each; `just status` shows drift.
 - **Secrets never on a command line or in a kept log.** Values reach a process through
@@ -59,7 +83,19 @@ cofre key).
   `just review` sends out, are scanned with gitleaks, and a hit fails the step.
 - **Every OS that gets a release has passed** its gate for that commit: this machine's stamp, and
   `just test-slow --attest` for Linux.
-- **No external CI** in a prototype project, and **no feature flags** unless the owner asks.
+- **Break things on a throwaway instance.** Prove a broken deploy's automatic rollback, a refused
+  rollback, `--restore` and new deploy logic on a scratch role (its own port, data directory and
+  service), never on a production host; there run only `just status`, `just logs`, a real
+  `just release` and `just rollback`.
+- **One dev flow, as a contract.** Every project has the same verbs, exit codes, gate and release
+  rules; rust-template's `scripts/dev/` is the reference implementation, which a project copies or
+  matches with scripts of its own. `just conform` fails `just test` on a breach
+  ([Conformance](#conformance)).
+- **No external CI in the flow**: `just test` on the machine is the gate; a GitHub workflow, if a
+  project keeps one, gates nothing the dev flow waits for. **No feature flags** unless the owner
+  asks.
+- **Builds only on the release machine.** A fleet host installs, restarts and health-checks the
+  build it is sent; it runs no compiler or package manager.
 
 ## Exit codes
 
@@ -67,8 +103,8 @@ cofre key).
 |---|---|---|
 | 0 | ok | |
 | 1 | a check failed | fix it |
-| 2 | bad usage | read the recipe's usage line |
-| 10 | host profile, fleet file or a tool missing, a disk under `min_free_gb`, or a secret store that does not answer | `just host init`, or install the tool |
+| 2 | bad usage, or the project breaks the dev flow's contract | read the recipe's usage line; for a breach, `just conform` names it |
+| 10 | host profile, fleet file or a tool missing, a disk under `min_free_gb` or without twice a backup's size, a secret store that does not answer, or a rollback this machine cannot check | `just host init`, or install the tool |
 | 11 | untested or dirty tree, or HEAD is not a release tag (deploy) | commit, `just test` |
 | 12 | main moved | rebase on it, `just test`, `just release` |
 | 13 | deployed but unhealthy, rolled back | fix forward, release again |
@@ -85,10 +121,9 @@ project = "rust-template"
 roles = ["server"]
 min_free_gb = 2            # test, release and deploy refuse under this much free disk
 keep_backups = 5           # backups and release folders kept per role
-gate_slots = 1             # gates that run at once on this machine
 
 [server]
-runtime = "launchd"        # process | launchd | systemd | compose
+runtime = "launchd"        # process | launchd | systemd | compose | project
 port = 18080
 health_url = "http://127.0.0.1:18080/accounts/health-probe"
 version_url = "http://127.0.0.1:18080/version"   # must name the deployed commit
@@ -107,13 +142,21 @@ Linux user unit, `<project>-<role>.service`), `compose` (a docker compose projec
 running the image `just deploy` builds from the `Dockerfile` as `<project>-<role>:<tag>`, published
 on `127.0.0.1:<port>`, `data_dir` mounted at `/data`, cofre keys passed through; the image id is
 kept with the release's checksums and checked before a swap or a rollback) or `process` (a
-background process with a pid file, for a quick test; it does not survive a reboot). Releases,
+background process with a pid file, for a quick test; it does not survive a reboot) or `project`
+(the project runs the role itself, for example on another box as another user: `project.sh`
+defines `project_start ROLE RELEASE`, `project_stop`, `project_running`, `project_logs ROLE FOLLOW`
+and, for its data, `project_backup ROLE FILE` and `project_restore ROLE FILE`). Releases,
 backups, receipts, logs and the `current-<role>` and `previous-<role>` links live in
 `~/.local/share/<project>/`.
 
 The fleet, `~/.config/<project>/fleet`, lists the hosts `just release` deploys to, one per line:
-`local` for this machine, or `SSH_HOST /path/to/checkout` (that checkout is on `main`; release runs
-`git pull --ff-only --tags && just deploy` there). Release remotes are every git remote, or
+`local` for this machine, or `SSH_HOST /path/to/checkout [build_on=BUILDER]` (that checkout is on
+`main`). No fleet host builds: the release machine builds the tag for that host's roles
+(`just deploy --build-only`), sends the build over ssh, and the host only installs, restarts and
+health-checks it (`git pull --ff-only --tags && just deploy --artifact`). A host of another platform
+(`uname -sm`) than the release machine needs `build_on=BUILDER`, a fleet host of its platform that
+builds in its own checkout; without one, release refuses that host (exit 10). Release remotes are
+every git remote, or
 `git config <project>.releaseRemotes "origin homelab"`.
 
 ## One change, start to end
@@ -130,3 +173,29 @@ just status                    # the new tag runs and is healthy; use it once fo
 
 If the deployed version misbehaves, fix forward (commit, `just test`, `just release`) or
 `just rollback`, whichever restores service sooner.
+
+## Conformance
+
+Every project keeps the same dev-flow contract: the same verbs and their arguments, the same exit
+codes, the same gate (`just test` on a clean committed tree, the only gate: no external CI) and
+release (fast-forward `main`, a `vX.Y.Z` tag, deploy with a health check and automatic rollback),
+builds only on the release machine, and the same disk-floor and backup-before-migrate rules. The
+reference implementation is `scripts/dev/` in
+[pingu1m/rust-template](https://github.com/pingu1m/rust-template) at the version in
+`scripts/dev/VERSION` (semver); the tag `dev-flow-vX.Y.Z` there is that version. A project copies
+it and adds its hooks in `scripts/dev/project.sh`, or keeps scripts of its own that meet the
+contract.
+
+`just conform` (and so `just test`) fails with exit 2, naming every breach, when a standard recipe
+(`lint-fast`, `test`, `test-slow`, `review`, `release`, `deploy`, `status`, `logs`, `rollback`,
+`host`, `nightly`, `conform`) is missing or its line (name and arguments) differs from
+`scripts/dev/STANDARD`, when this file's sections or exit-code rows differ from it, or when the
+deploy script cannot install the release machine's build (`--artifact`). Scripts that differ from
+the reference (`scripts/dev/MANIFEST`) and GitHub workflows on push or pull requests are listed as
+notes. A project may add recipes and write its own text under these sections. Needs the reference leaves to a project's own scripts (a private CA for `health_url`, another
+`version_url` shape, migration ids in another format) stay there; the contract still holds.
+
+An improvement goes to rust-template first: change `scripts/dev/`, raise `VERSION`, run
+`just conform --write`, release (the release tags `dev-flow-vX.Y.Z`). A project that copies the
+reference runs `just conform --update X.Y.Z`, adjusts `project.sh` if the new version asks, and
+releases. `just conform --remote` checks the copied `MANIFEST` and `STANDARD` against the tag.

@@ -326,8 +326,7 @@ fn evidence_rows(text: &str) -> Vec<(String, String)> {
             Some(column) => {
                 let id = cells
                     .first()
-                    .map(|cell| cell.trim_matches('`').to_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|cell| cell.trim_matches('`').to_owned());
                 let evidence = cells.get(column).copied().unwrap_or_default().to_owned();
                 rows.push((id, evidence));
             }

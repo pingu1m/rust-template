@@ -93,6 +93,12 @@ cp -R "$scratch/tree/migrations" "$scratch/future" && : >"$scratch/future/209901
 check "a future id fails" "1" "$(migrations_check "$scratch/future")"
 cp -R "$scratch/tree/migrations" "$scratch/not-a-time" && : >"$scratch/not-a-time/202613010000_bad_month.sql"
 check "an id that is no time fails" "1" "$(migrations_check "$scratch/not-a-time")"
+for bad in 202602310000 202604310000 202502290000; do
+    cp -R "$scratch/tree/migrations" "$scratch/day-$bad" && : >"$scratch/day-$bad/${bad}_no_such_day.sql"
+    check "a day past its month's end fails ($bad)" "1" "$(migrations_check "$scratch/day-$bad")"
+done
+cp -R "$scratch/tree/migrations" "$scratch/leap" && : >"$scratch/leap/202402290000_leap_day.sql"
+check "Feb 29 of a leap year passes" "0" "$(migrations_check "$scratch/leap")"
 
 printf 'min_free_gb = 999999\n' >"$scratch/full.toml"
 check "the disk floor exits 10" "10" "$( (HOST_TOML="$scratch/full.toml" require_disk "$scratch" >/dev/null 2>&1) && echo 0 || echo $?)"
@@ -105,13 +111,178 @@ check "one role behind" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true he
 check "on the tag, unhealthy" "no" "$(on_tag_json "{\"roles\":[$(row server v2 true unhealthy)]}" v2 && echo yes || echo no)"
 check "no roles" "no" "$(on_tag_json '{"roles":[]}' v2 && echo yes || echo no)"
 check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
+check "a fleet host builds on the release machine by default" "local" "$(build_on_of "")"
+check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
 
 (
     XDG_STATE_HOME="$scratch/state"
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
     gate_slot_take
     check "a slot is taken" "yes" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
     gate_slot_drop
     check "a slot is given back" "no" "$([ -d "$GATE_SLOT" ] && echo yes || echo no)"
+    check "the default weight is heavy" "heavy" "$(gate_weight)"
+    check "a proof run is light" "light" "$(DEV_FLOW_GATE_WEIGHT=light gate_weight)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # Starvation: a waiter that queued before a back-to-back runner gets the slot before it.
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
+    export XDG_STATE_HOME="$scratch/fifo" XDG_CONFIG_HOME="$scratch/fifo-config" GATE_POLL_S=0.2 PROJECT
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow" && printf 'gate_slots = 1\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    order="$scratch/fifo-order"
+    runner() { # runner NAME: take the slot, note it, hold it until NAME.go exists
+        bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.$2.go" ]; do sleep 0.1; done; gate_slot_drop' \
+            _ "$ROOT" "$1" "$order" 2>/dev/null &
+    }
+    tickets() { find "$XDG_STATE_HOME/dev-flow/gate-slots/queue" -type f 2>/dev/null | wc -l | tr -d ' '; }
+    wait_for() { local n=0; until eval "$1"; do sleep 0.1; n=$((n + 1)); [ "$n" -lt 100 ] || return 1; done; }
+    runner first
+    wait_for '[ -s "$order" ]'
+    runner waiter
+    wait_for '[ "$(tickets)" = 1 ]'
+    runner later
+    wait_for '[ "$(tickets)" = 2 ]'
+    check "the holder shows in the queue" "yes" "$(gate_holders heavy | grep -q "^$PROJECT since " && echo yes || echo no)"
+    touch "$order.first.go"
+    wait_for '[ "$(wc -l <"$order" | tr -d " ")" = 2 ]'
+    touch "$order.waiter.go"
+    wait_for '[ "$(wc -l <"$order" | tr -d " ")" = 3 ]'
+    touch "$order.later.go"
+    wait
+    check "first come, first served" "first waiter later" "$(paste -sd' ' - <"$order")"
+    check "the queue is empty after" "0" "$(tickets)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # The delivery mode: project.sh's DELIVERY or delivery hook, then .copier-answers.yml, then gated.
+    cd "$scratch" && mkdir -p delivery && cd delivery
+    check "no answer: gated" "gated" "$(delivery)"
+    printf 'delivery: prototype\n' >.copier-answers.yml
+    check "the Copier answer" "prototype" "$(delivery)"
+    rm .copier-answers.yml
+    check "DELIVERY in project.sh, no Copier answers" "prototype" "$(DELIVERY=prototype delivery)"
+    printf 'delivery: gated\n' >.copier-answers.yml
+    check "DELIVERY wins over the Copier answer" "prototype" "$(DELIVERY=prototype delivery)"
+    check "a delivery hook in project.sh is kept" "prototype" "$(cd "$ROOT" && bash -c 'delivery() { echo prototype; }; . scripts/dev/lib.sh; delivery' 2>&1)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # Lembra's hooks: the schema read from the data, the release's schema from its own source, a
+    # health check without HTTP, the data home; and restoring after a start that migrated itself.
+    . "$ROOT/scripts/dev/runtime.sh"
+    STATE="$scratch/hooks-state" && mkdir -p "$STATE"
+    set_live_schema server 202601010000
+    check "the recorded live schema" "202601010000" "$(live_schema server)"
+    check "no hook: the data did not move past what deploy migrated" "no" "$(data_moved server 202601010000 && echo yes || echo no)"
+    live_schema_of() { echo 202602020000; }
+    check "live_schema_of reads it from the data" "202602020000" "$(live_schema server)"
+    check "a start that migrated itself moved the data" "yes" "$(data_moved server 202601010000 && echo yes || echo no)"
+    unset -f live_schema_of
+    release_schema_of() { echo 7; }
+    check "release_schema_of names a release's schema" "7" "$(schema_of "$scratch")"
+    unset -f release_schema_of
+    mkdir -p "$scratch/restore/data" && echo old >"$scratch/restore/data/events"
+    tar -czf "$scratch/restore/backup.tar.gz" -C "$scratch/restore" data
+    echo new >"$scratch/restore/data/events"
+    printf '[server]\ndata_dir = "%s"\nruntime = "process"\n' "$scratch/restore/data" >"$scratch/restore.toml"
+    HOST_TOML="$scratch/restore.toml" unpack_backup server "$scratch/restore/backup.tar.gz" 2>/dev/null
+    check "unpack_backup puts the backup's data back" "old" "$(cat "$scratch/restore/data/events")"
+    check "and keeps what it replaced beside it" "new" "$(cat "$scratch/restore"/data.replaced-*/events)"
+    printf '[server]\nruntime = "process"\nhealth_timeout = 2\n' >"$scratch/nohttp.toml"
+    health_check() { return 0; }
+    check "health_check: healthy with no health_url" "yes" "$(HOST_TOML="$scratch/nohttp.toml" healthy server abc && echo yes || echo no)"
+    health_check() { return 1; }
+    check "health_check: unhealthy" "no" "$(HOST_TOML="$scratch/nohttp.toml" healthy server abc && echo yes || echo no)"
+    unset -f health_check
+    check "DEV_FLOW_DATA_HOME moves the data home" "$scratch/apphome" "$(DEV_FLOW_DATA_HOME="$scratch/apphome" bash -c '. "$1/scripts/dev/lib.sh"; echo "$DATA_HOME"' _ "$ROOT")"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # One release, deploy or rollback of a project at a time on a machine, whatever the checkout.
+    export XDG_STATE_HOME="$scratch/locks" PROJECT
+    unset DEV_FLOW_PROJECT_LOCK
+    bash -c '. "$1/scripts/dev/lib.sh"; project_lock release; touch "$2.held"; until [ -f "$2.go" ]; do sleep 0.1; done' _ "$ROOT" "$scratch/lock" 2>/dev/null &
+    holder=$!
+    n=0; until [ -f "$scratch/lock.held" ] || [ "$n" -ge 100 ]; do sleep 0.1; n=$((n + 1)); done
+    second=$( (ROOT="$scratch/other-checkout" project_lock deploy) 2>&1; echo "exit $?")
+    check "a second one exits 10" "exit 10" "$(printf '%s\n' "$second" | tail -n 1)"
+    check "it names the holder" "yes" "$(printf '%s\n' "$second" | grep "release" | grep "pid $holder" >/dev/null && echo yes || echo no)"
+    check "a command the holder runs (release runs deploy) goes on" "0" "$( (DEV_FLOW_PROJECT_LOCK=$holder project_lock deploy) >/dev/null 2>&1; echo $?)"
+    touch "$scratch/lock.go"
+    wait "$holder"
+    check "the holder's exit frees it" "0" "$( (project_lock rollback) >/dev/null 2>&1; echo $?)"
+    mkdir -p "$XDG_STATE_HOME/dev-flow/locks/$PROJECT"
+    printf '999999 release /gone 2026-01-01T00:00:00Z\n' >"$XDG_STATE_HOME/dev-flow/locks/$PROJECT/holder"
+    check "a dead holder's lock is taken over" "0" "$( (project_lock release) >/dev/null 2>&1; echo $?)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # Priority: a high ticket goes ahead of normal ones, and highs stay first come, first served.
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT DEV_FLOW_GATE_PRIORITY
+    export XDG_STATE_HOME="$scratch/prio" XDG_CONFIG_HOME="$scratch/prio-config" GATE_POLL_S=0.2 PROJECT
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow" && printf 'gate_slots = 1\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    order="$scratch/prio-order"
+    runner() { # runner NAME PRIORITY: take the slot, note it, hold it until NAME.go exists
+        DEV_FLOW_GATE_PRIORITY=$2 bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.$2.go" ]; do sleep 0.1; done; gate_slot_drop' \
+            _ "$ROOT" "$1" "$order" 2>/dev/null &
+    }
+    tickets() { find "$XDG_STATE_HOME/dev-flow/gate-slots/queue" -type f 2>/dev/null | wc -l | tr -d ' '; }
+    wait_for() { local n=0; until eval "$1"; do sleep 0.1; n=$((n + 1)); [ "$n" -lt 100 ] || return 1; done; }
+    lines() { wc -l <"$order" | tr -d ' '; }
+    runner holder normal
+    wait_for '[ -s "$order" ]'
+    runner routine normal
+    wait_for '[ "$(tickets)" = 1 ]'
+    runner p0 high
+    wait_for '[ "$(tickets)" = 2 ]'
+    runner p0b high
+    wait_for '[ "$(tickets)" = 3 ]'
+    for name in holder p0 p0b; do
+        touch "$order.$name.go"
+        wait_for '[ "$(lines)" -ge 2 ] && [ "$(tail -n 1 "$order")" != "$name" ]'
+    done
+    touch "$order.routine.go"
+    wait
+    check "high goes ahead of normal, first come first served among highs" "holder p0 p0b routine" "$(paste -sd' ' - <"$order")"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # How many gates at once: the machine-wide setting, else the project's, else sized by the machine.
+    unset DEV_FLOW_GATE_WEIGHT GATE_WEIGHT
+    export XDG_CONFIG_HOME="$scratch/slots-config"
+    HOST_TOML="$scratch/slots-project.toml"
+    sized=$(gate_slot_count heavy)
+    check "the default is sized by the machine (at least 1)" "yes" "$([ "$sized" -ge 1 ] && echo yes || echo no)"
+    check "cores/4, capped at 8 GB per gate" "$(machine_gate_slots)" "$sized"
+    printf 'gate_slots = 5\n' >"$HOST_TOML"
+    check "the project's setting without a machine-wide one" "5" "$(gate_slot_count heavy)"
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow" && printf 'gate_slots = 3\nlight_gate_slots = 4\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    check "the machine-wide setting wins" "3" "$(gate_slot_count heavy)"
+    check "the machine-wide light setting" "4" "$(gate_slot_count light)"
+
+    # Raising the setting frees a run that is already waiting.
+    export XDG_STATE_HOME="$scratch/raise" GATE_POLL_S=0.2 PROJECT
+    printf 'gate_slots = 1\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    order="$scratch/raise-order"
+    hold() { bash -c '. "$1/scripts/dev/lib.sh"; gate_slot_take; echo "$2" >>"$3"; until [ -f "$3.go" ]; do sleep 0.1; done; gate_slot_drop' _ "$ROOT" "$1" "$order" 2>/dev/null & }
+    wait_for() { local n=0; until eval "$1"; do sleep 0.1; n=$((n + 1)); [ "$n" -lt 100 ] || return 1; done; }
+    hold first
+    wait_for '[ -s "$order" ]'
+    hold second
+    sleep 1
+    check "with one slot the second waits" "1" "$(wc -l <"$order" | tr -d ' ')"
+    printf 'gate_slots = 2\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    wait_for '[ "$(wc -l <"$order" | tr -d " ")" = 2 ]'
+    check "raising gate_slots frees the waiting run" "2" "$(wc -l <"$order" | tr -d ' ')"
+    touch "$order.go"
+    wait
     exit "$failures"
 ) || failures=$((failures + $?))
 
@@ -144,6 +315,20 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
     check "first tag" "v0.0.1" "$(next_tag)"
     git tag v0.1.9 && git tag v0.1.10 && git tag v0.0.99 && git tag vnot-a-version
     check "next patch" "v0.1.11" "$(next_tag)"
+    printf '[workspace.package]\nversion = "0.3.0"\n' >Cargo.toml
+    check "a bumped Cargo.toml version leads" "v0.3.0" "$(next_tag)"
+    printf '[workspace.package]\nversion = "0.1.2"\n' >Cargo.toml
+    check "an older declared version does not" "v0.1.11" "$(next_tag)"
+    rm Cargo.toml
+    printf '{\n  "name": "x",\n  "version": "1.0.0"\n}\n' >package.json
+    check "a bumped package.json version leads" "v1.0.0" "$(next_tag)"
+    rm package.json
+    printf '[project]\nname = "x"\nversion = "0.2.0"\n' >pyproject.toml
+    check "a bumped pyproject.toml version leads" "v0.2.0" "$(next_tag)"
+    rm pyproject.toml
+    project_version() { echo 2.0.0; }
+    check "project.sh's project_version leads" "v2.0.0" "$(next_tag)"
+    unset -f project_version
     check "tag on HEAD" "v0.1.9" "$(git tag --points-at HEAD -l 'v0.1.9')"
     check "no answers file means gated" "gated" "$(delivery)"
     git worktree add -q ../wt 2>/dev/null
@@ -154,6 +339,79 @@ check "stamp line fields" "4" "$(stamp_line | wc -w | tr -d ' ')"
     check "the two stamps differ" "yes" "$([ "$main_stamp" != "$other_stamp" ] && echo yes || echo no)"
     printf 'delivery: prototype\n' >.copier-answers.yml
     check "prototype answer" "prototype" "$(delivery)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # A faithful copy conforms; each kind of drift is exit 2; a verb of the project's own is fine.
+    copy="$scratch/conform"
+    mkdir -p "$copy/docs"
+    cp -Rp "$ROOT/scripts" "$copy/"
+    cp -p "$ROOT/justfile" "$copy/justfile"
+    cp -p "$ROOT/docs/dev-flow.md" "$copy/docs/dev-flow.md"
+    cd "$copy" && git init -q
+    conform() { "$copy/scripts/dev/conform" >/dev/null 2>&1 && echo 0 || echo $?; }
+    check "a faithful copy conforms" "0" "$(conform)"
+    printf '\nextra:\n    @echo mine\n' >>justfile
+    check "a verb of the project's own is fine" "0" "$(conform)"
+    printf '# edited\n' >>scripts/dev/status
+    check "a script of the project's own is fine" "0" "$(conform)"
+    cp -p "$ROOT/scripts/dev/status" scripts/dev/status
+    mkdir -p .github/workflows
+    printf 'name: ci\non:\n  pull_request:\njobs: {}\n' >.github/workflows/ci.yml
+    check "a workflow on pull requests is a note, not a breach" "0" "$(conform)"
+    check "the note names it" "yes" "$("$copy/scripts/dev/conform" 2>&1 | grep 'ci.yml runs on push or pull requests' >/dev/null && echo yes || echo no)"
+    printf 'name: ci\non: [push]\njobs: {}\n' >.github/workflows/ci.yml
+    check "a workflow on push is a note too" "yes" "$("$copy/scripts/dev/conform" 2>&1 | grep 'ci.yml runs on push' >/dev/null && echo yes || echo no)"
+    printf 'name: nightly\non:\n  schedule:\n    - cron: "0 3 * * *"\n  workflow_dispatch:\njobs: {}\n' >.github/workflows/ci.yml
+    check "a scheduled workflow is not even a note" "no" "$("$copy/scripts/dev/conform" 2>&1 | grep 'runs on push' >/dev/null && echo yes || echo no)"
+    rm -r .github
+    sed 's/--artifact/--from-build/g' scripts/dev/deploy >deploy.new && cat deploy.new >scripts/dev/deploy && rm deploy.new
+    check "a deploy that cannot install the release machine's build is a breach" "2" "$(conform)"
+    cp -p "$ROOT/scripts/dev/deploy" scripts/dev/deploy
+    sed 's/^deploy \*role:/deploy *roles:/' justfile >justfile.new && mv justfile.new justfile
+    check "a changed verb is drift" "2" "$(conform)"
+    cp -p "$ROOT/justfile" justfile
+    sed 's/^| 14 |/| 15 |/' docs/dev-flow.md >d.new && mv d.new docs/dev-flow.md
+    check "a changed exit-code row is drift" "2" "$(conform)"
+    cp -p "$ROOT/docs/dev-flow.md" docs/dev-flow.md
+    printf '\n## Mine\n' >>docs/dev-flow.md
+    check "an extra section is drift" "2" "$(conform)"
+    cp -p "$ROOT/docs/dev-flow.md" docs/dev-flow.md
+    printf '# project hooks\n' >>scripts/dev/project.sh
+    check "project.sh is the project's own" "0" "$(conform)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    . "$ROOT/scripts/dev/runtime.sh"
+    check "available memory is a number" "yes" "$(available_memory_mb | grep -qE '^[0-9]+$' && echo yes || echo no)"
+    unset -f open_memory_mb 2>/dev/null || true # a project's own hook is not the kit's default
+    check "no open_memory_mb hook: room to open" "yes" "$(memory_for server "$scratch" && echo yes || echo no)"
+    check "a missing deploy tool exits 10" "10" "$( (DEPLOY_TOOLS="no-such-tool-here" require_deploy_tools >/dev/null 2>&1) && echo 0 || echo $?)"
+    check "the deploy tools are here" "0" "$( (require_deploy_tools >/dev/null 2>&1) && echo 0 || echo $?)"
+    open_memory_mb() { echo 99999999; }
+    check "a hook asking too much: the proof is skipped" "no" "$(memory_for server "$scratch" && echo yes || echo no)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    . "$ROOT/scripts/dev/runtime.sh"
+    LOGS="$scratch/logs-first"
+    check "a role's first deploy has no log: size 0, nothing on stderr" "0|" "$(log_size server 2>"$scratch/log-err")|$(cat "$scratch/log-err")"
+    mkdir -p "$LOGS" && printf 'old line\n' >"$(log_of server)"
+    mark=$(log_size server)
+    printf 'new line\n' >>"$(log_of server)"
+    check "the log since the mark" "new line" "$(log_since server "$mark" 2>&1)"
+    check "no log, nothing since" "" "$(log_since other 0 2>&1)"
+    ssh() { # the remote side of ssh: drop options and the host, then run the words as a login shell would
+        while [ "$#" -gt 0 ]; do case "$1" in -o) shift 2 ;; -*) shift ;; *) shift; break ;; esac; done
+        sh -c "$*"
+    }
+    check "remote commands run in a login shell, quoted once" "a 'b'|2" "$(remote_sh somehost "printf '%s|' \"a 'b'\" && echo \$((1 + 1))")"
+    mkdir -p "$scratch/gl" && : >"$scratch/gl/.gitleaks.toml"
+    check "gitleaks reads the repo's own config" "--config $scratch/gl/.gitleaks.toml" "$(ROOT="$scratch/gl" gitleaks_config_args)"
+    check "no repo config, no flag" "" "$(ROOT="$scratch" gitleaks_config_args)"
     exit "$failures"
 ) || failures=$((failures + $?))
 

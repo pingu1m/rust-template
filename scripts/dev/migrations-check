@@ -2,7 +2,8 @@
 # `scripts/dev/migrations-check`, run by `just test` (docs/dev-flow.md#migrations): the migration
 # files in MIGRATIONS_DIR (project.sh, default `migrations`) have ids that cannot collide between
 # parallel branches: `YYYYMMDDHHMM_name.sql`, the UTC minute it was written, never "the next
-# integer". The ids are unique, valid times no later than tomorrow, and file-name order is id order.
+# integer". The ids are unique, real UTC times (a date round-trips through `date`: no Feb 30, no
+# Apr 31, Feb 29 only in a leap year) no later than tomorrow, and file-name order is id order.
 # Files named in MIGRATIONS_LEGACY (project.sh) predate the rule and must sort before every other.
 # Exit 0 when the folder is absent or every file passes, 1 with every problem named.
 CMD="migrations-check"
@@ -12,6 +13,13 @@ dir=${MIGRATIONS_DIR:-migrations}
 [ -d "$dir" ] || exit 0
 legacy=" ${MIGRATIONS_LEGACY:-} "
 tomorrow=$(date -u -v+1d +%Y%m%d%H%M 2>/dev/null || date -u -d tomorrow +%Y%m%d%H%M)
+
+# real_minute ID: ID back from `date` (BSD, else GNU); a day past its month's end comes back
+# changed or not at all.
+real_minute() {
+    date -u -j -f %Y%m%d%H%M "$1" +%Y%m%d%H%M 2>/dev/null \
+        || date -u -d "${1:0:4}-${1:4:2}-${1:6:2} ${1:8:2}:${1:10:2}" +%Y%m%d%H%M 2>/dev/null || true
+}
 problems="" seen="" last="" last_timestamp=""
 for path in $(find "$dir" -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort); do
     name=$(basename "$path")
@@ -29,7 +37,8 @@ for path in $(find "$dir" -maxdepth 1 -type f -name '*.sql' | LC_ALL=C sort); do
             fi
             month=${id:4:2} day=${id:6:2} hour=${id:8:2} minute=${id:10:2}
             if [ "$((10#$month))" -lt 1 ] || [ "$((10#$month))" -gt 12 ] || [ "$((10#$day))" -lt 1 ] \
-                || [ "$((10#$day))" -gt 31 ] || [ "$((10#$hour))" -gt 23 ] || [ "$((10#$minute))" -gt 59 ]; then
+                || [ "$((10#$day))" -gt 31 ] || [ "$((10#$hour))" -gt 23 ] || [ "$((10#$minute))" -gt 59 ] \
+                || [ "$(real_minute "$id")" != "$id" ]; then
                 problems="$problems
   $name: $id is not a UTC time"
             elif [ "$id" -gt "$tomorrow" ]; then

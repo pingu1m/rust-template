@@ -10,9 +10,12 @@
 #   4. tag the next vX.Y.Z (or reuse the tag already on HEAD). Prototype delivery: push main
 #      (fast-forward only) and the tag in one atomic push to every release remote: the push is the
 #      lock, and a rejected push is exit 12. Gated delivery: main moves through pull requests, so
-#      HEAD must already be every remote's main (exit 12 otherwise); only the tag is pushed
+#      HEAD must already be every remote's main (exit 12 otherwise); only the tag is pushed. In
+#      pingu1m/rust-template a new scripts/dev/VERSION is also tagged dev-flow-vX.Y.Z, in the same push
 #   5. deploy to the fleet (~/.config/<project>/fleet) in file order: `local` runs `just deploy`
-#      here; `HOST PATH` runs `cd PATH && git pull --ff-only --tags && just deploy` over ssh. The
+#      here; for `HOST PATH [build_on=BUILDER]` the release machine (or BUILDER, a fleet host of
+#      HOST's platform) builds the tag for HOST's roles, sends the build, and HOST only installs,
+#      restarts and health-checks it (`git pull --ff-only --tags && just deploy --artifact`). The
 #      first host is the canary: if it rolls back (exit 13) or fails, no other host is touched.
 #      A host already running the tag, healthy, is skipped, so a rerun deploys only the rest
 #
@@ -22,6 +25,7 @@
 CMD="just release"
 . "$(dirname "$0")/lib.sh"
 logged release "$@"
+project_lock release
 
 [ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
 require_clean
@@ -65,15 +69,31 @@ if [ -z "$tag" ]; then
     git tag -a "$tag" -m "$PROJECT $tag" HEAD
     made_tag=true
 fi
+# The dev flow's own version tag, made where the standard lives, on the first release that carries it.
+kit_refs="" made_kit_tag=""
+if kit_canonical && [ -s scripts/dev/VERSION ]; then
+    kit_tag="dev-flow-v$(cat scripts/dev/VERSION)"
+    if ! git rev-parse -q --verify "refs/tags/$kit_tag" >/dev/null; then
+        git tag -a "$kit_tag" -m "dev flow $(cat scripts/dev/VERSION)" HEAD
+        made_kit_tag=$kit_tag
+    fi
+    kit_refs="refs/tags/$kit_tag"
+fi
+untag() {
+    ! $made_tag || git tag -d "$tag" >/dev/null
+    [ -z "$made_kit_tag" ] || git tag -d "$made_kit_tag" >/dev/null
+}
 for remote in $remotes; do
     if [ "$mode" = prototype ]; then
-        say "push main and $tag to $remote"
-        if ! git push -q --atomic "$remote" "HEAD:refs/heads/main" "refs/tags/$tag"; then
-            ! $made_tag || git tag -d "$tag" >/dev/null
+        say "push main and $tag${kit_refs:+ and ${kit_refs#refs/tags/}} to $remote"
+        # shellcheck disable=SC2086 # kit_refs is one ref or none
+        if ! git push -q --atomic "$remote" "HEAD:refs/heads/main" "refs/tags/$tag" $kit_refs; then
+            untag
             die "$EXIT_MAIN_MOVED" "$remote rejected the push (main moved, or $tag is taken): rebase, run just test, then just release"
         fi
     else
-        git push -q "$remote" "refs/tags/$tag" || die "$EXIT_FAIL" "cannot push $tag to $remote: push it by hand, then just release again"
+        # shellcheck disable=SC2086 # kit_refs is one ref or none
+        git push -q --atomic "$remote" "refs/tags/$tag" $kit_refs || die "$EXIT_FAIL" "cannot push $tag to $remote: push it by hand, then just release again"
     fi
 done
 say "released $tag ($head) to: $remotes"
@@ -84,10 +104,52 @@ on_tag() {
     if [ "$1" = local ]; then
         json=$(just status --json 2>/dev/null </dev/null) || return 1
     else
-        # shellcheck disable=SC2029 # the path is expanded here on purpose
-        json=$(ssh -o BatchMode=yes "$1" "cd '$2' && just status --json" 2>/dev/null </dev/null) || return 1
+        json=$(remote_sh "$1" "cd '$2' && just status --json" 2>/dev/null </dev/null) || return 1
     fi
     on_tag_json "$json" "$tag"
+}
+
+# remote HOST COMMAND: COMMAND on HOST over ssh, or here when HOST is local.
+remote() {
+    if [ "$1" = local ]; then bash -c "$2"; else remote_sh "$1" "$2"; fi
+}
+
+# ship HOST PATH BUILDER: build $tag for HOST's roles on BUILDER (local: this release machine; a
+# fleet host: its checkout), then send the build to HOST, which only installs, restarts and
+# health-checks it (`just deploy --artifact`). A builder of another platform (`uname -sm`) than
+# HOST is refused (exit 10): name one of HOST's platform with build_on=HOST in the fleet line.
+ship() {
+    local host=$1 path=$2 builder=$3 bpath="" json pairs target_platform builder_platform art code=0
+    if [ "$builder" != local ]; then
+        bpath=$(printf '%s\n' "$fleet" | awk -v h="$builder" '$1 == h { print $2; exit }')
+        [ -n "$bpath" ] || { say "$host: build_on=$builder is not a fleet host with a checkout path"; return "$EXIT_CONFIG"; }
+    fi
+    json=$(remote_sh "$host" "cd '$path' && git pull -q --ff-only --tags && just status --json" </dev/null) \
+        || { say "$host: cannot read its roles (just status --json)"; return "$EXIT_CONFIG"; }
+    pairs=$(printf '%s' "$json" | grep -oE '"role":"[^"]*","runtime":"[a-z]+"' | sed -E 's/"role":"([^"]*)","runtime":"([a-z]+)"/\1:\2/' | paste -sd' ' -)
+    [ -n "$pairs" ] || { say "$host: its host profile names no role"; return "$EXIT_CONFIG"; }
+    target_platform=$(remote_sh "$host" "uname -sm" </dev/null) || return "$EXIT_CONFIG"
+    builder_platform=$(remote "$builder" "uname -sm" </dev/null) || return "$EXIT_CONFIG"
+    if [ "$target_platform" != "$builder_platform" ]; then
+        say "$host runs $target_platform and $builder builds for $builder_platform: add build_on=HOST (a fleet host of $target_platform) to its fleet line"
+        return "$EXIT_CONFIG"
+    fi
+    art=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-ship.XXXXXX")
+    say "build $tag for $host ($pairs) on $builder"
+    if [ "$builder" = local ]; then
+        # shellcheck disable=SC2086 # pairs is a list of ROLE:RUNTIME words
+        just deploy --build-only "$art" $pairs </dev/null || code=$?
+    else
+        remote_sh "$builder" "cd '$bpath' && git pull -q --ff-only --tags >&2 && d=\$(mktemp -d) && just deploy --build-only \$d $pairs >&2 && tar -czf - -C \$d .; rc=\$?; rm -rf \$d; exit \$rc" </dev/null \
+            | tar -xzf - -C "$art" || code=$?
+    fi
+    if [ "$code" -ne 0 ]; then rm -rf "$art"; say "$host: the build on $builder failed"; return "$code"; fi
+    say "deploy $tag on $host:$path (it installs the build; it builds nothing)"
+    COPYFILE_DISABLE=1 tar -czf - -C "$art" . \
+        | remote_sh "$host" "cd '$path' && d=\$(mktemp -d) && tar -xzf - -C \$d && just deploy --artifact \$d </dev/null; rc=\$?; rm -rf \$d; exit \$rc" \
+        || code=$?
+    rm -rf "$art"
+    return "$code"
 }
 
 results="" missing="" hosts=0 canary=""
@@ -106,9 +168,7 @@ while read -r host path _rest; do
         say "$host: no checkout path in $FLEET (write \`$host /path/to/checkout\`)"
         code=$EXIT_CONFIG
     else
-        say "deploy $tag on $host:$path"
-        # shellcheck disable=SC2029 # the path and tag are expanded here on purpose
-        ssh -o BatchMode=yes "$host" "cd '$path' && git pull -q --ff-only --tags && just deploy" </dev/null || code=$?
+        ship "$host" "$path" "$(build_on_of "$_rest")" || code=$?
     fi
     results="$results${results:+,}{\"host\":$(json_string "$host"),\"exit\":$(json_string "$code")}"
     case "$code" in

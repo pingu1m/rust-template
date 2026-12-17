@@ -2,14 +2,17 @@
 # `just logs [ROLE]`: follows THIS machine's logs of ROLE (default: every role of the host profile)
 # (docs/dev-flow.md). process and launchd write <data>/logs/<role>.log; systemd uses the journal;
 # compose follows the containers (one compose role at a time).
-# LOGS_FOLLOW=0 prints the last lines and exits (what `just status` users and scripts want).
+# It follows only on a terminal; piped or over a non-interactive ssh it prints the last lines and
+# exits. LOGS_FOLLOW=1 or 0 overrides that.
 CMD="just logs"
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/runtime.sh"
 
 [ "$#" -le 1 ] || die "$EXIT_USAGE" "usage: just logs [ROLE]"
 require_host
-follow=${LOGS_FOLLOW:-1}
+default_follow=0
+[ ! -t 1 ] || default_follow=1
+follow=${LOGS_FOLLOW:-$default_follow}
 files=""
 units=""
 composed=""
@@ -17,6 +20,12 @@ for role in $(roles_here "${1:-}"); do
     case "$(runtime_of "$role")" in
         systemd) units="$units -u $(unit_of "$role")" ;;
         compose) composed="$composed $(compose_project_of "$role")" ;;
+        project)
+            command -v project_logs >/dev/null 2>&1 || die "$EXIT_CONFIG" "scripts/dev/project.sh has no project_logs"
+            [ "$(roles_here "${1:-}" | wc -w)" -eq 1 ] || die "$EXIT_USAGE" "$role runs by the project: run just logs $role"
+            project_logs "$role" "$follow"
+            exit $?
+            ;;
         *) files="$files $(log_of "$role")" ;;
     esac
 done
