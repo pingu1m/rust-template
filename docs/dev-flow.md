@@ -67,9 +67,11 @@ cofre key).
   rollback` to an older schema needs `--restore BACKUP`; a backup restores only at exactly the
   schema of the release it goes back to, after the role is stopped and pointed at that release. A
   rollback never prunes, so a refused one loses no backup. Deploy and rollback first check the
-  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10). A failed start that
-  migrated the data itself (the schema `live_schema_of ROLE` in `project.sh` reads from the data
-  moved) has the backup restored before the previous release starts again. Optional `project.sh`
+  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10). A release that fails
+  its health check after the data's schema changed since the backup (deploy migrated it, or the
+  service did on start, even to exactly the new schema; `live_schema_of ROLE` in `project.sh`
+  reads it from the data) has the backup restored, the data it replaces kept beside it, before the
+  previous release starts again: the safe default, whatever the migrations promise. Optional `project.sh`
   hooks: `release_schema_of DIR` (a release's schema, when migrations are not named
   `YYYYMMDDHHMM_*.sql`), `health_check ROLE COMMIT` (health without a `health_url`), and
   `DEV_FLOW_DATA_HOME` moves the data home.
@@ -118,6 +120,7 @@ cofre key).
 
 ```toml
 project = "rust-template"
+profile_schema = 1         # the layout of this file; deploy and rollback refuse an older one
 roles = ["server"]
 min_free_gb = 2            # test, release and deploy refuse under this much free disk
 keep_backups = 5           # backups and release folders kept per role
@@ -185,6 +188,11 @@ reference implementation is `scripts/dev/` in
 `scripts/dev/VERSION` (semver); the tag `dev-flow-vX.Y.Z` there is that version. A project copies
 it and adds its hooks in `scripts/dev/project.sh`, or keeps scripts of its own that meet the
 contract.
+
+**Adopting the kit:** rewrite every fleet host's profile with `just host init --force` before the
+first release. A profile another tool wrote (or one older than the kit's `profile_schema`) is
+refused by deploy and rollback (exit 10; `just release` then exits 14 naming the host), so no host
+deploys with a runtime its old profile names; `just conform` notes this machine's.
 
 `just conform` (and so `just test`) fails with exit 2, naming every breach, when a standard recipe
 (`lint-fast`, `test`, `test-slow`, `review`, `release`, `deploy`, `status`, `logs`, `rollback`,

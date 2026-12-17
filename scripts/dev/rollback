@@ -28,7 +28,7 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 project_lock rollback
-require_host
+require_current_profile
 require_deploy_tools
 [ -z "$restore" ] || [ -n "$role_arg" ] || die "$EXIT_USAGE" "--restore needs the ROLE: just rollback ROLE --restore BACKUP"
 [ -z "$restore" ] || [ -f "$restore" ] || restore="$BACKUPS/$(basename "$restore")"

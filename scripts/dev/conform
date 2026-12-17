@@ -12,7 +12,8 @@
 #   - the script the deploy recipe runs has no `--artifact` install: a fleet host installs what
 #     the release machine built and never builds
 #
-# Notes, not breaches: files that differ from the reference (scripts/dev/MANIFEST), and GitHub
+# Notes, not breaches: files that differ from the reference (scripts/dev/MANIFEST), this machine's
+# host profile when it is older than the kit's (deploy refuses it), and GitHub
 # workflows that run on push or pull requests (just test is the gate; such a workflow gates nothing
 # the dev flow waits for).
 #
@@ -88,6 +89,9 @@ check() {
             notes="$notes\n  ${workflow#"$ROOT"/} runs on push or pull requests: just test is the gate, so the dev flow never waits on it"
         fi
     done
+    if [ -f "$HOST_TOML" ] && [ "$(host_profile_schema)" -lt "$HOST_PROFILE_SCHEMA" ]; then
+        notes="$notes\n  $HOST_TOML: profile schema $(host_profile_schema), older than $HOST_PROFILE_SCHEMA: deploy refuses it; rewrite it (and every fleet host's) with just host init --force"
+    fi
     deploy_script=$(recipe deploy "$ROOT/justfile" | grep -oE 'scripts/[^ "]+' | head -n 1)
     [ -n "$deploy_script" ] && grep -q -- '--artifact' "$ROOT/$deploy_script" 2>/dev/null \
         || problems="$problems\n  the deploy recipe's script has no --artifact install: a fleet host installs what the release machine built"

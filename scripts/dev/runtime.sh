@@ -312,7 +312,7 @@ live_schema() {
     if command -v live_schema_of >/dev/null 2>&1; then live_schema_of "$1"; return; fi
     cat "$STATE/$1.schema" 2>/dev/null || true
 }
-# data_moved ROLE SCHEMA: whether the data is no longer at SCHEMA (a failed start migrated it).
+# data_moved ROLE SCHEMA: whether the data is no longer at SCHEMA (the schema before a deploy).
 data_moved() { [ "$(live_schema "$1")" != "$2" ]; }
 
 # unpack_backup ROLE FILE: put a backup's data back (the role is stopped): project.sh's
