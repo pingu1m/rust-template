@@ -11,6 +11,7 @@ unset DELIVERY GATE_WEIGHT MIGRATIONS_DIR DEPLOY_TOOLS DEV_FLOW_GATE_WEIGHT DEV_
     DEV_FLOW_DATA_HOME DEV_FLOW_PROJECT_LOCK
 unset -f project_version release_schema_of live_schema_of health_check open_memory_mb
 delivery() { kit_delivery; }
+kit_paths
 export DEV_FLOW_KIT_ONLY=1
 
 failures=0
@@ -174,6 +175,39 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     printf 'project = "x"\n[server]\nruntime = "process"\n' >"$prof/old.toml"
     check "an older profile: exit 10" "10" "$( (HOST_TOML="$prof/old.toml" require_current_profile) >/dev/null 2>&1; echo $?)"
     check "it says how to rewrite it" "yes" "$(said=$( (HOST_TOML="$prof/old.toml" require_current_profile) 2>&1); case $said in *"just host init --force"*) echo yes ;; *) echo no ;; esac)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # Paths project.sh may set (DATA_HOME, or DEV_FLOW_DATA_HOME) win over the kit's defaults.
+    proj="$scratch/paths" && mkdir -p "$proj/scripts/dev" && cp -p "$ROOT"/scripts/dev/*.sh "$proj/scripts/dev/"
+    cd "$proj" && git init -q
+    paths_of() { env -u DEV_FLOW_KIT_ONLY -u DEV_FLOW_DATA_HOME bash -c '. scripts/dev/lib.sh; echo "$DATA_HOME"' 2>&1; }
+    printf 'DATA_HOME=/srv/from-project\n' >scripts/dev/project.sh
+    check "a DATA_HOME project.sh sets is kept" "/srv/from-project" "$(paths_of)"
+    printf 'DEV_FLOW_DATA_HOME=/srv/dev-flow-var\n' >scripts/dev/project.sh
+    check "a DEV_FLOW_DATA_HOME project.sh sets is used" "/srv/dev-flow-var" "$(paths_of)"
+    printf ': nothing\n' >scripts/dev/project.sh
+    check "no setting: the default" "${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT" "$(paths_of)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # A hand-written profile with host init's layout but no profile_schema: the refusal names the
+    # line to add, and host init --check (--fix adds it) says the same.
+    prof="$scratch/handmade/$PROJECT" && mkdir -p "$prof"
+    hi() { XDG_CONFIG_HOME="$scratch/handmade" "$ROOT/scripts/dev/host-init" "$@"; }
+    printf 'project = "x"\nroles = ["server"]\n\n[server]\nruntime = "process"\nport = 1\n' >"$prof/host.toml"
+    said=$( (HOST_TOML="$prof/host.toml" require_current_profile) 2>&1 || true)
+    check "the refusal names the line to add" "yes" "$(case $said in *"profile_schema = $HOST_PROFILE_SCHEMA"*) echo yes ;; *) echo no ;; esac)"
+    check "host init --check: exit 10" "10" "$( (hi --check) >/dev/null 2>&1; echo $?)"
+    check "host init --check --fix adds it" "0" "$( (hi --check --fix) >/dev/null 2>&1; echo $?)"
+    check "the line is there, once" "1" "$(grep -c "^profile_schema = $HOST_PROFILE_SCHEMA" "$prof/host.toml")"
+    check "and the profile is current" "0" "$( (HOST_TOML="$prof/host.toml" require_current_profile) >/dev/null 2>&1; echo $?)"
+    check "the rest is unchanged" "process" "$(toml_get "$prof/host.toml" server runtime)"
+    check "host init --check of a current profile: exit 0" "0" "$( (hi --check) >/dev/null 2>&1; echo $?)"
+    printf 'something = "else"\n' >"$prof/host.toml"
+    check "--fix refuses a profile without host init's layout" "10" "$( (hi --check --fix) >/dev/null 2>&1; echo $?)"
     exit "$failures"
 ) || failures=$((failures + $?))
 
@@ -449,6 +483,7 @@ DELIVERY=prototype
 GATE_WEIGHT=light
 MIGRATIONS_DIR=db
 DEPLOY_TOOLS="git"
+DEV_FLOW_DATA_HOME=/nonexistent/fixture-data
 project_version() { echo 9.9.9; }
 release_schema_of() { echo 1; }
 live_schema_of() { echo 1; }

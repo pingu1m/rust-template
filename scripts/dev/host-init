@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `just host init [--role ROLE[,ROLE]] [--runtime process|launchd|systemd] [--port N]
-#   [--data-dir DIR] [--cofre-keys K1,K2] [--force]` (runtime compose needs a project image): writes THIS machine's host profile,
+#   [--data-dir DIR] [--cofre-keys K1,K2] [--force]` or `just host init --check [--fix]` (runtime compose needs a project image): writes THIS machine's host profile,
 # ~/.config/<project>/host.toml, and a fleet file with `local` if there is none (docs/dev-flow.md).
 # On a terminal it asks for what the flags leave out; elsewhere it takes the defaults. It refuses
 # to overwrite a profile without --force. Secrets are named (cofre keys), never written. A project
@@ -8,6 +8,32 @@
 # pushes, and deploys nothing.
 CMD="just host init"
 . "$(dirname "$0")/lib.sh"
+
+# host_init_layout: whether HOST_TOML has the layout host init writes: project, roles, and every
+# role's table with a runtime (so adding profile_schema is all a hand-written one needs).
+host_init_layout() {
+    local role
+    [ -n "$(host_get "" project)" ] && [ -n "$(host_get "" roles)" ] || return 1
+    for role in $(host_get "" roles); do [ -n "$(host_get "$role" runtime)" ] || return 1; done
+}
+
+# `just host init --check [--fix]`: is this machine's profile current? Exit 0, or 10 naming the line
+# to add; --fix adds it under `project` when the profile has host init's layout.
+if [ "${1:-}" = --check ]; then
+    require_host
+    if [ "$(host_profile_schema)" -ge "$HOST_PROFILE_SCHEMA" ] 2>/dev/null; then
+        say "$HOST_TOML: profile schema $(host_profile_schema), current"
+        exit 0
+    fi
+    host_init_layout || die "$EXIT_CONFIG" "$HOST_TOML has not host init's layout (project, roles, a [role] table with its runtime): rewrite it with just host init --force and its --role, --runtime and --port"
+    if [ "${2:-}" = --fix ]; then
+        awk -v line="profile_schema = $HOST_PROFILE_SCHEMA" '{ print } !done && $1 == "project" && $2 == "=" { print line; done = 1 }' \
+            "$HOST_TOML" >"$HOST_TOML.new" && mv "$HOST_TOML.new" "$HOST_TOML"
+        say "$HOST_TOML: added \`profile_schema = $HOST_PROFILE_SCHEMA\`; check its roles and runtimes are this machine's"
+        exit 0
+    fi
+    die "$EXIT_CONFIG" "$HOST_TOML: add the line \`profile_schema = $HOST_PROFILE_SCHEMA\` under project (just host init --check --fix), after checking its roles and runtimes are this machine's"
+fi
 
 roles="" runtime="" port="" data_dir="" keys="" force=false
 while [ "$#" -gt 0 ]; do

@@ -19,11 +19,16 @@ cd "$ROOT"
 readonly EXIT_FAIL=1 EXIT_USAGE=2 EXIT_CONFIG=10 EXIT_UNTESTED=11 EXIT_MAIN_MOVED=12 EXIT_ROLLED_BACK=13 \
     EXIT_PARTIAL_FLEET=14
 
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$PROJECT"
-HOST_TOML="$CONFIG_DIR/host.toml"
-FLEET="$CONFIG_DIR/fleet"
-# Releases, backups, receipts, logs and the service state of this machine: never in the checkout.
-DATA_HOME="${DEV_FLOW_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT}"
+# kit_paths: the machine's folders for this project. Set before project.sh loads (it may read them)
+# and again after, unless project.sh set them itself: so DEV_FLOW_DATA_HOME or XDG_* set there count.
+kit_paths() {
+    CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/$PROJECT"
+    HOST_TOML="$CONFIG_DIR/host.toml"
+    FLEET="$CONFIG_DIR/fleet"
+    # Releases, backups, receipts, logs and the service state of this machine: never in the checkout.
+    DATA_HOME="${DEV_FLOW_DATA_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/$PROJECT}"
+}
+kit_paths
 # The stamp is per worktree (its own git dir): one line, `SHA TREE GATE-VERSION OS`.
 # stamp_file: <git dir>/<project>-tested of the worktree we are in, never the shared common dir.
 stamp_file() { printf '%s/%s-tested\n' "$(git rev-parse --path-format=absolute --git-dir)" "$PROJECT"; }
@@ -40,7 +45,9 @@ die() {
 
 # DEV_FLOW_KIT_ONLY=1 (the selftest's subprocesses): the kit's defaults, without project.sh.
 # shellcheck source=scripts/dev/project.sh
+kit_defaults="$CONFIG_DIR|$HOST_TOML|$FLEET|$DATA_HOME"
 [ -n "${DEV_FLOW_KIT_ONLY:-}" ] || . "$ROOT/scripts/dev/project.sh"
+[ "$CONFIG_DIR|$HOST_TOML|$FLEET|$DATA_HOME" != "$kit_defaults" ] || kit_paths
 
 # The project's delivery answer: prototype (main moves only through `just release`) or gated (main
 # moves through pull requests and CI; `just release` tags and deploys the merged main). The
@@ -155,7 +162,7 @@ require_current_profile() {
     local schema
     schema=$(host_profile_schema)
     [ "$schema" -ge "$HOST_PROFILE_SCHEMA" ] 2>/dev/null \
-        || die "$EXIT_CONFIG" "$HOST_TOML is a host profile of schema $schema, older than this dev flow's $HOST_PROFILE_SCHEMA (another tool wrote it): rewrite it with just host init --force and its --role, --runtime and --port, then deploy again"
+        || die "$EXIT_CONFIG" "$HOST_TOML is a host profile of schema $schema, older than this dev flow's $HOST_PROFILE_SCHEMA (another tool wrote it or it was written by hand): if it has host init's layout (project, roles, a [role] table with its runtime), add the line \`profile_schema = $HOST_PROFILE_SCHEMA\` under project (just host init --check --fix does it); else rewrite it with just host init --force and its --role, --runtime and --port. Then deploy again"
 }
 
 # roles_here [ROLE]: the roles to act on: ROLE if this host runs it, else every role it runs.
@@ -337,8 +344,8 @@ gate_holders() {
 # host profile: the gate slots, since every project shares one slot folder.
 machine_toml() { printf '%s/dev-flow/host.toml\n' "${XDG_CONFIG_HOME:-$HOME/.config}"; }
 
-# GATE_MEMORY_GB: the memory one heavy gate (a full build and test run) takes, roughly.
-GATE_MEMORY_GB=8
+# GATE_MEMORY_GB: the memory one heavy gate (a full build and test run) takes, roughly (project.sh may set it).
+GATE_MEMORY_GB=${GATE_MEMORY_GB:-8}
 
 # machine_gate_slots: heavy gates this machine runs at once by default: a quarter of its cores,
 # no more than its memory holds at GATE_MEMORY_GB each, at least 1.
