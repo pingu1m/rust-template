@@ -21,7 +21,9 @@
 #      `just rollback --restore`)
 #   6. swap <data>/current-<role> to the new release, restart the service by its runtime
 #   7. health check: health_url answers 2xx (and version_url names the commit) within
-#      health_timeout (or project.sh's health_check ROLE COMMIT, for a role with no health_url); if
+#      health_timeout (or project.sh's health_check ROLE COMMIT, for a role with no health_url), and
+#      with `settle = N`, keeps it N seconds with less than max_memory_stall_pct (25) of them
+#      stalled on memory (Linux PSI of its cgroup; the peak is said, a warning over 80%); if
 #      not, swap back to the previous release, restart it and exit 13. When the data's schema is no
 #      longer the one before the deploy (deploy migrated it, or the service did on start; project.sh's
 #      live_schema_of reads it from the data), the role is stopped, pointed back and the step-4
@@ -201,7 +203,7 @@ for role in $roles; do
     say "$role: restart on $tag ($(runtime_of "$role"))"
     log_mark=$(log_size "$role")
     restart_role "$role" || say "$role: the restart failed"
-    if healthy "$role" "$commit"; then
+    if healthy "$role" "$commit" && settled "$role" "$commit"; then
         receipt=$(write_receipt "$role" "$tag" "$commit" "deployed" "$current")
         say "$role: $tag is healthy; receipt $receipt"
         prune "$role"
