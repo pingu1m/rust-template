@@ -162,7 +162,7 @@ require_current_profile() {
     local schema
     schema=$(host_profile_schema)
     [ "$schema" -ge "$HOST_PROFILE_SCHEMA" ] 2>/dev/null \
-        || die "$EXIT_CONFIG" "$HOST_TOML is a host profile of schema $schema, older than this dev flow's $HOST_PROFILE_SCHEMA (another tool wrote it or it was written by hand): if it has host init's layout (project, roles, a [role] table with its runtime), add the line \`profile_schema = $HOST_PROFILE_SCHEMA\` under project (just host init --check --fix does it); else rewrite it with just host init --force and its --role, --runtime and --port. Then deploy again"
+        || die "$EXIT_CONFIG" "$HOST_TOML is a host profile of schema $schema, older than this dev flow's $HOST_PROFILE_SCHEMA (another tool wrote it or it was written by hand): if it has host init's layout (project, roles, a [role] table with its runtime), add the line \`profile_schema = $HOST_PROFILE_SCHEMA\` at its top level, before the first table (just host init --check --fix does it); else rewrite it with just host init --force and its --role, --runtime and --port. Then deploy again"
 }
 
 # roles_here [ROLE]: the roles to act on: ROLE if this host runs it, else every role it runs.

@@ -209,6 +209,25 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     check "host init --check of a current profile: exit 0" "0" "$( (hi --check) >/dev/null 2>&1; echo $?)"
     printf 'something = "else"\n' >"$prof/host.toml"
     check "--fix refuses a profile without host init's layout" "10" "$( (hi --check --fix) >/dev/null 2>&1; echo $?)"
+    # However the profile is written, --check fails without a top-level profile_schema, and --fix
+    # puts one at the top level, before the first table, once.
+    shape() {
+        printf "$2" >"$prof/host.toml"
+        check "$1: --check fails" "10" "$( (hi --check) >/dev/null 2>&1; echo $?)"
+        check "$1: --fix" "0" "$( (hi --check --fix) >/dev/null 2>&1; echo $?)"
+        check "$1: --fix again changes nothing" "0" "$( (hi --check --fix) >/dev/null 2>&1; echo $?)"
+        check "$1: the line is there, once" "1" "$(grep -c '^profile_schema = ' "$prof/host.toml")"
+        check "$1: at the top level" "$HOST_PROFILE_SCHEMA" "$(toml_get "$prof/host.toml" "" profile_schema)"
+        check "$1: before the first table" "yes" "$(awk '/^[[:space:]]*\[/ { print (seen ? "yes" : "no"); exit } /^profile_schema = / { seen = 1 }' "$prof/host.toml")"
+        check "$1: its roles are unchanged" "process" "$(toml_get "$prof/host.toml" server runtime)"
+        check "$1: and --check passes" "0" "$( (hi --check) >/dev/null 2>&1; echo $?)"
+    }
+    shape "compact key=value" 'project="x"\nroles=["server"]\n[server]\nruntime="process"\nport=1\n'
+    shape "no project line, a comment first" '# hand-written\n\n  roles = [ "server" ]\n\n[server]  # the app\nruntime = "process"\n'
+    shape "tables, then nothing at the top" 'roles = ["server"]\n[server]\nruntime = "process"\n[server.env]\nA = "1"\n'
+    printf '# written by just host init\n# gate_slots and light_gate_slots: set them once per machine\nproject = "x"\nroles = ["server"]\n[server]\nruntime = "process"\n' >"$prof/host.toml"
+    check "a 1.0.0 profile: deploy accepts it" "0" "$( (HOST_TOML="$prof/host.toml" require_current_profile) >/dev/null 2>&1; echo $?)"
+    check "but --check asks for the line" "10" "$( (hi --check) >/dev/null 2>&1; echo $?)"
     exit "$failures"
 ) || failures=$((failures + $?))
 
