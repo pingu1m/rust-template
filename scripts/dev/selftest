@@ -10,7 +10,7 @@ CMD="selftest"
 unset DELIVERY GATE_WEIGHT MIGRATIONS_DIR DEPLOY_TOOLS DEV_FLOW_GATE_WEIGHT DEV_FLOW_GATE_PRIORITY \
     DEV_FLOW_DATA_HOME DEV_FLOW_PROJECT_LOCK
 unset -f project_version release_schema_of live_schema_of health_check open_memory_mb \
-    project_memory_stall_us project_memory_peak
+    project_memory_stall_us project_memory_peak cache_sweep
 delivery() { kit_delivery; }
 kit_paths
 export DEV_FLOW_KIT_ONLY=1
@@ -464,6 +464,39 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     wait
     unset -f project_memory_stall_us project_memory_peak
     unset -f health_check
+    exit "$failures"
+) || failures=$((failures + $?))
+
+(
+    # The attest tree on the build host stays bounded: a disk floor before it starts, an age sweep of
+    # its build caches after a green run, and a size cap.
+    export XDG_CONFIG_HOME="$scratch/attest-config"
+    mkdir -p "$XDG_CONFIG_HOME/dev-flow"
+    ci="$scratch/ci" && mkdir -p "$ci/a/target/debug" "$ci/b"
+    printf 'attest_min_free_gb = 999999\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    said=$( (attest_disk_floor "$ci") 2>&1); rc=$?
+    check "under the attest floor: exit 10" "10" "$rc"
+    check "it names the trees to clean" "yes" "$(case $said in *"$ci/a"*) echo yes ;; *) echo no ;; esac)"
+    printf 'attest_min_free_gb = 0\ncache_days = 7\nattest_max_gb = 1000\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    check "over the floor: goes on" "0" "$( (attest_disk_floor "$ci") >/dev/null 2>&1; echo $?)"
+    echo old >"$ci/a/target/debug/old.o"; touch -t 202001010000 "$ci/a/target/debug/old.o"
+    echo new >"$ci/a/target/debug/new.o"
+    echo src >"$ci/a/main.rs"; touch -t 202001010000 "$ci/a/main.rs"
+    (attest_sweep "$ci/a") >/dev/null 2>&1
+    check "the sweep drops build files older than cache_days" "no" "$([ -e "$ci/a/target/debug/old.o" ] && echo yes || echo no)"
+    check "and keeps the recent ones" "yes" "$([ -e "$ci/a/target/debug/new.o" ] && echo yes || echo no)"
+    check "and never touches the sources" "yes" "$([ -e "$ci/a/main.rs" ] && echo yes || echo no)"
+    printf 'attest_min_free_gb = 0\ncache_days = 7\nattest_max_gb = 0\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    (attest_sweep "$ci/a") >/dev/null 2>&1
+    check "over attest_max_gb: the build dirs go" "no" "$([ -e "$ci/a/target" ] && echo yes || echo no)"
+    check "the sources stay" "yes" "$([ -e "$ci/a/main.rs" ] && echo yes || echo no)"
+    mkdir -p "$ci/a/target" && echo x >"$ci/a/target/x"
+    cache_sweep() { echo "$1 $2" >"$scratch/swept"; }
+    printf 'attest_min_free_gb = 0\ncache_days = 3\nattest_max_gb = 1000\n' >"$XDG_CONFIG_HOME/dev-flow/host.toml"
+    (attest_sweep "$ci/a") >/dev/null 2>&1
+    check "project.sh's cache_sweep DIR DAYS replaces the default" "$ci/a 3" "$(cat "$scratch/swept" 2>/dev/null)"
+    check "so the default sweep left it alone" "yes" "$([ -e "$ci/a/target/x" ] && echo yes || echo no)"
+    unset -f cache_sweep
     exit "$failures"
 ) || failures=$((failures + $?))
 

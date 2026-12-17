@@ -75,6 +75,13 @@ cofre key).
   hooks: `release_schema_of DIR` (a release's schema, when migrations are not named
   `YYYYMMDDHHMM_*.sql`), `health_check ROLE COMMIT` (health without a `health_url`), and
   `DEV_FLOW_DATA_HOME` moves the data home.
+- **The build host's trees stay bounded.** `just test-slow` keeps each project's tree in
+  `~/ci/<project>` on the Linux build host. Below `attest_min_free_gb` free (default 20, in that
+  machine's `~/.config/dev-flow/host.toml`) it refuses to start (exit 10) and names the biggest trees;
+  after a green run it deletes build-cache files (`target`, `node_modules/.cache`, `.pytest_cache`
+  and the like) not modified in `cache_days` (default 7), or runs `cache_sweep DIR DAYS` from
+  `project.sh`, and removes those caches when the tree is still over `attest_max_gb` (default 20).
+  `just test-slow --sizes` shows the build host's free space and trees.
 - **One release at a time per project.** `just release`, `deploy` and `rollback` take a lock per
   project under `~/.local/state/dev-flow/locks/`, shared by every checkout on the machine; while
   another holds it they exit 10 naming the holder (a deploy that release runs goes on).

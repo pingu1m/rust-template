@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# `just test-slow [--attest | --here]`: the slow lane on the Linux build host (docs/dev-flow.md).
+# `just test-slow [--attest | --here | --sizes]`: the slow lane on the Linux build host (docs/dev-flow.md).
+# The build host keeps its trees bounded: below attest_min_free_gb (machine-wide, default 20) it
+# refuses (exit 10, naming the biggest trees); after a green run it sweeps the tree's build caches
+# (cache_days, attest_max_gb; project.sh's cache_sweep). --sizes shows the build host's trees.
 # It sends HEAD there as a git bundle over ssh (no push, no token), checks it out in
 # ~/ci/<project> and runs the project's slow checks (scripts/dev/project.sh: slow) in one of that
 # machine's gate slots. The host is `git config <project>.linuxHost` (default ws2); its
@@ -16,17 +19,27 @@ CMD="just test-slow"
 attest=false
 case "${1:-}" in
     --here)
+        # On the build host (DEV_FLOW_ATTEST_TREE=1): the attest disk floor first, the sweep after.
+        [ -z "${DEV_FLOW_ATTEST_TREE:-}" ] || attest_disk_floor "$(dirname "$ROOT")"
         require_disk "$ROOT"
         gate_slot_take
         trap gate_slot_drop EXIT
         say "slow lane on $(hostname) at $(git rev-parse --short HEAD)"
         slow || die "$EXIT_FAIL" "the slow lane failed"
         say "slow lane passed"
+        [ -z "${DEV_FLOW_ATTEST_TREE:-}" ] || attest_sweep "$ROOT"
+        exit 0
+        ;;
+    --sizes)
+        host=$(git config --get "$PROJECT.linuxHost" || echo ws2)
+        # shellcheck disable=SC2016 # expanded on the host
+        ssh -o BatchMode=yes "$host" 'df -h "$HOME" | tail -n 1 | awk "{ print \$4 \" free on \" \$6 }"; du -sh "$HOME"/ci/* 2>/dev/null | sort -rh' \
+            || die "$EXIT_CONFIG" "cannot reach $host over ssh"
         exit 0
         ;;
     --attest) attest=true; require_clean ;;
     "") ;;
-    *) die "$EXIT_USAGE" "usage: just test-slow [--attest | --here]" ;;
+    *) die "$EXIT_USAGE" "usage: just test-slow [--attest | --here | --sizes]" ;;
 esac
 
 host=$(git config --get "$PROJECT.linuxHost" || echo ws2)
@@ -47,8 +60,8 @@ ssh -o BatchMode=yes "$host" "bash -lc '
     git checkout -q --detach --force FETCH_HEAD
     git clean -fdq
     rm -f /tmp/$PROJECT-slow.bundle
-    PROJECT=$PROJECT exec scripts/dev/test-slow --here
-'" || die "$EXIT_FAIL" "the slow lane failed on $host"
+    PROJECT=$PROJECT DEV_FLOW_ATTEST_TREE=1 exec scripts/dev/test-slow --here
+'" || { rc=$?; [ "$rc" = "$EXIT_CONFIG" ] && die "$EXIT_CONFIG" "$host refused the slow lane (above: free space first)"; die "$EXIT_FAIL" "the slow lane failed on $host"; }
 say "slow lane passed on $host at $head"
 if $attest; then
     os=$(ssh -o BatchMode=yes "$host" uname -s) || die "$EXIT_CONFIG" "cannot ask $host for its OS"
