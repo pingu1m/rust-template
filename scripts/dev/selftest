@@ -5,6 +5,14 @@
 CMD="selftest"
 . "$(dirname "$0")/lib.sh"
 
+# The checks test the kit's own behaviour: drop what this project's project.sh or the caller's
+# environment overrides (a fixture project below proves none leaks in).
+unset DELIVERY GATE_WEIGHT MIGRATIONS_DIR DEPLOY_TOOLS DEV_FLOW_GATE_WEIGHT DEV_FLOW_GATE_PRIORITY \
+    DEV_FLOW_DATA_HOME DEV_FLOW_PROJECT_LOCK
+unset -f project_version release_schema_of live_schema_of health_check open_memory_mb
+delivery() { kit_delivery; }
+export DEV_FLOW_KIT_ONLY=1
+
 failures=0
 check() { # check NAME EXPECTED ACTUAL
     if [ "$2" != "$3" ]; then
@@ -427,6 +435,38 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     check "no repo config, no flag" "" "$(ROOT="$scratch" gitleaks_config_args)"
     exit "$failures"
 ) || failures=$((failures + $?))
+
+# These checks test the kit, not this project: they hold in a project whose project.sh (and
+# environment) overrides what it may. Run once more inside such a fixture project.
+if [ -z "${SELFTEST_IN_FIXTURE:-}" ]; then
+    fixture="$scratch/fixture"
+    mkdir -p "$fixture"
+    git -C "$ROOT" archive HEAD | tar -x -C "$fixture"
+    cp -p "$ROOT"/scripts/dev/* "$fixture/scripts/dev/"
+    cat >>"$fixture/scripts/dev/project.sh" <<'OVERRIDES'
+# The selftest's fixture: every override a project may make.
+DELIVERY=prototype
+GATE_WEIGHT=light
+MIGRATIONS_DIR=db
+DEPLOY_TOOLS="git"
+project_version() { echo 9.9.9; }
+release_schema_of() { echo 1; }
+live_schema_of() { echo 1; }
+health_check() { return 1; }
+open_memory_mb() { echo 999999; }
+OVERRIDES
+    mkdir -p "$scratch/fixture-config/dev-flow"
+    printf 'gate_slots = 3\nlight_gate_slots = 5\n' >"$scratch/fixture-config/dev-flow/host.toml"
+    (
+        cd "$fixture" && git init -q && git -c user.name=selftest -c user.email=selftest@localhost add -A \
+            && git -c user.name=selftest -c user.email=selftest@localhost commit -qm fixture
+        unset DEV_FLOW_KIT_ONLY
+        export SELFTEST_IN_FIXTURE=1 XDG_CONFIG_HOME="$scratch/fixture-config" DELIVERY=prototype \
+            DEV_FLOW_GATE_WEIGHT=light DEV_FLOW_GATE_PRIORITY=high GATE_WEIGHT=light
+        scripts/dev/selftest 2>&1 | sed 's/^/  fixture: /' >&2
+        exit "${PIPESTATUS[0]}"
+    ) || { say "FAIL the checks inside a project that overrides what project.sh may"; failures=$((failures + 1)); }
+fi
 
 [ "$failures" -eq 0 ] || die "$EXIT_FAIL" "$failures check(s) failed"
 say "ok"

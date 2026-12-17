@@ -67,9 +67,11 @@ cofre key).
   rollback` to an older schema needs `--restore BACKUP`; a backup restores only at exactly the
   schema of the release it goes back to, after the role is stopped and pointed at that release. A
   rollback never prunes, so a refused one loses no backup. Deploy and rollback first check the
-  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10). A failed start that
-  migrated the data itself (the schema `live_schema_of ROLE` in `project.sh` reads from the data
-  moved) has the backup restored before the previous release starts again. Optional `project.sh`
+  tools they need, the kit's and `DEPLOY_TOOLS` in `project.sh` (exit 10). A release that fails
+  its health check after the data's schema changed since the backup (deploy migrated it, or the
+  service did on start, even to exactly the new schema; `live_schema_of ROLE` in `project.sh`
+  reads it from the data) has the backup restored, the data it replaces kept beside it, before the
+  previous release starts again: the safe default, whatever the migrations promise. Optional `project.sh`
   hooks: `release_schema_of DIR` (a release's schema, when migrations are not named
   `YYYYMMDDHHMM_*.sql`), `health_check ROLE COMMIT` (health without a `health_url`), and
   `DEV_FLOW_DATA_HOME` moves the data home.

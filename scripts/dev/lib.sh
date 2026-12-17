@@ -38,20 +38,22 @@ die() {
     exit "$code"
 }
 
+# DEV_FLOW_KIT_ONLY=1 (the selftest's subprocesses): the kit's defaults, without project.sh.
 # shellcheck source=scripts/dev/project.sh
-. "$ROOT/scripts/dev/project.sh"
+[ -n "${DEV_FLOW_KIT_ONLY:-}" ] || . "$ROOT/scripts/dev/project.sh"
 
 # The project's delivery answer: prototype (main moves only through `just release`) or gated (main
 # moves through pull requests and CI; `just release` tags and deploys the merged main). The
 # template itself, and a project made before the question existed, is gated.
 # project.sh may set DELIVERY or define its own delivery (a project Copier did not generate).
-command -v delivery >/dev/null 2>&1 || delivery() {
+kit_delivery() {
     local answer=${DELIVERY:-}
     if [ -z "$answer" ] && [ -f .copier-answers.yml ]; then
         answer=$(awk '$1 == "delivery:" { print $2; exit }' .copier-answers.yml)
     fi
     printf '%s\n' "${answer:-gated}"
 }
+command -v delivery >/dev/null 2>&1 || delivery() { kit_delivery; }
 
 # release_remotes: the remotes `just release` pushes main and the tag to, in order:
 # `git config <project>.releaseRemotes` (space-separated), else every remote of this clone.

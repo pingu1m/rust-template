@@ -22,10 +22,10 @@
 #   6. swap <data>/current-<role> to the new release, restart the service by its runtime
 #   7. health check: health_url answers 2xx (and version_url names the commit) within
 #      health_timeout (or project.sh's health_check ROLE COMMIT, for a role with no health_url); if
-#      not, swap back to the previous release, restart it and exit 13. When the data's schema moved
-#      during the failed start (a service that migrates itself; project.sh's live_schema_of reads
-#      it), the role is stopped, pointed back and the step-4 backup restored first; otherwise
-#      migrations only expand the schema, so the previous release runs on the migrated data
+#      not, swap back to the previous release, restart it and exit 13. When the data's schema is no
+#      longer the one before the deploy (deploy migrated it, or the service did on start; project.sh's
+#      live_schema_of reads it from the data), the role is stopped, pointed back and the step-4
+#      backup restored first; the data it replaces is kept beside it
 #   8. write a receipt to <data>/receipts/ (schema before and after, the backup), then keep only
 #      the newest keep_backups backups and releases
 #   9. once every role runs the tag, healthy: install its ops scripts into <data>/ops (checksum,
@@ -215,9 +215,10 @@ for role in $roles; do
         write_receipt "$role" "$tag" "$commit" "unhealthy-stopped" >/dev/null
         die "$EXIT_FAIL" "$role: no previous release to roll back to; stopped it"
     fi
-    # A service that migrates on start may have moved the data past what the release coming back
-    # reads: stop it, point it back, then put the step-4 backup back before it starts again.
-    if [ -n "$backup_file" ] && data_moved "$role" "$schema_after"; then
+    # The data's schema changed since the step-4 backup (deploy migrated it, or a service that
+    # migrates on start did, even to exactly the new schema): the release coming back may not read
+    # it. Stop the role, point it back, then put the backup back before it starts again.
+    if [ -n "$backup_file" ] && data_moved "$role" "$schema_before"; then
         say "$role: $tag left the data at schema $(live_schema "$role"), not ${schema_before:-none}: restoring $(basename "$backup_file") for the release coming back"
         stop_role "$role"
         point "$(current_link "$role")" "$current"
