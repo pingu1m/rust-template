@@ -22,8 +22,15 @@ jobs:
 
   # Pull requests mutate only the lines they change; main gets the whole workspace.
   mutants:
+    name: mutants (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # The workspace's mutants, split so every part finishes and reports: in one job they ran past
+    # the limit and were cancelled with nothing said.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     # The store-pg tests need a database; without one they are ignored and every store-pg mutant
     # would count as caught.
     services:
@@ -49,11 +56,13 @@ jobs:
         with:
           tool: cargo-mutants,cargo-nextest
       - name: Mutants over the whole workspace
-        run: cargo mutants --workspace --test-tool nextest --timeout 120 --in-place --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: cargo mutants --workspace --shard "$SHARD/4" --test-tool nextest --timeout 120 --in-place --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: mutants-main
+          name: mutants-main-${{ matrix.shard }}
           path: mutants.out
 
   # Fast-forward only. Runs for successive merges may overlap and finish out of order, so a run

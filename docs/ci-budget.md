@@ -178,14 +178,15 @@ December 2026, first one cold): budget with that column when your repository is 
 | `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) | 0.8–3.6 min |
 | `package` | no | 20 | 1.9–2.0 min | 3.0–3.7 min |
 | `aeneas` (formal model only) | no | 45 | about 5 min | 12 min (one run, about 1 min of it freeing disk) |
-| `verify-main` `mutants` (whole workspace, push to main) | no | 60 | 20–23 min on a project made from the template (20 min 26 s and 22 min 36 s of a 22 min 50 s run); it is the slowest job, so `verified` trails `main` by about 23 minutes | 25–31 min, so `verified` trails `main` by about half an hour |
+| `verify-main` `mutants` (whole workspace, push to main, 4 shards) | no | 60 per shard | unsharded it took 45–56 min for 959 mutants on the template, and was then cancelled at the limit | not measured with shards |
 | `generated-project` (Copier into a temp dir, then that project's `cargo xtask ci`; template only, once per pair of `formal_model` and `delivery` answers) | no | 30 | not measured yet; a cold cache builds the whole workspace once per pair | not run (template only) |
 
 `store-integration` and `package` run in parallel with the required jobs, so they add no wall time
 to a PR (measured on the two runs of the PR that added them, December 2026). The whole-workspace
 `mutants` run after the merge holds nothing: `verified` moves when `ci.yml` passes, and a surviving
-mutant turns the run red to be fixed forward ([landing.md](landing.md#the-slow-lane)). Shard it
-(`cargo mutants --shard k/n` across a job matrix) when it gets too long to notice.
+mutant turns the run red to be fixed forward ([landing.md](landing.md#the-slow-lane)). It is split into
+4 shards (`cargo mutants --shard k/4` across a job matrix), each reporting on its own; raise the
+number when a shard nears its limit.
 `generated-project` runs on pushes to `main` and on PRs that change what Copier reads or the gate
 checks (`copier.yml`, `*.jinja`, `docs/`, `plans/`, `AGENTS.md`, `xtask/`, `specs/`,
 `verification/`).
