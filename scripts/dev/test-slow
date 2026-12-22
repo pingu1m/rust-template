@@ -25,7 +25,7 @@ case "${1:-}" in
         require_disk "$ROOT"
         gate_slot_take
         trap gate_slot_drop EXIT
-        say "$lane on $(hostname) at $(git rev-parse --short HEAD)"
+        say "$lane lane on $(hostname) at $(git rev-parse --short HEAD)"
         if [ "$lane" = gate ]; then
             gate || die "$EXIT_FAIL" "the gate failed"
         else
@@ -35,7 +35,7 @@ case "${1:-}" in
                 || slow_record "$(git rev-parse HEAD)" "$([ -z "$failed_legs" ] && echo pass || echo FAIL)" "$(hostname)"
             [ -z "$failed_legs" ] || die "$EXIT_FAIL" "the slow lane failed:$failed_legs"
         fi
-        say "$lane passed"
+        say "$lane lane passed"
         [ -z "${DEV_FLOW_ATTEST_TREE:-}" ] || attest_sweep "$ROOT"
         exit 0
         ;;
@@ -78,8 +78,8 @@ ssh -o BatchMode=yes "$host" "bash -lc '
 if [ "$lane" = slow ]; then
     slow_record "$head" "$([ "$rc" -eq 0 ] && echo pass || echo FAIL)" "$host"
 fi
-[ "$rc" -eq 0 ] || die "$EXIT_FAIL" "the $lane failed on $host"
-say "$lane passed on $host at $head"
+[ "$rc" -eq 0 ] || die "$EXIT_FAIL" "the $lane lane failed on $host"
+say "$lane lane passed on $host at $head"
 if $attest; then
     os=$(ssh -o BatchMode=yes "$host" uname -s) || die "$EXIT_CONFIG" "cannot ask $host for its OS"
     file=$(attest_file "$os")
