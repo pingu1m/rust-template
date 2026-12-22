@@ -263,6 +263,16 @@ stamp_line() {
         "$(gate_version "$rev")" "$(uname -s)"
 }
 
+# gate_budget: print the gate's budget in seconds, GATE_BUDGET_S (default 600). Anything but a
+# positive whole number of seconds is refused (exit 2), so `just test` checks it before the run.
+gate_budget() {
+    local budget=${GATE_BUDGET_S-600}
+    case "$budget" in
+        '' | *[!0-9]* | 0*) die "$EXIT_USAGE" "GATE_BUDGET_S must be a positive whole number of seconds, not '$budget'" ;;
+    esac
+    printf '%s\n' "$budget"
+}
+
 # stamped_sha: the commit the stamp names ("" when there is none).
 stamped_sha() { awk 'NR == 1 { print $1 }' "$STAMP" 2>/dev/null || true; }
 

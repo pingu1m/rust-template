@@ -445,40 +445,41 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     printf '[server]\nruntime = "process"\nsettle = 2\n' >"$scratch/settle.toml"
     psi() { printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=%s\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=%s\n' "$1" "$1" >"$cg/memory.pressure"; }
     settle_rc() { (HOST_TOML="$scratch/settle.toml" settled server abc) >/dev/null 2>&1; echo $?; }
-    health_check() { return 0; }
+    # A busy machine must not decide these checks, so nothing here waits or races. SECONDS becomes a
+    # plain variable that only sleep advances, and what a case needs to happen while the release
+    # settles happens in the health check, which settled runs between its two pressure readings.
+    unset SECONDS; SECONDS=0
+    sleep() { SECONDS=$((SECONDS + $1)); }
+    meanwhile=(true)
+    health_check() { "${meanwhile[@]}"; }
     printf '[server]\nruntime = "process"\n' >"$scratch/nosettle.toml"
     check "no settle: settled at once" "0" "$( (HOST_TOML="$scratch/nosettle.toml" settled server abc) >/dev/null 2>&1; echo $?)"
     psi 0
     check "healthy for the settle time, no stall: kept" "0" "$(settle_rc)"
-    psi 0; ( sleep 1; psi 1000000 ) &
+    psi 0; meanwhile=(psi 1000000)
     check "stalled half of 2 s on memory: not kept" "1" "$(settle_rc)"
-    wait
-    psi 0; ( sleep 1; psi 400000 ) &
+    psi 0; meanwhile=(psi 400000)
     check "stalled a fifth of it: kept" "0" "$(settle_rc)"
-    wait
     psi 0
     printf '[server]\nruntime = "process"\nsettle = 2\nmax_memory_stall_pct = 10\n' >"$scratch/strict.toml"
-    ( sleep 1; psi 400000 ) &
     check "max_memory_stall_pct sets the limit" "1" "$( (HOST_TOML="$scratch/strict.toml" settled server abc) >/dev/null 2>&1; echo $?)"
-    wait
-    psi 0
+    psi 0; meanwhile=(true)
     printf '100\n' >"$cg/memory.max"; printf '90\n' >"$cg/memory.peak"
     check "a peak over 80% of the limit warns" "yes" "$(said=$( (HOST_TOML="$scratch/settle.toml" settled server abc) 2>&1); case $said in *warning*80%*) echo yes ;; *) echo no ;; esac)"
     rm -f "$cg/memory.peak" "$cg/memory.max"
     psi 0; n=0
-    health_check() { n=$((n + 1)); [ -f "$scratch/settle-drop" ] && return 1; return 0; }
-    ( sleep 1; touch "$scratch/settle-drop" ) &
+    first_only() { n=$((n + 1)); [ "$n" -eq 1 ]; }
+    meanwhile=(first_only)
     check "health lost during the settle time: not kept" "1" "$(settle_rc)"
-    wait; rm -f "$scratch/settle-drop"
-    health_check() { return 0; }
+    meanwhile=(true)
     rm -f "$cg/memory.pressure"
     check "no pressure to read: kept on health alone, and said" "yes" "$(said=$( (HOST_TOML="$scratch/settle.toml" settled server abc) 2>&1); [ $? -eq 0 ] && case $said in *"no memory pressure"*) echo yes ;; *) echo no ;; esac)"
     # A role another box runs (runtime project): this machine's cgroup says nothing about it.
     printf '[server]\nruntime = "project"\nsettle = 2\n' >"$scratch/remote.toml"
     remote_rc() { (HOST_TOML="$scratch/remote.toml" settled server abc) >/dev/null 2>&1; echo $?; }
-    psi 0; ( sleep 1; psi 1000000 ) &
+    psi 0; meanwhile=(psi 1000000)
     check "a remote role is not rolled back for this machine's stall" "0" "$(remote_rc)"
-    wait
+    meanwhile=(true)
     psi 0; printf '100\n' >"$cg/memory.max"; printf '95\n' >"$cg/memory.peak"
     said=$( (HOST_TOML="$scratch/remote.toml" settled server abc) 2>&1)
     check "nor warned for this machine's peak" "no" "$(case $said in *warning*) echo yes ;; *) echo no ;; esac)"
@@ -486,20 +487,18 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     rm -f "$cg/memory.peak" "$cg/memory.max"
     # project.sh's hooks measure where the role runs, and win over this machine's cgroup.
     remote_stall="$scratch/remote-stall"; echo 0 >"$remote_stall"
+    remote_stalls() { echo "$1" >"$remote_stall"; }
     project_memory_stall_us() { cat "$remote_stall"; }
     project_memory_peak() { echo "90 100"; }
-    ( sleep 1; echo 1000000 >"$remote_stall" ) &
+    meanwhile=(remote_stalls 1000000)
     said=$( (HOST_TOML="$scratch/remote.toml" settled server abc) 2>&1); rc=$?
-    wait
     check "project_memory_stall_us: the remote box stalled half the time: not kept" "1" "$rc"
     check "project_memory_peak: its peak is the one warned about" "yes" "$(case $said in *warning*80%*) echo yes ;; *) echo no ;; esac)"
-    echo 0 >"$remote_stall"; psi 0; ( sleep 1; psi 1000000 ) &
+    remote_stalls 0; psi 0; meanwhile=(psi 1000000)
     check "with the hooks, this machine's stall does not count" "0" "$(remote_rc)"
-    wait
     printf '[server]\nruntime = "process"\nsettle = 2\n' >"$scratch/local-hook.toml"
-    echo 0 >"$remote_stall"; ( sleep 1; echo 1000000 >"$remote_stall" ) &
+    remote_stalls 0; meanwhile=(remote_stalls 1000000)
     check "the hooks win for a local runtime too" "1" "$( (HOST_TOML="$scratch/local-hook.toml" settled server abc) >/dev/null 2>&1; echo $?)"
-    wait
     unset -f project_memory_stall_us project_memory_peak
     unset -f health_check
     exit "$failures"
@@ -755,6 +754,53 @@ OVERRIDES
         exit "${PIPESTATUS[0]}"
     ) || { say "FAIL the checks inside a project that overrides what project.sh may"; failures=$((failures + 1)); }
 fi
+
+# `just test` on a scratch repository (the project's gate is a stub FAKE_RUN ends): a run that
+# queued behind another must not leave that run's stamp when it fails, and a budget that is no
+# number is refused before the gate runs.
+run_repo="$scratch/just-test"
+mkdir -p "$run_repo/scripts" "$scratch/just-test-config/dev-flow"
+cp -R "$ROOT/scripts/dev" "$run_repo/scripts/dev"
+printf '#!/bin/sh\n' >"$run_repo/scripts/dev/conform"
+printf '#!/bin/sh\n' >"$run_repo/scripts/dev/migrations-check"
+cat >"$run_repo/scripts/dev/project.sh" <<'STUB'
+GATE_TOOLS=""
+GATE_POLL_S=0.05
+gate() { echo ran >>"$(git rev-parse --git-dir)/gate-ran"; [ "$FAKE_RUN" != fails ]; }
+STUB
+printf 'gate_slots = 1\n' >"$scratch/just-test-config/dev-flow/host.toml"
+(
+    cd "$run_repo"
+    export XDG_CONFIG_HOME="$scratch/just-test-config" XDG_STATE_HOME="$scratch/just-test-state" PROJECT=fixture
+    unset GATE_BUDGET_S GATE_WEIGHT DEV_FLOW_GATE_WEIGHT DEV_FLOW_KIT_ONLY
+    g() { git -c user.name=selftest -c user.email=selftest@localhost "$@"; }
+    g init -q && g add -A && g commit -qm fixture
+    stamp="$(git rev-parse --absolute-git-dir)/fixture-tested"
+    slot=$(CMD=fixture bash -c '. scripts/dev/lib.sh; gate_slot_take; echo "$GATE_SLOT"')
+    echo "$$ fixture $PWD now" >"$slot/holder"
+    FAKE_RUN=fails bash scripts/dev/test >out 2>&1 &
+    run=$!
+    echo out >>.git/info/exclude
+    until grep -q 'waiting for' out; do
+        kill -0 "$run" 2>/dev/null || break
+        sleep 0.05
+    done
+    echo "$(git rev-parse HEAD) tree kit os" >"$stamp" # the run that held the slot passed
+    rm -r "$slot"
+    wait "$run" && echo "FAIL a failing gate passed"
+    [ ! -e "$stamp" ] || echo "FAIL a failed just test leaves the stamp of the run before it"
+    rm -f .git/gate-ran
+    for budget in 0 -5 abc 1.5 ''; do
+        status=0
+        GATE_BUDGET_S="$budget" FAKE_RUN=passes bash scripts/dev/test >out 2>&1 || status=$?
+        [ "$status" -eq 2 ] || echo "FAIL GATE_BUDGET_S='$budget' is not refused (exit $status)"
+    done
+    [ ! -e .git/gate-ran ] || echo "FAIL a bad budget is refused only after the gate ran"
+) >"$scratch/just-test.failures"
+while IFS= read -r line; do
+    say "$line"
+    failures=$((failures + 1))
+done <"$scratch/just-test.failures"
 
 [ "$failures" -eq 0 ] || die "$EXIT_FAIL" "$failures check(s) failed"
 say "ok"
