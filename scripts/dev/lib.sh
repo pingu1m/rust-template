@@ -269,6 +269,135 @@ stamped_sha() { awk 'NR == 1 { print $1 }' "$STAMP" 2>/dev/null || true; }
 # attest_file OS: where `just test-slow --attest` records a passing slow lane on OS for a commit.
 attest_file() { printf '%s/%s-attest-%s\n' "$GIT_DIR_ABS" "$PROJECT" "$1"; }
 
+# load_average: the machine's 1, 5 and 15 minute load; machine_cores: what it is measured against.
+load_average() { uptime | sed -e 's/.*load average[s]*: *//' -e 's/,/ /g' | awk '{ print $1, $2, $3 }'; }
+machine_cores() { getconf _NPROCESSORS_ONLN; }
+
+# os_code_changed FROM TO: whether the change from FROM to TO touches code for one system, so that
+# another OS has to pass again. project.sh says what that code is: OS_CODE_PATHS (path patterns,
+# `*` reaching into folders) and OS_CODE_MARKER (an ERE; a changed file that holds it, before or
+# after). A project that names neither, or a commit that can't be read, counts as changed.
+os_code_changed() {
+    [ -n "${OS_CODE_PATHS:-}${OS_CODE_MARKER:-}" ] || return 0
+    local changed file pattern rev patterns
+    changed=$(git diff --name-only --no-renames "$1" "$2" 2>/dev/null) || return 0
+    read -ra patterns <<<"${OS_CODE_PATHS:-}"
+    while IFS= read -r file; do
+        [ -n "$file" ] || continue
+        for pattern in ${patterns[@]+"${patterns[@]}"}; do
+            # shellcheck disable=SC2254 # pattern is a glob on purpose
+            case "$file" in $pattern) return 0 ;; esac
+        done
+        [ -n "${OS_CODE_MARKER:-}" ] || continue
+        for rev in "$1" "$2"; do
+            # Not grep -q: an early exit would break the pipe, and pipefail would hide the match.
+            if git show "$rev:$file" 2>/dev/null | grep -E "$OS_CODE_MARKER" >/dev/null; then return 0; fi
+        done
+    done <<<"$changed"
+    return 1
+}
+
+# rebased_only OLD NEW BASE: whether NEW is OLD's change replayed on a later BASE that touched none
+# of its files: both sides of every changed file are the same blobs. A commit added, a change edited
+# or a conflict resolved is a new change.
+rebased_only() {
+    local old_base new_base change
+    [ "$1" != "$2" ] && git cat-file -e "$1^{commit}" 2>/dev/null || return 1
+    old_base=$(git merge-base "$1" "$3") && new_base=$(git merge-base "$2" "$3") || return 1
+    [ "$old_base" != "$new_base" ] && git merge-base --is-ancestor "$old_base" "$new_base" || return 1
+    change=$(git diff --raw --no-renames --no-abbrev "$old_base" "$1")
+    [ -n "$change" ] && [ "$change" = "$(git diff --raw --no-renames --no-abbrev "$new_base" "$2")" ]
+}
+
+# with_postgres VAR COMMAND...: COMMAND with a database URL in VAR: the one already there, else a
+# throwaway Postgres container (DEV_FLOW_POSTGRES_IMAGE) on a port Docker picks, removed after.
+# Exit 10 without either.
+with_postgres() {
+    local var=$1 id port tries=0
+    shift
+    if [ -n "${!var:-}" ]; then
+        "$@"
+        return
+    fi
+    id=$(docker run -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:0:5432 \
+        "${DEV_FLOW_POSTGRES_IMAGE:-postgres:17-alpine}") \
+        || { say "needs a Postgres: set $var, or run Docker"; return "$EXIT_CONFIG"; }
+    (
+        trap 'docker rm -f "$id" >/dev/null 2>&1' EXIT
+        port=$(docker port "$id" 5432/tcp | head -n 1 | sed 's/.*://')
+        # Over TCP: the server the image runs while it initialises listens on a socket only.
+        until docker exec "$id" pg_isready -q -h 127.0.0.1 -U postgres; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 300 ] || die "$EXIT_CONFIG" "the Postgres container was not ready in 60 s"
+            sleep 0.2
+        done
+        export "$var=postgres://postgres@127.0.0.1:$port/postgres"
+        "$@"
+    )
+}
+
+# run_slow_lane: every leg in SLOW_LEGS (project.sh: slow_leg NAME), each run to its end and each
+# reported; failed_legs names the ones that failed. A project without SLOW_LEGS has one leg, its
+# slow(). Call it on its own line: in an `if`, `&&` or `||` bash would ignore a leg's set -e.
+run_slow_lane() {
+    local leg started code report=""
+    failed_legs=""
+    for leg in ${SLOW_LEGS:-all}; do
+        say "slow lane leg: $leg"
+        started=$(date +%s)
+        set +e
+        if [ -n "${SLOW_LEGS:-}" ]; then (set -e; slow_leg "$leg"); else (set -e; slow); fi
+        code=$?
+        set -e
+        if [ "$code" -eq 0 ]; then
+            report="$report  $leg: pass ($(($(date +%s) - started)) s)\n"
+        else
+            report="$report  $leg: FAIL ($(($(date +%s) - started)) s)\n"
+            failed_legs="$failed_legs $leg"
+        fi
+    done
+    say "slow lane legs:"
+    printf '%b' "$report" >&2
+}
+
+# slow_log: one line per slow-lane run from any worktree of this clone: `SHA UTC pass|FAIL HOST`.
+slow_log() { printf '%s/%s-slow\n' "$(git rev-parse --path-format=absolute --git-common-dir)" "$PROJECT"; }
+slow_record() { printf '%s %s %s %s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "$3" >>"$(slow_log)"; }
+
+# slow_base: the newest commit behind HEAD that passed the slow lane ("" when none did): where a leg
+# that looks only at what changed starts from.
+slow_base() {
+    local sha
+    [ -f "$(slow_log)" ] || return 0
+    for sha in $(awk '$3 == "pass" { sha[++n] = $1 } END { while (n) print sha[n--] }' "$(slow_log)"); do
+        if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+            printf '%s\n' "$sha"
+            return 0
+        fi
+    done
+}
+
+# slow_status: how the last slow-lane run ended, and how far HEAD has moved since.
+slow_status() {
+    local sha at result host
+    [ -s "$(slow_log)" ] || { echo "slow lane: never run here: just test-slow"; return 0; }
+    read -r sha at result host <<<"$(tail -n 1 "$(slow_log)")"
+    printf 'slow lane: %s at %s on %s (%s), %s commit(s) ago\n' "$result" \
+        "$(git rev-parse --short "$sha" 2>/dev/null || echo "$sha")" "$host" "$at" \
+        "$(git rev-list --count "$sha..HEAD" 2>/dev/null || echo '?')"
+}
+
+# slow_tree LANE: the folder under ~/ci on the build host that holds this checkout's tree and its
+# build output. A linked worktree has its own, and so does the slow lane (its legs change sources
+# and may run while a gate does): no build folder ever serves two different trees.
+slow_tree() {
+    local name=$PROJECT
+    [ "$GIT_DIR_ABS" = "$(git rev-parse --path-format=absolute --git-common-dir)" ] \
+        || name="$name-$(basename "$GIT_DIR_ABS")"
+    [ "$1" = gate ] || name="$name-slow"
+    printf '%s\n' "$name"
+}
+
 # host_setting KEY DEFAULT: a top-level setting of the host profile, or DEFAULT without one.
 host_setting() {
     local value

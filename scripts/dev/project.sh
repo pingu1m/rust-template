@@ -21,9 +21,45 @@ lint_fast() {
 # gate: every check and every fast test (`cargo xtask ci`, what CI runs in a gated project).
 gate() { cargo xtask ci; }
 
-# slow: the slow lane: the gate, then the Kani proofs of the core (docs/prototype-flow.md lists
-# the other slow checks to run by hand for what a change touches).
-slow() { cargo xtask ci && cargo xtask kani; }
+# gate_quick: what `just test` runs when the commit that passed was only rebased over files it does
+# not touch: format, typos, tidy, and every target still compiles and lints.
+gate_quick() { lint_fast && cargo clippy --workspace --all-targets --locked -- -D warnings; }
+
+# The code a second system has to pass again (`just release`): anything else is covered by this
+# machine's gate, and the slow lane runs the whole gate on the build host.
+OS_CODE_PATHS="Cargo.toml */Cargo.toml Cargo.lock .cargo/* rust-toolchain.toml Dockerfile scripts/dev/*"
+OS_CODE_MARKER='target_(os|family|env|vendor|arch)|cfg(_attr)?\(.*(unix|windows)|std::os::|libc::'
+
+# The slow lane (`just test-slow`, after a change lands): every leg runs and is reported. What a
+# leg finds is fixed forward.
+SLOW_LEGS="gate kani mutants fuzz lean"
+slow_leg() { "slow_$1"; }
+slow_gate() { cargo xtask ci; }
+slow_kani() { cargo xtask kani; }
+# Five minutes on the input parser: the long random run.
+slow_fuzz() { (cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=300); }
+slow_lean() {
+    (cd verification/lean-model && lake build && ../check-axioms.sh AxiomCheck.lean) &&
+        verification/spec-mutants.sh &&
+        cargo nextest run -p domain --run-ignored only lean_oracle
+}
+
+# slow_mutants: mutation testing of what changed since the last passing slow run (SLOW_BASE), of
+# everything when there is none. The store tests run against a real database.
+slow_mutants() {
+    if [ -n "${SLOW_BASE:-}" ]; then
+        mkdir -p target
+        git diff "$SLOW_BASE" HEAD >target/slow.diff
+        [ -s target/slow.diff ] || { say "nothing changed since the last passing run"; return 0; }
+        with_postgres DATABASE_URL mutants --in-diff target/slow.diff
+    else
+        with_postgres DATABASE_URL mutants
+    fi
+}
+mutants() {
+    SQLX_OFFLINE=true cargo mutants --workspace "$@" --test-tool nextest --timeout 120 --no-shuffle \
+        -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
+}
 
 default_port() { printf '18080\n'; }
 default_data_dir() { printf '\n'; }

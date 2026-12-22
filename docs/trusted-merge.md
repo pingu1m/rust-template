@@ -212,7 +212,7 @@ Links are in [sources.md](sources.md).
 
 | Rule | Why |
 |---|---|
-| Deterministic checks block: the required `gate`, `kani`, `fuzz` and `mutants` jobs, and `lean` with the formal model | They give the same answer every time and cost no reviewer time |
+| Deterministic checks block: the required `gate`, `kani` (harnesses compile), `fuzz` and `mutants` (mutants listed) jobs, and `lean` with the formal model | They give the same answer every time and cost no reviewer time |
 | At most **one** AI reviewer, posting comments only, **never a required check** | Developers accepted 36.4% of AI review comments they replied to (study) and adopted 16.6% of AI suggestions against 56.5% of human ones (study); as a required check that precision blocks hundreds of good PRs a day (opinion) |
 | Route humans to risky PRs by cheap metadata: paths and CODEOWNERS, size, file types, the hard exclusions above | Patch size and file types predicted the costliest agent PRs to review at AUC 0.84–0.96 (study; it predicts review cost, not defects). Start with rules, not a model |
 | AI security triage is a hint, not a gate | An LLM triaging Semgrep findings reached precision 0.14 at recall 0.72 (study) |
@@ -233,9 +233,11 @@ keyed on the wrong field, a dropped store error. What worked, now the `review-ba
   P0 and P1 block, P2 blocks only when the contract is false on inputs that really occur, P3 never.
 - A **JSON verdict** a script can read: `verdict`, `findings` (id, severity, blocking, file, line,
   input, expected, actual), `notes`, `known_limits`.
-- **Re-review only the earlier blocking ids**, for **at most three rounds**; after that the owner
-  decides each open blocker (repair, defer or re-plan), and a new model or rewritten brief does not
-  reset the count.
+- **Re-review only the earlier blocking ids**, for **at most three rounds**; after that only a P0,
+  P1 or P2 with a run that fails holds the merge (the owner decides: repair, defer or re-plan), the
+  rest is listed, and a new model or rewritten brief does not reset the count. Code that can lose
+  data, act without a clear yes, open access or corrupt stored formats is reviewed for as many
+  rounds as it takes ([landing.md](landing.md#not-lighter)).
 
 ## Ops agents
 

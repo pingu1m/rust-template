@@ -24,6 +24,13 @@ Every plan starts with a `Tier:` line ([below](#tier)).
 The sections follow OpenAI's ExecPlan shape (guideline). A plan is a working file, not a spec: the
 approved meaning lives in `specs/`.
 
+## Owner approval
+
+When the owner approves a change to the owner-approved zones (`AGENTS.md`) for a whole plan,
+record it in the plan under `## Owner approval`: the owner's own words, the date and the paths the
+words cover. Later steps of that plan need no new approval; anything outside those words does
+([landing.md](../docs/landing.md#owner-approval)).
+
 ## Tier
 
 Every plan starts with:

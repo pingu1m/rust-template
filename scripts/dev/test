@@ -11,16 +11,20 @@
 #   4. secret scan (gitleaks) of the commits not yet on the release remote's main
 #   5. conformance to the pinned dev flow (scripts/dev/conform: exit 2 on drift), the migration
 #      ids (scripts/dev/migrations-check), then the project's gate (project.sh: gate)
+#      (when HEAD is the commit that passed here, only rebased over files it does not touch,
+#      project.sh's gate_quick runs instead)
 #   6. refuse if HEAD or the tree changed during the run (exit 1)
 #   7. write `SHA TREE GATE-VERSION OS` to <git dir>/<project>-tested
 #
-# Each phase prints its time; over GATE_BUDGET_S (project.sh, default 600) it warns.
+# Each phase prints its time. Over GATE_BUDGET_S (project.sh, default 600) the run warns, with the
+# load and the cores; time alone never fails it.
 CMD="just test"
 . "$(dirname "$0")/lib.sh"
 
 [ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
 require_clean
 require_disk "$ROOT"
+read -r passed_sha _tree passed_gate passed_os <<<"$(cat "$STAMP" 2>/dev/null || true)"
 rm -f "$STAMP"
 head=$(git rev-parse HEAD)
 
@@ -61,9 +65,19 @@ phase conformance
 "$ROOT/scripts/dev/migrations-check" || die "$EXIT_FAIL" "fix the migration ids above"
 phase "migration ids"
 
-say "gate on $head"
-gate || die "$EXIT_FAIL" "the gate failed on $head"
-phase gate
+# One full gate per change: when HEAD is the commit that passed here, only replayed over work that
+# touches none of its files, the project's quick checks (gate_quick) are enough.
+if command -v gate_quick >/dev/null 2>&1 && [ -n "$remote" ] \
+    && [ "${passed_gate:-}" = "$(gate_version "$head")" ] && [ "${passed_os:-}" = "$(uname -s)" ] \
+    && rebased_only "$passed_sha" "$head" "refs/remotes/$remote/main"; then
+    say "$passed_sha passed and was only rebased over files it does not touch: quick checks on $head"
+    gate_quick || die "$EXIT_FAIL" "the quick checks failed on $head"
+    phase "quick checks"
+else
+    say "gate on $head"
+    gate || die "$EXIT_FAIL" "the gate failed on $head"
+    phase gate
+fi
 
 [ "$(git rev-parse HEAD)" = "$head" ] || die "$EXIT_FAIL" "HEAD moved during the run: run just test again"
 dirty=$(dirty_files)
@@ -74,4 +88,4 @@ stamp_line "$head" >"$STAMP"
 took=$(($(date +%s) - started - waited))
 say "tested $head in $took s; stamped $STAMP"
 budget=${GATE_BUDGET_S:-600}
-[ "$took" -le "$budget" ] || say "warning: the gate took $took s, over its budget of $budget s (GATE_BUDGET_S): find the slow phase above"
+[ "$took" -le "$budget" ] || say "warning: the gate took $took s, over its budget of $budget s (GATE_BUDGET_S), at load $(load_average) on $(machine_cores) cores. It stays green: find the slow phase above, and hold a landing only if a quiet machine shows this change made it slower"

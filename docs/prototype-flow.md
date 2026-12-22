@@ -56,7 +56,9 @@ reviews it against the task's definition of done before shipping: read the whole
 each acceptance criterion against the code and the tests, and look for behavior the diff removed.
 There is no second reviewer and no review round. `just review [task]` asks one Codex model for an
 advisory second look; read it, fix what is real, and don't wait for anything else. The
-`review-bar` skill and the `review` subagent belong to the gated flow.
+`review-bar` skill and the `review` subagent belong to the gated flow. The exception is code that
+can lose data, act without a clear yes, open access or corrupt stored formats: it gets an
+independent review of the exact commit ([landing.md](landing.md#not-lighter)).
 
 ## The gate on a clean, committed tree
 
@@ -64,19 +66,17 @@ advisory second look; read it, fix what is real, and don't wait for anything els
 just test       # refuses a dirty tree; runs cargo xtask ci and a secret scan; stamps HEAD
 ```
 
-The pre-push hook runs `cargo xtask ci` too (install the hooks once per clone with
-`cargo xtask hooks`). Nothing else runs the checks a gated project's CI runs, so run the ones your
-change touches:
+The pre-push hook runs `cargo xtask fast` too (install the hooks once per clone with
+`cargo xtask hooks`).
 
-`just test-slow` runs the gate and `cargo xtask kani` on the Linux build host. The rest:
+After the change has landed, run the slow lane: `just test-slow` runs every leg of
+`scripts/dev/project.sh` on the Linux build host (the gate, the Kani proofs, mutation testing of
+what changed, a five-minute fuzz run and, with the formal model, the Lean checks) and reports each.
+What it finds is fixed forward. What it does not cover:
 
 | Your change touches | Run |
 |---|---|
-| `crates/domain` | `cargo xtask kani` |
-| any Rust code | the diff-scoped `cargo mutants` command in `AGENTS.md` |
-| `crates/cli`'s parser | `cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60` |
 | `crates/store-pg`, `crates/http-api` or `migrations/` | against a migrated database: `cargo sqlx prepare --workspace --check`, then `cargo nextest run -p store-pg -p http-api --run-ignored only --test-threads 1` ([persistence.md](persistence.md)) |
-| the Lean model, with `formal_model` | the commands in [deeper-verification.md](deeper-verification.md#running-examples) |
 
 ## Use the dev build once for real
 

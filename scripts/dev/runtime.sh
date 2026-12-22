@@ -210,6 +210,24 @@ healthy() {
     return 1
 }
 
+# status_health ROLE COMMIT: what `just status` says of a role's health: `healthy` or `unhealthy`,
+# a tab, then the probe (the health_url, or health_check) or why it failed. One health_once against
+# COMMIT, the running release's, so a role counts as healthy exactly when deploy would keep it.
+status_health() {
+    local role=$1 commit=$2 url version_url output reason code=0
+    running "$role" || { printf 'unhealthy\tnot running\n'; return; }
+    [ -n "$commit" ] || { printf 'unhealthy\tno release here\n'; return; }
+    url=$(host_get "$role" health_url)
+    output=$(health_once "$role" "$commit" 2>&1) || code=$?
+    [ "$code" -ne 0 ] || { printf 'healthy\t%s\n' "${url:-health_check}"; return; }
+    reason=$(printf '%s\n' "$output" | sed '/^[[:space:]]*$/d' | tail -n 1 | tr '\t' ' ')
+    if [ -z "$reason" ] && [ -n "$url" ]; then
+        version_url=$(host_get "$role" version_url)
+        reason="$url did not answer 2xx${version_url:+, or $version_url does not name $commit}"
+    fi
+    printf 'unhealthy\t%s\n' "${reason:-health_check exited $code}"
+}
+
 # memory_cgroup ROLE: the cgroup folder whose memory.pressure counts ROLE: its systemd unit's, else
 # the machine's (a container's own). Empty where there is none (not Linux, cgroup v1).
 memory_cgroup() {

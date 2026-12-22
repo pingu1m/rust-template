@@ -20,11 +20,9 @@ use alloc::vec::Vec;
 
 use crate::{Amount, Command, CommandId, CommandKind, DomainError, Event, ReplayError};
 
-/// The ids of every command that produced events. Retrying one of them is a no-op.
-///
-/// Ids are idempotency keys chosen by clients; they need not arrive in order. An earlier design
-/// treated any id below the last one as already processed, which silently dropped commands when
-/// two clients raced (found by the shell's deterministic simulation).
+/// The ids of every command that produced events: a set, not a high-water mark, because ids need
+/// not arrive in order ([`CommandId`]). A highest-id rule silently drops one of two racing clients'
+/// commands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Applied(BTreeSet<CommandId>);
 

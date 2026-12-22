@@ -58,8 +58,9 @@ yet; its result is in the evidence bundle.
 
 - **Built:** `.github/workflows/verify-main.yml` runs on every push to `main`. It calls the whole
   `ci.yml` workflow (gate, `kani`, `lean` with the formal model, `fuzz`, `store-integration`,
-  `package` and the signed evidence bundle) and runs `mutants` over the whole workspace, not just the diff.
-- When every job passes, its last job fast-forwards `refs/heads/verified` to that SHA through the
+  `package` and the signed evidence bundle), with the proofs and the Lean spec mutation a pull
+  request leaves out, and runs `mutants` over the whole workspace.
+- When every `ci.yml` job passes, its last job fast-forwards `refs/heads/verified` to that SHA through the
   API with `force=false`, so the branch can only move forward to a commit that contains the
   previous verified one. On failure it doesn't move, descendants can't deploy, and the
   revert-first rule applies ([delivery-metrics.md](delivery-metrics.md#roll-back-or-fix-forward)).
@@ -69,10 +70,10 @@ yet; its result is in the evidence bundle.
   token can push it (a repository setting, [repository-setup.md](repository-setup.md)). On a
   private repository on a free plan that protection is refused, so `verified` is an ordinary branch
   anyone with write access can push; `verify-main` still only moves it forward to green commits.
-- **`verified` trails `main`** by about the length of `verify-main`'s whole-workspace `mutants`
-  run: 20–23 minutes on a project made from the template, 25–31 on a private repository's 2-vCPU
-  runners ([ci-budget.md](ci-budget.md#job-timeouts)). Merges that land inside that window are
-  verified by their own runs, in order.
+- **`verified` trails `main`** by about the length of the `ci` run (a few minutes,
+  [ci-budget.md](ci-budget.md#job-timeouts)). `mutants` runs beside it and holds nothing: what it
+  finds turns the run red and is fixed forward ([landing.md](landing.md#the-slow-lane)). Merges that
+  land inside that window are verified by their own runs, in order.
 - **A red `verify-main` leaves `verified` behind, and nothing else says so:** the merge already
   passed its PR checks, and no PR shows the failure. After a merge, look at the `verify-main` run
   for its commit (`gh run list --workflow verify-main`), or compare `git rev-parse origin/verified`

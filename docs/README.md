@@ -26,6 +26,7 @@ Every page says what is **in the template today** and what you **build or config
 | [security.md](security.md) | The agent threat model, the Rule of Two, secrets and supply-chain controls |
 | [agent-cost.md](agent-cost.md) | What an agent PR costs, the budgets, the caps and model routing |
 | [team.md](team.md) | Roles, ownership, review capacity, on-call and keeping your skills |
+| [landing.md](landing.md) | What it takes to land a change: the time budget, one full gate, the slow lane, review rounds, owner approval, test rules |
 | [dev-flow.md](dev-flow.md) | The `just` commands every project shares: lint-fast, test (the stamp), test-slow, review, release, deploy with health check and automatic rollback, status, logs, rollback, host init; exit codes and the host profile |
 | `docs/prototype-flow.md` (projects made with `delivery` prototype; here, the reference) | The prototype flow: no external CI, the author reviews their own change, the dev build and the deployed build each used once for real; when to leave it |
 | [library.md](library.md) · [adr/0003](adr/0003-library-kind.md) | When the project is a published crate: the public API as a contract, semver, MSRV, Cargo features, docs, library CI and releasing (`kind: library` in Copier; the API snapshot and release flow are next) |

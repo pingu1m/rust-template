@@ -3,8 +3,9 @@
 #
 #   1. refuse a dirty tree or a HEAD that `just test` did not stamp (exit 11), a disk under
 #      min_free_gb or a missing fleet file (exit 10)
-#   2. every OS the fleet ships to needs a pass for HEAD: this machine's stamp, and for another OS
-#      `just test-slow --attest` (exit 11 without it)
+#   2. every OS the fleet ships to needs a pass: this machine's stamp for HEAD, and for another OS
+#      `just test-slow --attest` for HEAD, or for an earlier commit with no code for another system
+#      changed since (project.sh: OS_CODE_PATHS, OS_CODE_MARKER); exit 11 without it
 #   3. fetch every release remote; refuse when its main is not an ancestor of HEAD (exit 12:
 #      rebase, `just test`, release again)
 #   4. tag the next vX.Y.Z (or reuse the tag already on HEAD). Prototype delivery: push main
@@ -42,7 +43,12 @@ for os in $(printf '%s\n' "$fleet" | while read -r host _path; do
 done | sort -u); do
     [ "$os" != "$here_os" ] || continue
     attested=$(awk 'NR == 1 { print $1 }' "$(attest_file "$os")" 2>/dev/null || true)
-    [ "$attested" = "$head" ] || die "$EXIT_UNTESTED" "the fleet runs $os, and $head has no passing $os gate (attested: ${attested:-none}): run just test-slow --attest"
+    [ "$attested" != "$head" ] || continue
+    if [ -n "$attested" ] && git merge-base --is-ancestor "$attested" "$head" 2>/dev/null && ! os_code_changed "$attested" "$head"; then
+        say "$os: passed at $attested, and nothing since touches code for another system"
+        continue
+    fi
+    die "$EXIT_UNTESTED" "the fleet runs $os, and $head needs a passing $os gate (last one: ${attested:-none}): run just test-slow --attest"
 done
 
 remotes=$(release_remotes)
@@ -97,6 +103,7 @@ for remote in $remotes; do
     fi
 done
 say "released $tag ($head) to: $remotes"
+[ "$mode" != prototype ] || say "$(slow_status); run just test-slow now that it has landed, and fix forward what it finds"
 
 # on_tag HOST PATH: whether every role of HOST already runs $tag, healthy (by `just status --json`).
 on_tag() {

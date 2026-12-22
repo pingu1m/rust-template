@@ -14,7 +14,7 @@ characterization tests before a refactor) are in [code-quality.md](code-quality.
 |---|---|---|
 | An assertion that can't fail (`assert!(true)`, `assert_eq!(x, x)`) | clippy `assertions_on_constants` and `eq_op`, in the gate | Blocks the merge |
 | A mock in a test of the pure core | `domain` is pure, so there is nothing to mock, and the workspace has no mock crate (adding one is a dependency change the owner approves) | Blocks the merge |
-| A test that runs the code but would not notice it breaking | cargo-mutants on the lines a PR changes (`mutants` job) | Blocks the merge |
+| A test that runs the code but would not notice it breaking | One deliberate break per new rule before landing; cargo-mutants after the merge | Before landing by hand, then fixed forward |
 | An expected value copied from what the code does today | Expected values come from the spec and the contract scenarios; Kani checks `decide` against a transcription of the spec table; mutation testing | Review, then mutation |
 | A Kani proof that passes because its assumptions rule out every input | `kani::cover!` on both the accepted and the rejected path of every harness; `cargo xtask skill-eval` fails a `#[kani::proof]` harness without one | Blocks the merge |
 | A property whose inputs never reach the edge | Generated command sequences mix every command kind, with amounts from 0 (the `zero-amount` edge) to 999 against balances built from the same range, so overdrafts and exact-balance withdrawals occur | Review |
@@ -22,16 +22,18 @@ characterization tests before a refactor) are in [code-quality.md](code-quality.
 | A spec invariant nothing checks | `cargo xtask spec-evidence`: every invariant names a test, harness or contract that exists | Blocks the merge |
 | Coverage as a target | Not used as a gate | — |
 
-## Mutation testing: cargo-mutants on the diff
+## Mutation testing: cargo-mutants, after landing
 
-- **Scoped to the change.** The `mutants` job runs `cargo mutants --in-diff` on the PR's diff
-  against its base, so only mutants on changed lines run, with nextest and a 120-second timeout per
-  mutant. A few minutes on a small diff ([ci-budget.md](ci-budget.md)). Locally, run it with the
-  job's flags (`AGENTS.md`, The gate): the Postgres tests are ignored by default, so without
-  `-- --run-ignored all` and a migrated database in `DATABASE_URL` every store-pg mutant is
-  reported missed.
-- **Missed and timed-out mutants fail the job;** a timeout is not a kill. Unviable mutants (ones
-  that don't compile) are reported but don't fail it.
+- **Not part of landing** ([landing.md](landing.md#the-slow-lane)). Before landing, break each new
+  rule once on purpose and see a test fail. A pull request's `mutants` job only lists the mutants
+  of the changed lines.
+- **It runs after the merge** over the whole workspace (`verify-main.yml`), and in `just test-slow`
+  over what changed since the last passing run, with nextest and a 120-second timeout per mutant.
+  The Postgres crates need `-- --run-ignored all` and a database, or every store-pg mutant is
+  reported missed: `just test-slow` starts a throwaway Postgres in Docker when `DATABASE_URL` names
+  none.
+- **Missed and timed-out mutants fail the run;** a timeout is not a kill. Unviable mutants (ones
+  that don't compile) are reported but don't fail it. Fix forward with the test that was missing.
 - **Exclusions carry a reason.** `.cargo/mutants.toml` excludes the Kani harnesses (Kani checks
   them, the test suite can't). Each exclusion has its reason as a comment, and the file is
   owner-reviewed. The gate tooling itself has no exclusions: its tests run the gates in an empty
@@ -76,6 +78,15 @@ causes, not bad luck:
 A test that fails only under load is a bug in the test or the code, never a flake to retry (the
 nextest `ci` profile has no retries). Run one heavy build per machine; `cargo xtask ci` and `fast`
 name every missing gate tool before the first build, so a missing tool costs seconds.
+
+## Ports, time and test doubles
+
+- A test never picks a port and hopes it stays free: it binds port 0 and reads back the port it got.
+- A test waits for an event (a line, a signal, a response, a state), not for a time.
+- Many small database writes in a test's setup go into one transaction.
+- A double that stands in for another program's answers comes from that program's real output:
+  generate the fixtures with a command kept in the repository and check that they are current;
+  never write them by hand.
 
 ## Fixture data
 

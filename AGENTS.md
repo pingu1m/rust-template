@@ -18,18 +18,17 @@ cargo xtask --help      # the single checks: layers, tidy, spec-evidence, spec-e
                         # skill-eval
 ```
 
-The `kani` and `mutants` CI jobs, locally with CI's flags (without `--run-ignored all` and a
-database the store-pg mutants all count as missed):
-
-```bash
-cargo xtask kani      # CI's flags, a budget that kills cbmc too, and covers checked
-git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgres://<migrated database> \
-  cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
-```
-
 Run the full gate once per feature or milestone. The `just` commands: [docs/dev-flow.md](docs/dev-flow.md).
 Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
 [security](docs/security.md), [agent cost](docs/agent-cost.md).
+
+## Landing rules
+
+[docs/landing.md](docs/landing.md): a slow gate warns and never fails; one full gate, on the commit
+that lands; proofs, mutation and long random runs come after it (`just test-slow`), fixed forward;
+at most three review rounds, and small findings hold nothing. Code that can lose data, act without
+a clear yes, open access or corrupt stored formats gets all of it: failing test first, independent
+review of the exact commit, an end-to-end run.
 
 ## From request to PR
 
@@ -65,7 +64,7 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 
 | After you… | Run |
 |---|---|
-| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani, the Lean differential test and Aeneas run in CI (local commands: `docs/deeper-verification.md`) |
+| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); the Lean differential test and Aeneas run in CI, Kani proofs after the merge (`docs/deeper-verification.md`) |
 | change a ledger rule | it's a spec change: update `specs/`, `contracts/`, the Lean model in `verification/lean-model/` and, if installed, rerun `verification/aeneas/extract.sh` (all owner-approved) |
 | change `crates/cli`'s parser | `cd fuzz && cargo +nightly fuzz run parse_command -- -max_total_time=60` |
 | change a `sqlx` query in `crates/store-pg` | `cargo sqlx prepare --workspace` against a migrated database (`DATABASE_URL`), commit `.sqlx/`; the Postgres tests run with `--run-ignored only` (`docs/persistence.md`) |
@@ -173,6 +172,7 @@ not allowed (use an enum that names both cases).
 
 Edit these only when your task says the owner approved that change; otherwise stop and ask in the
 issue or your report. Nothing prompts in the session: CODEOWNERS review of the PR is the guard.
+An approval may cover a whole plan (docs/landing.md#owner-approval).
 
 - `contracts/` and `specs/`: draft changes only for **new behavior**. A failing contract means the
   code changed behavior; fix the code, don't edit the contract.

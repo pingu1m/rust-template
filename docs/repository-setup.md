@@ -50,7 +50,9 @@ stays safe even when `main` goes red. The real options:
    - Require a pull request before merging.
    - Require status checks: `gate`, `kani`, `fuzz` and `mutants`, plus `lean` in a project with
      the formal model (`aeneas (experimental)` stays advisory; add `store-integration` once its
-     run time is known; `package` and `evidence-bundle` stay optional).
+     run time is known; `package` and `evidence-bundle` stay optional). On a pull request `kani`
+     only compiles the harnesses and `mutants` only lists the mutants: both run in full after the
+     merge ([landing.md](landing.md#the-slow-lane)).
    - Require review from code owners.
    - Block force pushes and branch deletion.
    - Enable the **merge queue**; the CI workflow already runs on `merge_group`. Starting values:
@@ -220,7 +222,7 @@ names no path, in `AGENTS.md`, `docs/deeper-verification.md`, `docs/verification
 `docs/README.md` and `docs/onboarding.md`. Run `git grep -n -i -e lean -e aeneas` (or `-e kani`)
 and rewrite each hit that still describes the dropped layer as present.
 
-Keep `gate`, `fuzz` and `mutants`: they cost minutes and need no proof skills.
+Keep `gate`, `fuzz` and `mutants`: they need no proof skills.
 
 ## Local tools
 
@@ -228,8 +230,8 @@ Keep `gate`, `fuzz` and `mutants`: they cost minutes and need no proof skills.
 rustup toolchain install                       # the pinned toolchain
 cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli cargo-shear@1.14.1
 cargo install --locked prek@0.6.0              # git hooks (`cargo xtask hooks`); needs gitleaks 8.30.1
-cargo install --locked cargo-mutants           # optional locally; CI runs it on PRs
-cargo install --locked kani-verifier && cargo kani setup   # optional locally; CI runs it
+cargo install --locked cargo-mutants           # optional locally; CI runs it after merges
+cargo install --locked kani-verifier && cargo kani setup   # optional locally; CI runs it after merges
 ```
 
 ## Toolchain and supply chain

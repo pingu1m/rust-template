@@ -1,9 +1,10 @@
 name: verify-main
 
 # The watermark: every merge to main runs the whole CI workflow (gate, kani, lean, fuzz,
-# store-integration, package and the evidence bundle) plus mutation testing over the workspace,
-# and only when all of it passes does `refs/heads/verified` move to that commit. A deploy takes
-# `verified`, never `main` (docs/release.md).
+# store-integration, package and the evidence bundle) with the proofs a pull request leaves
+# out, and mutation testing over the workspace beside it,
+# and only when the CI workflow passes does `refs/heads/verified` move to that commit; mutation
+# testing holds nothing (docs/landing.md). A deploy takes `verified`, never `main` (docs/release.md).
 on:
   push:
     branches: [main]
@@ -59,7 +60,7 @@ jobs:
   # whose commit the watermark already contains leaves it alone, and the API's force=false refuses
   # any move that is not a fast-forward.
   mark-verified:
-    needs: [ci, mutants]
+    needs: [ci]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

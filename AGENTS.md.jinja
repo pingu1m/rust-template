@@ -26,32 +26,17 @@ cargo xtask --help      # the single checks: layers, tidy, spec-evidence, spec-e
                         # skill-eval
 ```
 
-{% if delivery == 'prototype' %}
-No CI runs these here; run them when your change touches what they check (without
-`--run-ignored all` and a database the store-pg mutants all count as missed):
-{% else %}
-The `kani` and `mutants` CI jobs, locally with CI's flags (without `--run-ignored all` and a
-database the store-pg mutants all count as missed):
-{% endif %}
-
-```bash
-{% if delivery == 'prototype' %}
-cargo xtask kani      # the proofs, a budget that kills cbmc too, and covers checked
-{% else %}
-cargo xtask kani      # CI's flags, a budget that kills cbmc too, and covers checked
-{% endif %}
-{% if formal_model %}
-git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgres://<migrated database> \
-  cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
-{% else %}
-git diff origin/main... > /tmp/pr.diff && SQLX_OFFLINE=true DATABASE_URL=postgres://<migrated database> \
-  cargo mutants --in-diff /tmp/pr.diff --test-tool nextest --timeout 120 --no-shuffle -- --run-ignored all --test-threads 1
-{% endif %}
-```
-
 Run the full gate once per feature or milestone. The `just` commands: [docs/dev-flow.md](docs/dev-flow.md).
 Policies: [skills](docs/agent-setup.md#skills), [delivery metrics](docs/delivery-metrics.md),
 [security](docs/security.md), [agent cost](docs/agent-cost.md).
+
+## Landing rules
+
+[docs/landing.md](docs/landing.md): a slow gate warns and never fails; one full gate, on the commit
+that lands; proofs, mutation and long random runs come after it (`just test-slow`), fixed forward;
+at most three review rounds, and small findings hold nothing. Code that can lose data, act without
+a clear yes, open access or corrupt stored formats gets all of it: failing test first, independent
+review of the exact commit, an end-to-end run.
 
 {% if delivery == 'prototype' %}
 ## From request to release
@@ -111,13 +96,13 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 {% if delivery == 'prototype' %}
 | change `crates/domain` | `cargo nextest run -p domain` (properties + contracts) and `cargo xtask kani`; the Lean differential test and Aeneas: `docs/deeper-verification.md` |
 {% else %}
-| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani, the Lean differential test and Aeneas run in CI (local commands: `docs/deeper-verification.md`) |
+| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); the Lean differential test and Aeneas run in CI, Kani proofs after the merge (`docs/deeper-verification.md`) |
 {% endif %}
 {% else %}
 {% if delivery == 'prototype' %}
 | change `crates/domain` | `cargo nextest run -p domain` (properties + contracts) and `cargo xtask kani` |
 {% else %}
-| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani runs in CI (local command: `docs/deeper-verification.md`) |
+| change `crates/domain` | `cargo nextest run -p domain` (properties + contracts); Kani proofs run after the merge (local command: `docs/deeper-verification.md`) |
 {% endif %}
 {% endif %}
 {% if formal_model %}
@@ -268,6 +253,7 @@ issue or your report. Nothing prompts in the session: the owner's approval in yo
 {% else %}
 issue or your report. Nothing prompts in the session: CODEOWNERS review of the PR is the guard.
 {% endif %}
+An approval may cover a whole plan (docs/landing.md#owner-approval).
 
 - `contracts/` and `specs/`: draft changes only for **new behavior**. A failing contract means the
   code changed behavior; fix the code, don't edit the contract.
