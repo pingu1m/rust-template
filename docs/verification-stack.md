@@ -38,7 +38,8 @@ Every other layer is in every project.
 | Every edit (Claude Code hook) | `cargo fmt`, `cargo check` | under a second |
 | Agent tries to stop (hook) | clippy `-D warnings`, all tests | seconds |
 | End of a feature (developer or agent) | `cargo xtask ci`: all gates | seconds for small crates |
-| Push or PR (CI) | `gate` (all gates + evidence file + simulation), `kani`, `fuzz` (60 s), `mutants` (PRs, changed lines); with the formal model also `lean` (model, theorems, differential test) and `aeneas` (experimental, when the core changes) | about a minute each |
+| Push or PR (CI) | `gate` (all gates + evidence file + simulation), `kani` (harnesses compile), `fuzz` (60 s), `mutants` (lists them); with the formal model also `lean` (model, theorems, differential test) and `aeneas` (experimental, when the core changes) | about a minute each |
+| After merge (CI) | Kani proofs, mutation testing of the workspace and, with the formal model, the spec mutants ([landing.md](landing.md#the-slow-lane)) | tens of minutes, holds no merge |
 | Merge | CODEOWNERS review on protected paths; required checks; merge queue | human |
 | After merge (build it, see [trusted-merge.md](trusted-merge.md)) | random audits, deep verification queue, runtime monitors | async |
 
@@ -74,9 +75,10 @@ ownership: `.github/workflows/`, `.github/CODEOWNERS`; supply chain: `rust-toolc
 
 The `gate` job writes only that file, after scanning the change's commits for secrets (gitleaks)
 and auditing the workflows (zizmor). The last CI job, `evidence-bundle`, waits for `gate`, `kani`,
-`lean` (formal model only), `fuzz` and (on pull requests) `mutants`, and runs `cargo xtask evidence-bundle` to write
+`lean` (formal model only) and `fuzz`, and runs `cargo xtask evidence-bundle` to write
 `target/evidence/bundle.json` (`rust-pr-evidence-bundle/v1-lite`): the commit, each required job's
-result, and the gate evidence embedded whole. It passes only when every listed job succeeded. The
+result (a pull request's `kani` job is recorded as `kani-compile`), and the gate evidence embedded
+whole. It passes only when every listed job succeeded. The
 same job writes a CycloneDX 1.5 SBOM of the shipped `cli` binary (`cargo cyclonedx`) to
 `target/evidence/sbom.cdx.json`. CI uploads the files and, on public repositories, signs both
 evidence files with a GitHub artifact attestation and attests the SBOM against the bundle (SLSA

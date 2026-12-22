@@ -10,7 +10,8 @@ CMD="selftest"
 unset DELIVERY GATE_WEIGHT MIGRATIONS_DIR DEPLOY_TOOLS DEV_FLOW_GATE_WEIGHT DEV_FLOW_GATE_PRIORITY \
     DEV_FLOW_DATA_HOME DEV_FLOW_PROJECT_LOCK
 unset -f project_version release_schema_of live_schema_of health_check open_memory_mb \
-    project_memory_stall_us project_memory_peak cache_sweep
+    project_memory_stall_us project_memory_peak cache_sweep slow_leg gate_quick
+unset SLOW_LEGS OS_CODE_PATHS OS_CODE_MARKER
 delivery() { kit_delivery; }
 kit_paths
 export DEV_FLOW_KIT_ONLY=1
@@ -631,6 +632,78 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     mkdir -p "$scratch/gl" && : >"$scratch/gl/.gitleaks.toml"
     check "gitleaks reads the repo's own config" "--config $scratch/gl/.gitleaks.toml" "$(ROOT="$scratch/gl" gitleaks_config_args)"
     check "no repo config, no flag" "" "$(ROOT="$scratch" gitleaks_config_args)"
+    exit "$failures"
+) || failures=$((failures + $?))
+
+# Landing: the slow lane, the other OS, a pure rebase.
+(
+    cd "$scratch" && git init -q -b main landing && cd landing
+    g() { git -c user.name=t -c user.email=t@t "$@"; }
+    put() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" >"$1" && g add -A && g commit -q -m "$1"; git rev-parse HEAD; }
+    first=$(put a.txt one)
+    plain=$(put b.txt two)
+    changed() { (os_code_changed "$1" "$2" >/dev/null 2>&1) && echo yes || echo no; }
+    check "a project that names no OS code: every change needs the other OS" "yes" "$(unset OS_CODE_PATHS OS_CODE_MARKER; changed "$first" "$plain")"
+    OS_CODE_PATHS="Dockerfile */Cargo.toml scripts/*"
+    OS_CODE_MARKER='target_os|cfg\(unix\)'
+    check "a plain file is no OS code" "no" "$(changed "$first" "$plain")"
+    check "a change to nothing is none" "no" "$(changed "$plain" "$plain")"
+    docker=$(put Dockerfile FROM)
+    check "a named path" "yes" "$(changed "$plain" "$docker")"
+    nested=$(put crates/x/Cargo.toml '[package]')
+    check "a glob reaches nested files" "yes" "$(changed "$docker" "$nested")"
+    marked=$(put src/os.rs '#[cfg(unix)]')
+    check "a file that now holds the marker" "yes" "$(changed "$nested" "$marked")"
+    unmarked=$(put src/os.rs 'fn portable() {}')
+    check "a file that held the marker" "yes" "$(changed "$marked" "$unmarked")"
+    check "a commit that is not there: assume it changed" "yes" "$(changed 0000000000000000000000000000000000000000 "$unmarked")"
+
+    # rebased_only OLD NEW BASE: NEW is OLD's change, replayed over work that touches none of its files.
+    g checkout -q -b base main && g reset -q --hard "$unmarked"
+    g checkout -q -b mine base
+    mine=$(put mine.txt change)
+    g checkout -q base && put theirs.txt upstream >/dev/null
+    g checkout -q -b replay mine && g rebase -q base
+    pure() { (rebased_only "$1" "$2" base >/dev/null 2>&1) && echo yes || echo no; }
+    check "replayed over other files" "yes" "$(pure "$mine" "$(git rev-parse HEAD)")"
+    check "the same commit is no rebase" "no" "$(pure "$mine" "$mine")"
+    check "a commit on top is a new change" "no" "$(pure "$mine" "$(put more.txt more)")"
+    g reset -q --hard HEAD~1
+    printf 'edited\n' >mine.txt && g commit -q -am amended --amend
+    check "a changed change" "no" "$(pure "$mine" "$(git rev-parse HEAD)")"
+    g checkout -q base && put mine.txt 'their line' >/dev/null
+    g checkout -q -b clash mine && { g rebase -q -X theirs base >/dev/null 2>&1 || true; }
+    check "upstream touched a file of the change" "no" "$(pure "$mine" "$(git rev-parse HEAD)")"
+
+    # The slow lane: every leg runs and is reported, a failed one fails the lane.
+    SLOW_LEGS="one two three"
+    slow_leg() { echo "ran $1" >>"$scratch/legs"; [ "$1" != two ] || return 1; }
+    : >"$scratch/legs"
+    run_slow_lane >"$scratch/lane.log" 2>&1
+    check "every leg runs after a failed one" "ran one ran two ran three" "$(tr '\n' ' ' <"$scratch/legs" | sed 's/ $//')"
+    check "the failed leg is named" "two" "${failed_legs# }"
+    check "each leg is reported" "3" "$(grep -cE '^  (one: pass|two: FAIL|three: pass)' "$scratch/lane.log")"
+    # In a child bash: this block is a condition of `||`, where bash ignores every set -e.
+    check "a leg stops at its first failing command" "one" "$(bash -c '. "$1"; SLOW_LEGS=one; slow_leg() { false; true; }
+        run_slow_lane >/dev/null 2>&1; echo "${failed_legs# }"' selftest "$ROOT/scripts/dev/lib.sh")"
+    unset SLOW_LEGS
+    slow() { echo whole >"$scratch/legs"; }
+    run_slow_lane >/dev/null 2>&1
+    check "a project with only slow() keeps it" "whole|" "$(cat "$scratch/legs")|$failed_legs"
+
+    # Its record: what release and nightly show.
+    rm -f "$(slow_log)"
+    check "no run yet" "slow lane: never run here: just test-slow" "$(slow_status)"
+    check "no passing run, no base" "" "$(slow_base)"
+    g checkout -q main && g reset -q --hard "$first"
+    slow_record "$first" pass host1
+    second=$(put c.txt three)
+    check "the base is the last passing run" "$first" "$(slow_base)"
+    slow_record "$second" FAIL host1
+    check "a failed run is no base" "$first" "$(slow_base)"
+    check "the status names the last run" "yes" "$(case "$(slow_status)" in "slow lane: FAIL at $(git rev-parse --short "$second")"*"0 commit"*) echo yes ;; *) slow_status ;; esac)"
+    check "the load is three numbers" "3" "$(load_average | wc -w | tr -d ' ')"
+    check "the cores are a number" "yes" "$(case "$(machine_cores)" in '' | *[!0-9]*) echo no ;; *) echo yes ;; esac)"
     exit "$failures"
 ) || failures=$((failures + $?))
 

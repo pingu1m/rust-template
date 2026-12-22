@@ -12,8 +12,8 @@ read every diff. This page gets you to the point where you can do both.
 rustup toolchain install          # the pinned toolchain from rust-toolchain.toml
 cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli cargo-shear@1.14.1
 cargo install --locked prek@0.6.0                           # git hooks; also gitleaks 8.30.1, as CI
-cargo install --locked cargo-mutants                        # optional; CI runs it on PRs
-cargo install --locked kani-verifier && cargo kani setup    # optional; CI runs it
+cargo install --locked cargo-mutants                        # optional; CI runs it after merges
+cargo install --locked kani-verifier && cargo kani setup    # optional; CI runs it after merges
 ```
 
 Then install the git hooks once per clone: `cargo xtask hooks` (it runs `prek install`). People
@@ -38,9 +38,10 @@ cargo xtask ci --keep-going   # every gate, naming every failure in one run
 cargo run -p cli        # try the example: type `1 open`, `2 deposit 100`, ...
 ```
 
-A green `cargo xtask ci` is what "done" means locally. CI adds Kani, a fuzz run, diff-scoped
-mutation testing and, with the formal model, the Lean differential test; those jobs (`gate`,
-`kani`, `fuzz`, `mutants`, and `lean` with the formal model) are the required checks. On a private repository on a free GitHub plan nothing makes
+A green `cargo xtask ci` is what "done" means locally. CI adds a fuzz run, compiles the Kani
+harnesses and, with the formal model, runs the Lean differential test; those jobs (`gate`,
+`kani`, `fuzz`, `mutants`, and `lean` with the formal model) are the required checks. The proofs
+and mutation testing run after the merge ([landing.md](landing.md#the-slow-lane)). On a private repository on a free GitHub plan nothing makes
 them required: GitHub refuses rulesets there, so a red PR can merge and only CI's report and
 `verify-main` (which keeps `verified` at the last green commit) tell you
 ([repository-setup.md](repository-setup.md)).

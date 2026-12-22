@@ -1,4 +1,4 @@
-# The dev-flow standard at 1.1.4, written by just conform --write: the recipe of each
+# The dev-flow standard at 1.2.0, written by just conform --write: the recipe of each
 # standard verb, the headings of docs/dev-flow.md and the rows of its exit-code table.
 [verbs]
 lint-fast:

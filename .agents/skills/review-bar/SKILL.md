@@ -61,6 +61,9 @@ impact, and whether it was executed or traced). FAIL when any finding blocks, ot
 
 Review only the earlier blocking ids and the fix diff. For each id, replay its input and write
 `ADDRESSED` or `NOT ADDRESSED` in notes with the evidence. Admit a new id only for a blocking
-defect the fix caused, with a runnable reproducer. After round three, stop reviewing: the owner
-decides each open blocker (repair, defer or re-plan). A new model or a rewritten brief does not
-reset the count.
+defect the fix caused, with a runnable reproducer. After round three, stop reviewing: only a P0,
+P1 or P2 with a run that fails still holds the change, and the owner decides each (repair, defer or
+re-plan); everything else is listed and holds nothing. A new model or a rewritten brief does not
+reset the count. The exception is code that can lose or delete data, act without a clear yes, open
+access or corrupt stored formats: it is reviewed at the exact commit for as many rounds as it
+takes (`docs/landing.md`).

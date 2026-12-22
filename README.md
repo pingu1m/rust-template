@@ -17,14 +17,15 @@ siblings with the same spec, contract scenarios and evidence idea:
   scenarios (`contracts/`) that agents read but cannot change.
 - **Evidence at several strengths:** property tests (proptest), contract scenarios, Kani proofs of
   the small rules (each harness proves in seconds; `cargo xtask kani` fails one whose `kani::cover!`
-  Kani could not satisfy), diff-scoped mutation testing.
+  Kani could not satisfy), mutation testing.
 - **One gate:** `cargo xtask ci` runs fmt, clippy (`-D warnings`, pedantic + agent guardrails),
   nextest, doctests, rustdoc, cargo-deny, cargo-machete, cargo-shear, typos, squawk (when installed),
   replay-check, layer rules, tidy rules, spec
   evidence (every invariant names a test, proof or contract that exists) and the skill checks
-  (every skill in `.agents/skills/` well formed, plus the offline half of the `decider-core` eval). CI also runs Kani,
-  the Lean model with its differential test, a fuzz run, diff-scoped mutation testing and, when the
-  core changes, the experimental Aeneas job. In a generated project the Lean model and Aeneas are
+  (every skill in `.agents/skills/` well formed, plus the offline half of the `decider-core` eval). CI also runs
+  the Lean model with its differential test, a fuzz run and, when the core changes, the
+  experimental Aeneas job; Kani proofs and mutation testing run after the merge
+  ([landing rules](docs/landing.md)). In a generated project the Lean model and Aeneas are
   opt-in (Copier's `formal_model`, default off); Kani is always on
   ([ADR 0002](docs/adr/0002-formal-model-opt-in.md)).
 - **An evidence file:** `cargo xtask evidence` writes `target/evidence/evidence.json`, binding gate
@@ -106,8 +107,8 @@ rustup toolchain install          # the pinned toolchain from rust-toolchain.tom
 cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli cargo-shear@1.14.1
 cargo install --locked prek@0.6.0   # git hooks; they also need gitleaks 8.30.1 on PATH, as CI
 cargo xtask hooks                                 # once per clone (people, never agents)
-cargo install --locked cargo-mutants              # optional locally; CI runs it on PRs
-cargo install --locked kani-verifier && cargo kani setup   # optional locally; CI runs it
+cargo install --locked cargo-mutants              # optional locally; CI runs it after merges
+cargo install --locked kani-verifier && cargo kani setup   # optional locally; CI runs it after merges
 ```
 
 ## Commands

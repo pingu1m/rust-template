@@ -60,7 +60,7 @@ export RELEASE_COMMIT=$commit RELEASE_TAG=$tag
 build_artifact() {
     local role=$1 runtime=$2 out=$3 source
     source=$(mktemp -d "${TMPDIR:-/tmp}/$PROJECT-build.XXXXXX")
-    git archive --format=tar "$tag" | tar -x -C "$source" || { rm -rf "$source"; return 1; }
+    git archive --format=tar "$tag" | tar -x -m -C "$source" || { rm -rf "$source"; return 1; }
     say "$role: build $tag"
     if [ "$runtime" = compose ]; then
         image_build "$role" "$source" "$PROJECT-$role:$tag" || { rm -rf "$source"; return 1; }

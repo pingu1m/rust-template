@@ -160,7 +160,8 @@ wrong entry point are not proof-shaped. Key custody and agent access are in
 
 ## Running examples
 
-Each of these runs in CI on the example domain. Copy the pattern for your own domain. Every
+Each of these runs in CI on the example domain. Proofs and mutation testing run after the merge,
+not on the pull request ([landing.md](landing.md#the-slow-lane)). Copy the pattern for your own domain. Every
 project has these:
 
 | Technique | Where | CI job | What it establishes |
@@ -170,7 +171,7 @@ project has these:
 | Kani equivalence to a reference | `decide_matches_the_spec`: the rules equal `expected`, written straight from the spec table | `kani` | For every status and command, the code does what the table says |
 | Deterministic simulation | `crates/app/tests/it/simulation.rs` | `gate` | Under any interleaving of two clients: the history replays, no reported command is lost, none is applied twice |
 | Fuzzing | `fuzz/fuzz_targets/parse_command.rs` | `fuzz` | The input parser never panics and round-trips (about 13 million inputs in 30 s locally) |
-| Mutation testing | `cargo mutants --in-diff` | `mutants` (PRs) | The tests notice deliberate breakage in changed lines |
+| Mutation testing | `cargo mutants` | `mutants` (`verify-main.yml`, after the merge) | The tests notice deliberate breakage in changed lines |
 
 The formal model, in this repository and in projects generated with `formal_model` true:
 

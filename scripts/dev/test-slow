@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # `just test-slow [--attest | --here | --sizes]`: the slow lane on the Linux build host (docs/dev-flow.md).
+# It is what runs after landing: every leg of project.sh (SLOW_LEGS), each to its end and each
+# reported. Its result is kept (just nightly shows it).
 # The build host keeps its trees bounded: below attest_min_free_gb (machine-wide, default 20) it
 # refuses (exit 10, naming the biggest trees); after a green run it sweeps the tree's build caches
 # (cache_days, attest_max_gb; project.sh's cache_sweep). --sizes shows the build host's trees.
 # It sends HEAD there as a git bundle over ssh (no push, no token), checks it out in
-# ~/ci/<project> and runs the project's slow checks (scripts/dev/project.sh: slow) in one of that
-# machine's gate slots. The host is `git config <project>.linuxHost` (default ws2); its
+# ~/ci/<tree> (one tree per checkout and lane, so no build folder serves two trees) and runs the
+# legs in one of that machine's gate slots. The host is `git config <project>.linuxHost` (default ws2); its
 # ~/.local/toolchains/bin (pinned go, node, pnpm, uv, golangci-lint, osv-scanner, when present) comes first on PATH there, for
 # the slow lane only. --here runs the same checks on this machine. It never writes the `just test`
 # stamp.
 #
-# --attest, on a clean tree, also records the pass for `just release`, which ships to a host of
-# another OS only a commit that passed there: `SHA TREE GATE-VERSION OS HOST` in
-# <git dir>/<project>-attest-<OS>.
+# --attest, on a clean tree, runs only the gate there, not the slow legs, and records the pass for
+# `just release`: `SHA TREE GATE-VERSION OS HOST` in <git dir>/<project>-attest-<OS>.
 CMD="just test-slow"
 . "$(dirname "$0")/lib.sh"
 
-attest=false
+attest=false lane=${DEV_FLOW_LANE:-slow}
 case "${1:-}" in
     --here)
         # On the build host (DEV_FLOW_ATTEST_TREE=1): the attest disk floor first, the sweep after.
@@ -24,9 +25,17 @@ case "${1:-}" in
         require_disk "$ROOT"
         gate_slot_take
         trap gate_slot_drop EXIT
-        say "slow lane on $(hostname) at $(git rev-parse --short HEAD)"
-        slow || die "$EXIT_FAIL" "the slow lane failed"
-        say "slow lane passed"
+        say "$lane on $(hostname) at $(git rev-parse --short HEAD)"
+        if [ "$lane" = gate ]; then
+            gate || die "$EXIT_FAIL" "the gate failed"
+        else
+            export SLOW_BASE=${DEV_FLOW_SLOW_BASE-$(slow_base)}
+            run_slow_lane
+            [ -n "${DEV_FLOW_ATTEST_TREE:-}" ] || [ -n "$(dirty_files)" ] \
+                || slow_record "$(git rev-parse HEAD)" "$([ -z "$failed_legs" ] && echo pass || echo FAIL)" "$(hostname)"
+            [ -z "$failed_legs" ] || die "$EXIT_FAIL" "the slow lane failed:$failed_legs"
+        fi
+        say "$lane passed"
         [ -z "${DEV_FLOW_ATTEST_TREE:-}" ] || attest_sweep "$ROOT"
         exit 0
         ;;
@@ -37,32 +46,40 @@ case "${1:-}" in
             || die "$EXIT_CONFIG" "cannot reach $host over ssh"
         exit 0
         ;;
-    --attest) attest=true; require_clean ;;
+    --attest) attest=true lane=gate; require_clean ;;
     "") ;;
     *) die "$EXIT_USAGE" "usage: just test-slow [--attest | --here | --sizes]" ;;
 esac
 
 host=$(git config --get "$PROJECT.linuxHost" || echo ws2)
 head=$(git rev-parse HEAD)
+tree=$(slow_tree "$lane")
+base=$(slow_base)
 bundle=$(mktemp "${TMPDIR:-/tmp}/$PROJECT-slow.XXXXXX")
 trap 'rm -f "$bundle"' EXIT
 git bundle create -q "$bundle" HEAD 2>/dev/null || git bundle create "$bundle" HEAD
 say "send $head to $host"
-scp -q -o BatchMode=yes "$bundle" "$host:/tmp/$PROJECT-slow.bundle" || die "$EXIT_CONFIG" "cannot reach $host over ssh"
+scp -q -o BatchMode=yes "$bundle" "$host:/tmp/$tree.bundle" || die "$EXIT_CONFIG" "cannot reach $host over ssh"
+rc=0
 # shellcheck disable=SC2029 # expanded here on purpose
 ssh -o BatchMode=yes "$host" "bash -lc '
     set -e
     if [ -d \$HOME/.local/toolchains/bin ]; then export PATH=\$HOME/.local/toolchains/bin:\$PATH; fi
-    dir=\$HOME/ci/$PROJECT
+    dir=\$HOME/ci/$tree
     [ -d \$dir/.git ] || git init -q \$dir
     cd \$dir
-    git fetch -q /tmp/$PROJECT-slow.bundle HEAD
+    git fetch -q /tmp/$tree.bundle HEAD
     git checkout -q --detach --force FETCH_HEAD
     git clean -fdq
-    rm -f /tmp/$PROJECT-slow.bundle
-    PROJECT=$PROJECT DEV_FLOW_ATTEST_TREE=1 exec scripts/dev/test-slow --here
-'" || { rc=$?; [ "$rc" = "$EXIT_CONFIG" ] && die "$EXIT_CONFIG" "$host refused the slow lane (above: free space first)"; die "$EXIT_FAIL" "the slow lane failed on $host"; }
-say "slow lane passed on $host at $head"
+    rm -f /tmp/$tree.bundle
+    PROJECT=$PROJECT DEV_FLOW_ATTEST_TREE=1 DEV_FLOW_LANE=$lane DEV_FLOW_SLOW_BASE=$base exec scripts/dev/test-slow --here
+'" || rc=$?
+[ "$rc" -ne "$EXIT_CONFIG" ] || die "$EXIT_CONFIG" "$host refused to run (above: free space first)"
+if [ "$lane" = slow ]; then
+    slow_record "$head" "$([ "$rc" -eq 0 ] && echo pass || echo FAIL)" "$host"
+fi
+[ "$rc" -eq 0 ] || die "$EXIT_FAIL" "the $lane failed on $host"
+say "$lane passed on $host at $head"
 if $attest; then
     os=$(ssh -o BatchMode=yes "$host" uname -s) || die "$EXIT_CONFIG" "cannot ask $host for its OS"
     file=$(attest_file "$os")

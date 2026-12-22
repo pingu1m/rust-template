@@ -15,4 +15,5 @@ the brief or plan, a read-only diff command, the gate results and the author's r
 3. Only a proven defect with a reproducer or traced input is a finding; only P0, P1 and qualifying
    P2 findings block.
 4. End with the one-line JSON verdict. On a re-review, check only the earlier blocking ids; after
-   round three, stop and hand the open blockers to the owner.
+   round three, stop and hand the open blockers to the owner (code under `docs/landing.md`, "Not
+   lighter", is the exception: review goes on until it is sound).

@@ -170,8 +170,8 @@ does not satisfy the check.
 - **Three to five agents per person**, one git worktree each (official: Claude Code's agent-teams
   docs; practitioners put one person's ceiling at three or four, opinion).
 - Separate temporary directories, ports and data per worktree.
-- Build cache: either one target directory per agent slot plus a shared `sccache`, or a shared
-  `CARGO_TARGET_DIR` (simpler, but concurrent agents wait on Cargo's lock). Cap test threads per
+- Build cache: one lasting `target` folder per checkout, never one shared by two different trees
+  ([landing.md](landing.md#builds)); a shared `sccache` can sit behind them. Cap test threads per
   agent.
 - **No overlapping work.** Before starting, an agent lists the paths it will touch in its plan
   file; don't start when an open PR already changes them. 40.2% of repositories had co-active

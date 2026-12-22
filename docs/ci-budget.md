@@ -94,8 +94,8 @@ Google, Meta, Uber, BMW, GitHub and Shopify all run three stages (study, self-re
 
 | Stage | What it does | In this template |
 |---|---|---|
-| Fast pre-merge gate | Selected checks on the PR | `pull_request`: `gate`, `kani`, `lean` (formal model only), `fuzz`, `mutants`, all required by the ruleset |
-| Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` runs on `pull_request` only |
+| Fast pre-merge gate | Selected checks on the PR | `pull_request`: `gate`, `kani` (compiles the harnesses), `lean` (formal model only), `fuzz`, `mutants` (lists them), all required by the ruleset |
+| Merge queue | The same checks on main plus the PRs ahead | `merge_group`: the same jobs; `mutants` lists on `pull_request` only |
 | Full post-merge run | Catches what selection missed; a failure triggers a revert | `verify-main.yml` on `push` to main reruns `ci` and mutates the whole workspace, then moves the `verified` branch (the "last fully verified" marker above, which gates deploy); Aeneas (advisory) runs weekly and when the core changes |
 
 **Git hooks are fast feedback only; the required `gate` job is the gate.** Agents and tools skip
@@ -174,7 +174,7 @@ December 2026, first one cold): budget with that column when your repository is 
 | `kani` | yes | 30 | 0.5–0.8 min | 0.7–0.9 min with the example's harnesses; 27 min for one real domain's four harnesses before they were narrowed ([Kani](#kani)) |
 | `lean` (formal model only) | yes | 20 | 0.6–0.8 min | 1.2–1.6 min |
 | `fuzz` | yes | 15 | 1.8–2.0 min | 2.3–2.6 min |
-| `mutants` | yes (PRs only) | 30 | 0.4–0.7 min on small diffs; 9.9 min on the 9,000-line diff that added the service (241 mutants, Postgres tests included) | 0.8–1.7 min on small diffs; 5.5 min on a 2,500-line domain replacement (134 mutants) |
+| `mutants` | yes (PRs only) | 10 | lists the mutants of the changed lines, builds nothing | the same |
 | `store-integration` | no (not yet) | 15 | 0.8–1.9 min (cold sqlx-cli install on the first run) | 0.8–3.6 min |
 | `package` | no | 20 | 1.9–2.0 min | 3.0–3.7 min |
 | `aeneas` (formal model only) | no | 45 | about 5 min | 12 min (one run, about 1 min of it freeing disk) |
@@ -183,12 +183,12 @@ December 2026, first one cold): budget with that column when your repository is 
 
 `store-integration` and `package` run in parallel with the required jobs, so they add no wall time
 to a PR (measured on the two runs of the PR that added them, December 2026). The whole-workspace
-`mutants` run after merge is kept whole on purpose: it is what lets `verified` vouch for every
-line, and the PR-time `mutants` job only sees the diff. The price is the lag above: a merge is
-deployable about 23 minutes after it lands. Shard that run (`cargo mutants --shard k/n` across a
-job matrix) when the lag starts to matter. `generated-project` runs on pushes to `main` and on PRs
-that change what Copier reads or the gate checks (`copier.yml`, `*.jinja`, `docs/`, `plans/`,
-`AGENTS.md`, `xtask/`, `specs/`, `verification/`).
+`mutants` run after the merge holds nothing: `verified` moves when `ci.yml` passes, and a surviving
+mutant turns the run red to be fixed forward ([landing.md](landing.md#the-slow-lane)). Shard it
+(`cargo mutants --shard k/n` across a job matrix) when it gets too long to notice.
+`generated-project` runs on pushes to `main` and on PRs that change what Copier reads or the gate
+checks (`copier.yml`, `*.jinja`, `docs/`, `plans/`, `AGENTS.md`, `xtask/`, `specs/`,
+`verification/`).
 
 ### Kani
 
@@ -200,7 +200,7 @@ another (measured, December 2026). That project's `kani` job passed its pull req
 minutes and was cancelled at 30 on main, so `verified` stayed behind.
 
 So the `kani` job runs the harnesses in parallel (`--jobs`, one per vCPU) and gives each two
-minutes, on a pull request and on main alike, with the job capped at 30. Kani is for rules that
+minutes, with the job capped at 30. A pull request only compiles them; they are proved on main. Kani is for rules that
 prove in seconds: in the Vela adoption (December 2026) about 20 harnesses over event lists and
 strings never finished in 6 minutes, and the 30-minute post-merge job this template used to run for
 slow laws would only have held `verified` back. A harness over its limit fails with `CBMC timed

@@ -1,6 +1,6 @@
 //! `cargo xtask evidence-bundle name=result ...`: one record of every required CI job.
 //!
-//! The `gate` job writes `target/evidence/evidence.json`; kani, lean, fuzz and mutants report only a
+//! The `gate` job writes `target/evidence/evidence.json`; kani, lean and fuzz report only a
 //! job result. The last CI job passes each required job's result as `name=result` and this command
 //! writes `target/evidence/bundle.json`: the commit, every job result and the gate evidence
 //! embedded whole. CI attests the bundle, so one signed file says what every required check

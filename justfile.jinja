@@ -20,7 +20,7 @@ lint-fast:
 test:
     @scripts/dev/test
 
-# The slow lane on the Linux build host (ws2) over ssh; --attest records the pass for release; --here runs it here
+# The slow lane after landing, on the Linux build host over ssh; --attest runs only the gate there, for release
 test-slow *args:
     @scripts/dev/test-slow "$@"
 
@@ -56,7 +56,7 @@ host *args:
     shift
     exec scripts/dev/host-init "$@"
 
-# How the last nightly slow run ended (no timer in this project)
+# How the last slow-lane run ended (no timer in this project)
 nightly:
     @scripts/dev/nightly
 

@@ -21,7 +21,7 @@ evidence cheap to produce.
 4. **Human-owned intent.** `specs/` holds approved specifications and `contracts/` holds executable
    acceptance scenarios. Agents read both and never change them.
 5. **Evidence per change:** properties (proptest) and contracts on every PR; Kani proofs for the
-   core's per-command obligations; diff-scoped mutation testing on PRs; an evidence file bound to
+   core's per-command obligations; diff-scoped mutation testing on PRs (moved after the merge, [ADR 0004](0004-lighter-landing.md)); an evidence file bound to
    the commit.
 
 ## Consequences
