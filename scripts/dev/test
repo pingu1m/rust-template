@@ -3,8 +3,8 @@
 # (docs/dev-flow.md). Only this command writes the stamp, and `just release` ships only the
 # stamped commit.
 #
-#   1. refuse tracked changes and untracked files (exit 11), and a disk under the host profile's
-#      min_free_gb (exit 10)
+#   1. refuse tracked changes and untracked files (exit 11), a disk under the host profile's
+#      min_free_gb (exit 10), and a GATE_BUDGET_S that is not a positive whole number (exit 2)
 #   2. take one of this machine's gate slots, first come first served (gate_slots, default 1; a
 #      light run, GATE_WEIGHT=light, queues for light_gate_slots, default 2, instead)
 #   3. tool preflight: every missing tool named at once (exit 10)
@@ -24,13 +24,15 @@ CMD="just test"
 [ "$#" -eq 0 ] || die "$EXIT_USAGE" "takes no arguments"
 require_clean
 require_disk "$ROOT"
-read -r passed_sha _tree passed_gate passed_os <<<"$(cat "$STAMP" 2>/dev/null || true)"
-rm -f "$STAMP"
+budget=$(gate_budget) || exit
 head=$(git rev-parse HEAD)
 
 started=$(date +%s)
 gate_slot_take
 trap gate_slot_drop EXIT
+# Only now: a run that held the slot before this one may have stamped this commit meanwhile.
+read -r passed_sha _tree passed_gate passed_os <<<"$(cat "$STAMP" 2>/dev/null || true)"
+rm -f "$STAMP"
 phase_started=$(date +%s)
 waited=$((phase_started - started))
 [ "$waited" -eq 0 ] || say "waited $waited s for a gate slot"
@@ -87,5 +89,4 @@ $dirty"
 stamp_line "$head" >"$STAMP"
 took=$(($(date +%s) - started - waited))
 say "tested $head in $took s; stamped $STAMP"
-budget=${GATE_BUDGET_S:-600}
 [ "$took" -le "$budget" ] || say "warning: the gate took $took s, over its budget of $budget s (GATE_BUDGET_S), at load $(load_average) on $(machine_cores) cores. It stays green: find the slow phase above, and hold a landing only if a quiet machine shows this change made it slower"
