@@ -702,6 +702,22 @@ check "build_on names another builder" "ws2" "$(build_on_of "build_on=ws2")"
     slow_record "$second" FAIL host1
     check "a failed run is no base" "$first" "$(slow_base)"
     check "the status names the last run" "yes" "$(case "$(slow_status)" in "slow lane: FAIL at $(git rev-parse --short "$second")"*"0 commit"*) echo yes ;; *) slow_status ;; esac)"
+    # with_postgres: the database already named, else a throwaway container, removed afterwards.
+    pg() { with_postgres DB_UNDER_TEST sh -c 'echo "$DB_UNDER_TEST"' 2>/dev/null; }
+    docker() {
+        echo "$1" >>"$scratch/docker"
+        case "$1" in run) echo box ;; port) echo 127.0.0.1:41234 ;; *) return 0 ;; esac
+    }
+    : >"$scratch/docker"
+    check "a database already named is used" "postgres://mine" "$(DB_UNDER_TEST=postgres://mine pg)"
+    check "and no container starts" "" "$(cat "$scratch/docker")"
+    check "else a container on the port docker picked" "postgres://postgres@127.0.0.1:41234/postgres" "$(pg)"
+    check "removed afterwards" "rm" "$(tail -n 1 "$scratch/docker")"
+    : >"$scratch/docker"
+    check "a failing command keeps its status, and the container goes" "3|rm" "$( (with_postgres DB_UNDER_TEST sh -c 'exit 3') >/dev/null 2>&1; echo "$?|$(tail -n 1 "$scratch/docker")")"
+    docker() { return 1; }
+    check "no docker, no database: exit 10" "10" "$( (with_postgres DB_UNDER_TEST true) >/dev/null 2>&1; echo $?)"
+    unset -f docker
     check "the load is three numbers" "3" "$(load_average | wc -w | tr -d ' ')"
     check "the cores are a number" "yes" "$(case "$(machine_cores)" in '' | *[!0-9]*) echo no ;; *) echo yes ;; esac)"
     exit "$failures"

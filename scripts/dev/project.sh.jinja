@@ -57,23 +57,24 @@ slow_lean() {
 {% endif %}
 
 # slow_mutants: mutation testing of what changed since the last passing slow run (SLOW_BASE), of
-# everything when there is none. The Postgres crates need a database (DATABASE_URL).
+# everything when there is none. The store tests run against a real database.
 slow_mutants() {
-    local args=() tests=()
     if [ -n "${SLOW_BASE:-}" ]; then
         mkdir -p target
         git diff "$SLOW_BASE" HEAD >target/slow.diff
         [ -s target/slow.diff ] || { say "nothing changed since the last passing run"; return 0; }
-        args=(--in-diff target/slow.diff)
-    fi
-    if [ -n "${DATABASE_URL:-}" ]; then
-        tests=(--run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1)
+        with_postgres DATABASE_URL mutants --in-diff target/slow.diff
     else
-        say "no DATABASE_URL: the store-pg and http-api crates are not mutated here"
-        args+=(--exclude 'crates/store-pg/**' --exclude 'crates/http-api/**')
+        with_postgres DATABASE_URL mutants
     fi
-    SQLX_OFFLINE=true cargo mutants --workspace ${args[@]+"${args[@]}"} --test-tool nextest \
-        --timeout 120 --no-shuffle -- ${tests[@]+"${tests[@]}"}
+}
+mutants() {
+    SQLX_OFFLINE=true cargo mutants --workspace "$@" --test-tool nextest --timeout 120 --no-shuffle \
+{% if formal_model %}
+        -- --run-ignored all -E 'not test(/^lean_oracle::/)' --test-threads 1
+{% else %}
+        -- --run-ignored all --test-threads 1
+{% endif %}
 }
 
 {% if kind != 'library' %}

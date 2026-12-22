@@ -29,8 +29,9 @@ characterization tests before a refactor) are in [code-quality.md](code-quality.
   of the changed lines.
 - **It runs after the merge** over the whole workspace (`verify-main.yml`), and in `just test-slow`
   over what changed since the last passing run, with nextest and a 120-second timeout per mutant.
-  The Postgres crates need `-- --run-ignored all` and a migrated database in `DATABASE_URL`, or
-  every store-pg mutant is reported missed.
+  The Postgres crates need `-- --run-ignored all` and a database, or every store-pg mutant is
+  reported missed: `just test-slow` starts a throwaway Postgres in Docker when `DATABASE_URL` names
+  none.
 - **Missed and timed-out mutants fail the run;** a timeout is not a kill. Unviable mutants (ones
   that don't compile) are reported but don't fail it. Fix forward with the test that was missing.
 - **Exclusions carry a reason.** `.cargo/mutants.toml` excludes the Kani harnesses (Kani checks

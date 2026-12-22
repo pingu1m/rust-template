@@ -309,6 +309,33 @@ rebased_only() {
     [ -n "$change" ] && [ "$change" = "$(git diff --raw --no-renames --no-abbrev "$new_base" "$2")" ]
 }
 
+# with_postgres VAR COMMAND...: COMMAND with a database URL in VAR: the one already there, else a
+# throwaway Postgres container (DEV_FLOW_POSTGRES_IMAGE) on a port Docker picks, removed after.
+# Exit 10 without either.
+with_postgres() {
+    local var=$1 id port tries=0
+    shift
+    if [ -n "${!var:-}" ]; then
+        "$@"
+        return
+    fi
+    id=$(docker run -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:0:5432 \
+        "${DEV_FLOW_POSTGRES_IMAGE:-postgres:17-alpine}") \
+        || { say "needs a Postgres: set $var, or run Docker"; return "$EXIT_CONFIG"; }
+    (
+        trap 'docker rm -f "$id" >/dev/null 2>&1' EXIT
+        port=$(docker port "$id" 5432/tcp | head -n 1 | sed 's/.*://')
+        # Over TCP: the server the image runs while it initialises listens on a socket only.
+        until docker exec "$id" pg_isready -q -h 127.0.0.1 -U postgres; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 300 ] || die "$EXIT_CONFIG" "the Postgres container was not ready in 60 s"
+            sleep 0.2
+        done
+        export "$var=postgres://postgres@127.0.0.1:$port/postgres"
+        "$@"
+    )
+}
+
 # run_slow_lane: every leg in SLOW_LEGS (project.sh: slow_leg NAME), each run to its end and each
 # reported; failed_legs names the ones that failed. A project without SLOW_LEGS has one leg, its
 # slow(). Call it on its own line: in an `if`, `&&` or `||` bash would ignore a leg's set -e.
