@@ -52,7 +52,7 @@ or contradict `specs/`, ask at most five targeted questions in the issue, label 
 |---|---|---|---|
 | equivalence | no | only if it touches more than one crate | machine evidence |
 | same contract | no | if it touches more than one crate | machine evidence |
-| bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; a failing test first | machine evidence |
+| bug fix | no if the code is wrong; if the spec is wrong it is new behavior | no; show a test failing first | machine evidence |
 {% if delivery == 'prototype' %}
 | new behavior | **yes, a separate spec commit shipped first** | yes | spec owner (the task says they approved) |
 {% else %}
@@ -126,7 +126,7 @@ cargo clippy -p <crate> --all-targets -- -D warnings
 {% if delivery == 'prototype' %}
 ## Ship it yourself (prototype delivery)
 
-There is no CI, pull-request wait or second reviewer here; don't look for one. Every commit names
+No CI, pull request or second reviewer here; where a rule says PR, use the commit. Every commit names
 its relation (the table above; an equivalence changes no behavior, a bug fix starts with a failing
 test). Review your change against the task's definition of done (`just review` is an advisory
 second look), commit everything, and run `just test` on the clean, committed HEAD. Then use the
@@ -140,9 +140,26 @@ Every PR says which one it is (the PR template asks):
 
 - **equivalence**: a refactor; behavior must not change.
 - **same contract**: new implementation, same spec; properties, contracts and proofs must still pass.
-- **bug fix**: unchanged outside the defect; add a failing test first.
+- **bug fix**: unchanged outside the defect; show a test failing first ([Tests](#tests)).
 - **new behavior**: needs a spec change in `specs/` and a contract change in `contracts/`, which only a human approves.
 {% endif %}
+
+## Tests
+
+- Prove every change in the PR: a command, a temporary test, or before and after output. Proof is
+  not automatically a permanent test. Adding none is a normal result; say so and why.
+- Keep a new test only if you can finish this line in the PR: "Fails when ___, which types, lint
+  and existing tests miss, and which would hurt a user or their data." Evidence that a spec row or
+  a rule in this file asks for always stays.
+- Always keep one regression test for bugs in login, permissions, secrets, money, data loss,
+  migrations, stored formats, parsing or concurrency.
+- Take expected values from the spec, the issue or a hand calculation, never from what the code
+  returns. If spec and code disagree, report it. Don't pin today's behavior, except to guard a
+  refactor; that test leaves with the refactor unless it earns its place above.
+- Extend the nearest test first. A new row must take a different branch or boundary. A new test
+  file needs a reason in the PR.
+- Never delete, skip, loosen or slow-list a test to get green. Leave it red, say why, and go on
+  with other work. Remove existing tests only in a cleanup PR that names what still covers each one.
 
 ## Rules the gate enforces
 
@@ -157,9 +174,9 @@ Every PR says which one it is (the PR template asks):
 - Purity: `domain` is `no_std` (no files, network, clocks, env or threads), and denies raw integer
   arithmetic and slice indexing. Use checked operations and the newtypes.
 - Spec evidence: every invariant row in `specs/*.md` names a test, Kani harness or contract that
-  exists (pending only while the spec is `draft` or the row is `pending:`), declared once and cited
-  by one spec; every spec has `replay-matches` (`cargo xtask spec-evidence`). A draft has no event
-  corpus (replay-check).
+  exists (a Kani harness has `kani::cover!`; pending only while the spec is `draft` or the row is
+  `pending:`), declared once and cited by one spec; every spec has `replay-matches`
+  (`cargo xtask spec-evidence`). A draft has no event corpus (replay-check).
 - Spec EARS (`cargo xtask spec-ears`): every `R<n>` row in `specs/*.md` is one EARS sentence with
   exactly one SHALL and no weak word; a spec has at most three `[NEEDS CLARIFICATION` markers, and
   none once approved.
@@ -167,9 +184,9 @@ Every PR says which one it is (the PR template asks):
   Stop conditions, a Completion report, and per step a Test first and a type-checked Done when.
 - Tidy: files at most 800 lines before tests, every lint exception has a reason, every to-do
   names an issue, every constant is documented, no change-history comments, no commented-out
-  code, the core keeps its `no_std` and `deny(...)` lines, doc and plan paths exist, no zero-width
-  or bidirectional control character in any file, the corpus `.json` files and migrations stay
-  append-only, and this file stays under 200 lines.
+  code, `crates/domain/src/lib.rs` keeps its `no_std` and `deny(...)` lines, doc and plan paths
+  exist, no zero-width or bidirectional control character in any file, the corpus `.json` files and
+  migrations stay append-only, and this file stays under 200 lines.
 - Supply chain: `cargo deny` (licences, advisories, sources: crates.io only); Renovate waits 3 days
 {% if delivery == 'prototype' %}
   before proposing a release (`renovate.json`); the pre-commit hook runs gitleaks.
@@ -190,15 +207,13 @@ plan, `spec-interview`, `spec-review` or `write-plan`; an alert or incident, `in
 - `domain` stays pure: `decide(state, command) -> Result<events>`, `evolve(state, event) -> Result<state>`. Time, ids and randomness come in as inputs.
 - Make wrong states unrepresentable: enums for states, newtypes for ids and money, private fields.
 - No `unwrap()`. `expect("…")` only in tests. Errors are values with stable codes.
-- Every invariant in `specs/` names its evidence: a property test, a Kani harness with
-  `kani::cover!`, a simulation, a differential test or a contract (`cargo xtask spec-evidence`).
 - Before writing a function, search for one that already does it and reuse it.
 - Don't refactor code the task doesn't need; keep the diff to the change asked for.
 - No feature flags or toggles for new behavior unless the owner explicitly asks; ship small, revert to roll back.
 - When a check fails, fix the code, never delete the behavior that triggered it. After the gate
   turns green, reread the diff for removed behavior.
-- Small units: functions ≤ 70 lines; split files before 800 lines. Size limits are prompts to
-  look, not targets.
+- Small units: functions ≤ 70 lines, files under 800; prompts to look, not targets. No bool
+  parameters (an enum names both cases). Naming, smells, refactoring: `docs/code-quality.md`.
 
 ## Context
 
@@ -209,8 +224,7 @@ plan, `spec-interview`, `spec-review` or `write-plan`; an alert or incident, `in
 {% endif %}
 - For a multi-step task, write `plans/<issue>-<slug>.md` first ([plans/README.md](plans/README.md));
   update its Progress section before a compaction or handoff; at the end, check the diff against it.
-- Write the plan for the tier that will implement it (`plans/README.md`). Don't over-specify for a
-  frontier implementer; don't under-specify for a cheap one.
+- Write the plan for the tier that will implement it: less detail for frontier, more for cheap.
 - Explore in a subagent that returns a short summary (at most about 2,000 tokens).
 - Keep MCP servers few; prefer CLI tools with trimmed output.
 - Don't edit `AGENTS.md`, `CLAUDE.md` or `.claude/` mid-session: it breaks the prompt cache, which
@@ -221,29 +235,18 @@ plan, `spec-interview`, `spec-review` or `write-plan`; an alert or incident, `in
 - After two red gate runs in a row on one PR, stop, write the handoff in the plan, and re-plan.
 {% endif %}
 
-## Code quality
-
-Naming, smells, refactoring, size limits and agent-specific smells: `docs/code-quality.md`.
-Lint exceptions use `#[expect(lint, reason = "…")]`, never `#[allow]`; bool parameters are
-not allowed (use an enum that names both cases).
-
 ## Comments
 
-- **No comment by default.** Most "why" has a better, checked home: behavior in `specs/` and
-  `contracts/`, design decisions in `docs/adr/`, the reason for a change in the commit message,
-  meaning in names and types, usage in doctests, rules in properties and proofs.
+- **No comment by default.** Most "why" has a checked home: `specs/`, `contracts/`, `docs/adr/`,
+  the commit message, names and types, doctests, properties and proofs.
 - Write a `//` comment only for a **local, non-obvious reason** the code can't express: a bound
   that looks arbitrary, an ordering that matters, a workaround, a `// SAFETY:` note. One or two
   sentences.
 - Describe the **end state**, never the journey. No "added", "changed", "previously", "now uses".
-- No commented-out code; git keeps deleted code.
-- Every `const` and `static` gets a `///` line saying what the value is for and why it is that
-  value. A magic number with no reason is a defect.
+- Every `const` and `static` gets a `///` line: what the value is for and why it is that value.
 - Public items get `///` docs that say what the signature can't: `# Errors`, `# Panics`, invariants,
   units. If there is nothing to add, keep it to one short sentence; never restate the name.
 - Never keep two values in sync with a comment ("same as X"); give the value one home.
-- `cargo xtask tidy` rejects undocumented constants, change-history openings and commented-out
-  code; the rest is review. See `docs/code-quality.md` for why.
 
 ## Owner-approved zones
 
@@ -258,13 +261,10 @@ An approval may cover a whole plan (docs/landing.md#owner-approval).
 - `contracts/` and `specs/`: draft changes only for **new behavior**. A failing contract means the
   code changed behavior; fix the code, don't edit the contract.
 - Dependencies and gates: `Cargo.toml` files, `xtask/`, `clippy.toml`, `fuzz/`, `.claude/`,
-  `.agents/`. To add a dependency, propose the crate, its docs.rs link and why std or existing deps
-  don't do (`cargo add` is denied).
+  `.agents/`. A new dependency: stop and ask, as above (`cargo add` is denied).
 - Agent config and bot policy: `AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.codex/`, `.gemini/`,
   `.cursor/`, `.vscode/`, `renovate.json` and `docs/adr/`, with `.claude/` above. Attacks arrive
   through these files ([docs/security.md](docs/security.md)).
-- `crates/domain/src/lib.rs` must keep its `no_std` and `deny(...)` lines; `cargo xtask tidy` fails
-  without them.
 
 ## No-go zones (only a human changes these)
 
